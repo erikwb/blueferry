@@ -150,6 +150,74 @@ def test_reused_uid_after_session_reset_is_delivered_again():
     assert sink.events == [first, second]
 
 
+def test_unflagged_replay_after_session_reset_is_suppressed(monkeypatch):
+    # iOS re-delivers the Notification Center as live events when the ANCS
+    # session is rebuilt, under new UIDs and without the PreExisting flag.
+    clock = [1000.0]
+    monkeypatch.setattr(event_dispatcher.time, "monotonic", lambda: clock[0])
+    dispatcher = EventDispatcher(object(), defer_mark_read=lambda _path: None)
+    sink = _Sink()
+    dispatcher.sinks = [sink]
+
+    original = _event("replayed body")
+    dispatcher.ancs(original)
+
+    clock[0] += 3600
+    dispatcher.ancs_session_reset()
+    replay = _event("replayed body")
+    replay.notification_id = 7
+    dispatcher.ancs(replay)
+
+    assert sink.events == [original]
+
+    fresh = _event("fresh body")
+    fresh.notification_id = 8
+    dispatcher.ancs(fresh)
+
+    assert sink.events == [original, fresh]
+
+
+def test_repeated_content_moments_after_session_reset_is_delivered(monkeypatch):
+    # A new notification may repeat text delivered moments ago; only content
+    # that predates the post-reset replay window counts as a replay.
+    clock = [1000.0]
+    monkeypatch.setattr(event_dispatcher.time, "monotonic", lambda: clock[0])
+    dispatcher = EventDispatcher(object(), defer_mark_read=lambda _path: None)
+    sink = _Sink()
+    dispatcher.sinks = [sink]
+
+    first = _event("ok")
+    dispatcher.ancs(first)
+
+    clock[0] += 5
+    dispatcher.ancs_session_reset()
+    second = _event("ok")
+    second.notification_id = 8
+    dispatcher.ancs(second)
+
+    assert sink.events == [first, second]
+
+
+def test_replay_window_expires(monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(event_dispatcher.time, "monotonic", lambda: clock[0])
+    dispatcher = EventDispatcher(object(), defer_mark_read=lambda _path: None)
+    sink = _Sink()
+    dispatcher.sinks = [sink]
+
+    original = _event("replayed body")
+    dispatcher.ancs(original)
+
+    clock[0] += 3600
+    dispatcher.ancs_session_reset()
+    clock[0] += event_dispatcher._ANCS_REPLAY_WINDOW_SECONDS + 1
+    later = _event("replayed body")
+    later.notification_id = 9
+    dispatcher.ancs(later)
+
+    assert sink.events == [original, later]
+
+
 def test_system_notification_only_reaches_explicit_ephemeral_sink():
     event = _event()
     event.app_id = "com.example.App"
