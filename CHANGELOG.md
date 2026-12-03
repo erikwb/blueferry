@@ -188,6 +188,13 @@
 
 ### Fixed
 
+- Suppress the ANCS Notification Center replay that recovery can deliver
+  without the `PreExisting` flag, under new UIDs. During the five minutes
+  after a UID session ends, an event whose app and text were already
+  delivered more than five minutes before that session ended is dropped as a
+  replay instead of popping hundreds of stale desktop notifications; content
+  repeated moments earlier is still a new notification. The record is in
+  memory only, so the first replay after a daemon restart is still delivered.
 - Pass BlueZ's `MaxCount` filter key to MAP `ListMessages` instead of
   `MaxListCount`, which obexd ignored. The message query now asks the iPhone
   for only the requested number of messages instead of up to 1024. The

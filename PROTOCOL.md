@@ -702,7 +702,14 @@ replays existing notifications after a reconnect, flagged PreExisting;
 BlueFerry skips those. Within a session, an event whose UID, app, and text
 were already delivered is dropped, while a genuine modification still goes
 through. That record is cleared when the UID session ends, because a reused
-UID with the same text is then a new notification.
+UID with the same text is then a new notification. Recovery can also
+re-deliver the Notification Center without the PreExisting flag, under new
+UIDs (observed after an LE reconnect on 2026-12-02). During the five minutes
+after a UID session ends, an event whose app and text were already delivered
+more than five minutes before that session ended is dropped as a replay;
+content repeated moments earlier is still a new notification. The content
+record is in memory only, so the first replay after a daemon restart is
+still delivered.
 
 Apple Messages also appears through ANCS. BlueFerry retains that copy for group
 correlation but suppresses its desktop popup because MAP already provides the
