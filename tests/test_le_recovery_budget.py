@@ -46,3 +46,69 @@ def test_old_proof_and_missing_observations_do_not_forgive_budget():
     now = 580
     budget.observe_health(True, now)
     assert not budget.take()
+
+
+def test_repeatedly_filled_windows_escalate_to_a_long_rest():
+    clock = [0.0]
+    budget = LeRecoveryBudget(lambda: clock[0])
+
+    def fill(start):
+        for offset in (0, 30, 90, 210):
+            clock[0] = start + offset
+            assert budget.take()
+        return start + 210
+
+    last = fill(0)  # First filled window: the ordinary 600 s window applies.
+    last = fill(last + 600)  # Second filled window: rest for 30 minutes.
+    for clock[0] in (last + 600, last + 1799):  # noqa: B007 - injected clock
+        assert not budget.take()
+    clock[0] = last + 1800
+    last = fill(clock[0])  # Third: the rest doubles to an hour.
+    clock[0] = last + 3599
+    assert not budget.take()
+    clock[0] = last + 3600
+    last = fill(clock[0])
+    clock[0] = last + 7200  # Capped at two hours.
+    assert budget.take()
+
+
+def test_short_health_lifts_the_window_but_not_the_escalation():
+    clock = [0.0]
+    budget = LeRecoveryBudget(lambda: clock[0])
+
+    def fill(start):
+        for offset in (0, 30, 90, 210):
+            clock[0] = start + offset
+            assert budget.take()
+        return start + 210
+
+    last = fill(fill(0) + 600)
+    for clock[0] in (last + 10, last + 90, last + 170, last + 190):  # noqa: B007
+        budget.observe_health(True, clock[0])
+    assert budget.take()  # 180 s of health refunds the window as before...
+    for offset in (30, 90, 210):
+        clock[0] = last + 190 + offset
+        assert budget.take()
+    clock[0] += 600
+    assert not budget.take()  # ...but a third filled window still rests long.
+
+
+def test_sustained_health_forgives_the_escalation():
+    clock = [0.0]
+    budget = LeRecoveryBudget(lambda: clock[0])
+
+    def fill(start):
+        for offset in (0, 30, 90, 210):
+            clock[0] = start + offset
+            assert budget.take()
+        return start + 210
+
+    last = fill(fill(0) + 600)
+    t = last
+    while t <= last + 1000:
+        clock[0] = t
+        budget.observe_health(True, t)
+        t += 60
+    fill(clock[0])  # Escalation forgiven: this filled window counts as the first.
+    clock[0] += 600
+    assert budget.take()

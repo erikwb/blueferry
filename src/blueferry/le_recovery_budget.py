@@ -7,6 +7,15 @@ from collections.abc import Callable
 WINDOW_SECONDS = 600
 MAX_ATTEMPTS = 4
 HEALTHY_SECONDS = 180
+# A phone that fills the window again and again never recovers by being reset
+# more often, and some controllers (Intel btintel_pcie) wedge under a steady
+# stream of LE disconnects, taking every other Bluetooth device down with
+# them. From the second filled window on, rest the budget for a long time,
+# doubling up to a ceiling, until the link has stayed healthy for a while.
+ESCALATE_AFTER_WINDOWS = 2
+ESCALATED_REST_SECONDS = 1800
+MAX_ESCALATED_REST_SECONDS = 7200
+ESCALATION_FORGIVE_SECONDS = 900
 
 
 class LeRecoveryBudget:
@@ -16,6 +25,7 @@ class LeRecoveryBudget:
         self._next = 0.0
         self._healthy_since: float | None = None
         self._last_health_check: float | None = None
+        self._filled_windows = 0
 
     def take(self) -> bool:
         now = self._clock()
@@ -25,6 +35,13 @@ class LeRecoveryBudget:
             return False
         self._attempts.append(now)
         self._next = now + min(30 * 2 ** (len(self._attempts) - 1), 300)
+        if len(self._attempts) >= MAX_ATTEMPTS:
+            self._filled_windows += 1
+            if self._filled_windows >= ESCALATE_AFTER_WINDOWS:
+                rest = ESCALATED_REST_SECONDS * 2 ** (
+                    self._filled_windows - ESCALATE_AFTER_WINDOWS
+                )
+                self._next = now + min(rest, MAX_ESCALATED_REST_SECONDS)
         self._healthy_since = None
         return True
 
@@ -41,3 +58,5 @@ class LeRecoveryBudget:
         if now - self._healthy_since >= HEALTHY_SECONDS:
             self._attempts.clear()
             self._next = 0.0
+        if now - self._healthy_since >= ESCALATION_FORGIVE_SECONDS:
+            self._filled_windows = 0
