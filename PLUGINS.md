@@ -506,6 +506,9 @@ one place, `Daemon._phone_status`.
   `GetStatus`, `phone_battery_charging: false` means "on this computer's
   cable, not charging", which a plugin's `false` does not say. The charging
   words count even while LE or USB has the level.
+  Report `full: true` only while the iPhone is on a charger: seen on a real
+  iPhone, it still answers "fully charged" at 100 % off the cable, and
+  "fully charged" next to the battery reads as "on a charger".
 - The low-battery warning treats the plugin's level like the USB level:
   exact (no "20 % steps" note), once per discharge cycle, quiet while the
   plugin says the phone charges or is full; it does not mute the later
