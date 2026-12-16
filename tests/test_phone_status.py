@@ -510,7 +510,8 @@ def test_phone_status_fields_skip_unknown_registration_and_optional_network() ->
     ({"phone_battery_charging": True, "phone_battery_full": False}, "87 %, charging"),
     ({"phone_battery_charging": False, "phone_battery_full": True}, "87 %, fully charged"),
     ({"phone_battery_charging": True, "phone_battery_full": True}, "87 %, fully charged"),
-    ({"phone_battery_charging": False, "phone_battery_full": False}, "87 %"),
+    ({"phone_battery_charging": False, "phone_battery_full": False},
+     "87 %, plugged in, not charging"),
     ({"phone_battery_charging": None, "phone_battery_full": None}, "87 %"),
     ({"phone_battery_charging": "yes", "phone_battery_full": 1}, "87 %"),
 ])

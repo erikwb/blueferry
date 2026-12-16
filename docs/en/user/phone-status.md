@@ -50,8 +50,9 @@ flowchart LR
 
 Over Bluetooth the iPhone does not say whether it is charging. While it is
 plugged into **this computer with a data cable**, it does: with **Show
-Charging over USB** on, every client adds "charging" or "fully charged"
-next to the battery (Qt, GTK and the tray with a charging battery icon; the
+Charging over USB** on, every client adds "charging", "fully charged" or
+"plugged in, not charging" (the iPhone holds a charge limit) next to the
+battery (Qt, GTK and the tray with a charging battery icon; the
 terminal client, Quickshell header and `blueferry phone-status` as words).
 
 - Off by default. Turn it on in **Settings › Calls & Audio** (every client)

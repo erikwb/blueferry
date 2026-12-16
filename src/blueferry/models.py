@@ -340,11 +340,19 @@ CALLS_STATE_TEXT: Mapping[str, str] = {
 
 
 def charging_state(status: BackendStatus) -> str:
-    """``full``, ``charging`` or "" (unknown or not charging)."""
+    """``full``, ``charging``, ``plugged`` or "" (unknown).
+
+    ``plugged``: the phone is on this computer's cable and says it is not
+    charging, as it does while it holds a charge limit (seen at 86 % with
+    ``ExternalConnected`` true). The flags are only ever booleans while the
+    phone is matched on USB, so False means exactly that.
+    """
     if status.phone_battery_full is True:
         return "full"
     if status.phone_battery_charging is True:
         return "charging"
+    if status.phone_battery_charging is False:
+        return "plugged"
     return ""
 
 
@@ -353,6 +361,7 @@ def charging_text(status: BackendStatus) -> str:
     return {
         "full": _("fully charged"),
         "charging": _("charging"),
+        "plugged": _("plugged in, not charging"),
     }.get(charging_state(status), "")
 
 

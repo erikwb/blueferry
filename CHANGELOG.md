@@ -7,8 +7,8 @@
 - **Show Charging over USB** (Settings › Calls & Audio in every client,
   `blueferry features on usb_charging_state`, off by default, #427): while
   the paired iPhone is plugged into this computer with a data cable and
-  trusts it, all clients and `blueferry phone-status` show "charging" or
-  "fully charged" next to the battery. Bluetooth carries no charging state,
+  trusts it, all clients and `blueferry phone-status` show "charging",
+  "fully charged" or "plugged in, not charging" next to the battery. Bluetooth carries no charging state,
   so it says nothing while the iPhone charges elsewhere. Needs
   libimobiledevice (`ideviceinfo`, `idevice_id`); `blueferry doctor` and the
   switch say when it is missing. While it is on, any iPhone or iPad plugged

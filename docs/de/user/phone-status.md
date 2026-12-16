@@ -51,7 +51,8 @@ flowchart LR
 
 Über Bluetooth sagt das iPhone nicht, ob es lädt. Steckt es **mit einem
 Datenkabel an diesem Computer**, schon: Mit **Show Charging over USB**
-ergänzt jeder Client neben dem Akku „charging“ oder „fully charged“ (Qt, GTK
+ergänzt jeder Client neben dem Akku „charging“, „fully charged“ oder
+„plugged in, not charging“ (das iPhone hält ein Ladelimit) (Qt, GTK
 und das Tray mit einem Lade-Akku-Symbol; Terminal-Client,
 Quickshell-Kopfzeile und `blueferry phone-status` als Wort).
 
