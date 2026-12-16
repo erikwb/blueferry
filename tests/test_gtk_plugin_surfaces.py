@@ -18,7 +18,7 @@ from tests.gtk_broadway import run_scenario
 
 
 @pytest.mark.parametrize(
-    "scenario", ["cards", "send", "tools", "photos", "close", "remembered"],
+    "scenario", ["cards", "send", "tools", "photos", "close", "remembered", "glances"],
 )
 def test_gtk_plugin_surfaces(tmp_path, scenario):
     run_scenario(tmp_path, str(Path(__file__).resolve()), scenario)
@@ -110,6 +110,7 @@ class RecordingBus:
 
 
 EXTRA_ITEMS: list = []  # items a scenario adds to the calendar plugin later
+GLANCE_CARDS: list = []  # cards a scenario adds after the usual ones
 
 
 def _cards():
@@ -127,6 +128,7 @@ def _cards():
                 Action("send", "Send files…", send_to="iphone")]),
         ], can_send=True),
         surfaces.PluginCard("io.example.broken", "Broken", False, "Unavailable: <b>timeout</b>"),
+        *GLANCE_CARDS,
     ]
 
 
@@ -624,8 +626,56 @@ def _exercise_remembered():
     t.window.destroy()
 
 
+def _exercise_glances():
+    from blueferry import plugin_surfaces as surfaces
+    from blueferry.plugin_api.surfaces import CardItem
+    from blueferry.ui.window import Gtk
+
+    GLANCE_CARDS[:] = [
+        surfaces.PluginCard("io.example.buds", "Buds", True, "", [
+            CardItem("buds", "<b>Buds Pro</b>", icon="audio-headphones",
+                     subtitle="Left 90 % · Right 80 %", glance="<i>90 %</i>"),
+            CardItem("case", "Case", glance="55 %"),
+            CardItem("third", "Third", glance="12 %")]),
+        surfaces.PluginCard("io.example.watch", "Watch", True, "", [
+            CardItem("watch", "Watch", icon="../evil", glance="100 %")]),
+    ]
+    t = _window()
+    window = t.window
+    glances = window.plugin_cards.glances
+    assert not glances.get_visible(), "nothing before the first load"
+    # In the phone card right after the phone's own battery and signal.
+    assert glances.get_parent() is window.phone_card.status_box
+    assert glances.get_prev_sibling() is window.phone_card.status_chips
+    t.work.run_tasks()
+    _settle()
+    # Folded panel: the chips are still there.
+    assert not window.extras.get_reveal_child()
+    assert glances.get_visible() and glances.get_mapped()
+    assert [chip.get_tooltip_text() for chip in glances.chips] == [
+        "<b>Buds Pro</b>\nLeft 90 % · Right 80 %", "Case", "Watch"]
+    assert _labels(glances) == ["<i>90 %</i>", "55 %", "100 %"]
+    _no_markup(glances)
+    icons = [w.get_icon_name() for w in _descendants(glances) if isinstance(w, Gtk.Image)]
+    assert icons[0].startswith("audio-headphones")
+    assert "../evil" not in icons
+    # Same answer again: the chips are not rebuilt.
+    first = glances.chips[0]
+    window.plugin_cards.model.reload()
+    t.work.run_tasks()
+    assert glances.chips[0] is first
+    # The plugins are gone (disabled, or no glance any more): no chips.
+    GLANCE_CARDS.clear()
+    window.plugin_cards.model.reload()
+    t.work.run_tasks()
+    _settle()
+    assert not glances.get_visible() and glances.chips == []
+    window.destroy()
+
+
 if __name__ == "__main__":
     {
+        "glances": _exercise_glances,
         "cards": _exercise_cards,
         "send": _exercise_send,
         "tools": _exercise_tools,
