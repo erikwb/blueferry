@@ -5,7 +5,8 @@ photo gallery backed by a self-hosted service. The design is deliberately
 small:
 
 - A plugin is its **own process** with its own session-bus name. The daemon
-  never loads plugin code and does not know about plugins.
+  never loads plugin code; it only reads manifests to take popups
+  (`notify`) and the iPhone's battery (`battery`) from verified plugins.
 - **Clients discover plugins themselves** by reading manifest files, then talk
   to the plugin over the user's session bus.
 - The contract lives in `blueferry.plugin_api`, a self-contained package that
@@ -42,9 +43,9 @@ Desktop-entry syntax, group `[BlueFerry Plugin]`:
 | `Id` | yes | Reverse-DNS id, e.g. `io.weirdware.blueferry.immich_photos`. |
 | `Name` | yes | Display name (plain text, ≤ 80 characters). |
 | `Version` | yes | The plugin's own version. |
-| `ApiVersion` | yes | Plugin contract version it implements: `MAJOR` or `MAJOR.MINOR` (currently `1.6`). Clients ignore unknown major versions, and a manifest that needs a newer minor than the running BlueFerry knows (`1.6` on a 1.5 BlueFerry) is ignored with a message. |
+| `ApiVersion` | yes | Plugin contract version it implements: `MAJOR` or `MAJOR.MINOR` (currently `1.7`). Clients ignore unknown major versions, and a manifest that needs a newer minor than the running BlueFerry knows (`1.7` on a 1.6 BlueFerry) is ignored with a message. |
 | `MinBlueFerry` | yes | Oldest BlueFerry release the plugin works with. |
-| `Capabilities` | yes | `;`-separated list. Known: `photos`, `card`, `share`, `notify` (1.2); reserved: `conversations`. Unknown entries are dropped; a manifest with none left is ignored. |
+| `Capabilities` | yes | `;`-separated list. Known: `photos`, `card`, `share`, `notify` (1.2), `battery` (1.7); reserved: `conversations`. Unknown entries are dropped; a manifest with none left is ignored. |
 | `Homepage`, `Source` | at least one | `https://` URLs. |
 | `Exec` | yes | Command line that serves the plugin on the bus (used for its D-Bus service file). |
 | `Cli` | no | Command line for the plugin's own CLI; `blueferry plugins <alias> …` forwards to it. |
@@ -326,7 +327,8 @@ path; the manifest's capabilities decide which ones BlueFerry calls.
 `blueferry.plugin_api` exports the names (`SURFACES_INTERFACE`,
 `METHOD_GET_CARD_ITEMS`, `METHOD_INVOKE_ACTION`, `METHOD_SHARE_TARGETS`,
 `METHOD_SEND_FILES`, `METHOD_GET_PENDING_NOTIFICATION`,
-`SIGNAL_CARD_CHANGED`, `SIGNAL_NOTIFY_CHANGED`).
+`METHOD_GET_PHONE_BATTERY`, `SIGNAL_CARD_CHANGED`, `SIGNAL_NOTIFY_CHANGED`,
+`SIGNAL_PHONE_BATTERY_CHANGED`).
 
 Every string is untrusted and shown as one line of plain text, cut to
 title 80, subtitle 160 and label 40 characters. Ids match
@@ -341,6 +343,8 @@ are freedesktop icon names (no paths).
 | `ShareTargets()` | `share` | `→ s` | JSON `{"targets": [{"id", "label", "icon"}]}`, at most 16. |
 | `SendFiles(s target_id, as paths)` | `share` | `→ s` | JSON `{"ok", "message"?, "job"?}`. Absolute paths of existing regular files, 1 to 64. Return quickly; report a long transfer as a card item (progress in the subtitle) and `CardChanged()`. |
 | `NotifyChanged()` | `notify` | signal | Since 1.5. Content-free: a popup waits in the plugin. |
+| `GetPhoneBattery()` | `battery` | `→ s` | Since 1.7. JSON `{"percent": 0-100 \| null, "charging": bool \| null, "full": bool \| null, "age_seconds": 0-86400}`, all four keys required; see [The iPhone's battery](#the-iphones-battery-battery-apiversion-17). |
+| `PhoneBatteryChanged()` | `battery` | signal | Since 1.7. Content-free: the plugin read the phone again; BlueFerry's daemon calls `GetPhoneBattery`. |
 | `GetPendingNotification()` | `notify` | `→ s` | Since 1.5. JSON `{"notification": {"title", "body", "icon", "action_label", "action_id"} \| null, "more": bool}`: the oldest waiting popup, removed from the plugin's queue. Empty `action_label`/`action_id` means no button. Only the owner of `io.weirdware.BlueFerry` may call it; anyone else gets `AccessDenied`. |
 
 Where it shows up:
@@ -436,7 +440,9 @@ with the same validation: `host.card_items()`, `host.invoke(item, action)`,
 `host.share_targets()`, `host.send(target, paths)`,
 `host.send_action(item, action, paths)` (1.4), `host.card_changes`,
 `host.notifications` (filled through `GetPendingNotification` on every
-`NotifyChanged`, as the daemon does) and `host.click(notification)`.
+`NotifyChanged`, as the daemon does), `host.click(notification)` and, since
+1.7, `host.phone_batteries` (filled through `GetPhoneBattery` on every
+`PhoneBatteryChanged`) and `host.phone_battery()`.
 
 #### Card actions that send files (ApiVersion 1.4)
 
@@ -460,6 +466,88 @@ button). Clients that only know 1.3 ignore the key and call
 `InvokeAction(item, action)`; answer that with a hint such as "Use Send to…".
 In Python: `Action("send", "Send files…", "document-send", "primary",
 send_to=target_id)`.
+
+### The iPhone's battery (`battery`, ApiVersion 1.7)
+
+A plugin that reads the user's paired iPhone another way (for example
+lockdown over Wi-Fi) can hand BlueFerry the battery level and charging
+state. BlueFerry uses them in its own battery display, in every client, as
+a fallback: an exact Bluetooth LE level comes first, then the level read
+over this computer's USB cable (opt-in `usb_charging_state`), then the
+plugin's level (`phone_battery_source` `plugin`, shown as exact, without
+"about"), and only then the hands-free 20 % steps. The order is decided in
+one place, `Daemon._phone_status`.
+
+- `GetPhoneBattery()` answers `{"percent", "charging", "full",
+  "age_seconds"}`. `percent` is an int 0-100 or `null`; `charging` and
+  `full` are `true`, `false` or `null`; `age_seconds` is how long ago the
+  plugin read the values, an int 0-86400. All four keys must be present;
+  booleans never count as numbers; unknown keys are ignored. Anything else
+  is malformed: the daemon ignores the reply and keeps the previous value
+  until it expires. All `null` means nothing is known and removes the
+  value.
+- Emit `PhoneBatteryChanged()` (content-free) **every time you read the
+  phone**, also when nothing changed. The daemon calls `GetPhoneBattery` on
+  each one (one call at a time, at most twelve a minute) and never polls.
+- A value counts for **180 seconds** after the plugin read it:
+  `age_seconds` plus the time since the reply arrived. That is the bound
+  of the USB level (three of its one-minute reads), so read every minute
+  or two to keep the value shown. An answer already older than that is not
+  used.
+- The value goes at once when the plugin's connection leaves the bus (it
+  exits, or disabling and updating stop it), and within 30 seconds when the
+  plugin is disabled or removed without stopping. The daemon never starts
+  the plugin (no D-Bus activation): only a running plugin contributes, so
+  keep it running while it has values to report (each `GetPhoneBattery`
+  counts as activity for the base service's idle timer).
+- `charging: true` and `full: true` become "charging" and "fully charged"
+  next to the battery when USB says nothing (USB wins: it knows the phone
+  is on this computer's cable). `false` is treated like `null`: in
+  `GetStatus`, `phone_battery_charging: false` means "on this computer's
+  cable, not charging", which a plugin's `false` does not say. The charging
+  words count even while LE or USB has the level.
+- The low-battery warning treats the plugin's level like the USB level:
+  exact (no "20 % steps" note), once per discharge cycle, quiet while the
+  plugin says the phone charges or is full; it does not mute the later
+  hands-free steps the way a seen LE level does.
+- **At most one plugin** is used: the enabled one with `battery` whose `Id`
+  sorts first. The daemon follows the owner of its bus name, checks that
+  it runs as the same user and calls `GetPhoneBattery` on that unique
+  connection, so a name handover cannot slip in values. A
+  `PhoneBatteryChanged()` from any other sender only makes it re-read the
+  manifests (cached 30 s, so a newly installed plugin is picked up).
+- **Trust**: with this capability a plugin can change what BlueFerry's
+  battery display and low-battery warning say. BlueFerry **cannot verify
+  that the value belongs to the paired iPhone**; the plugin is responsible
+  for reading only that phone (for example the device the user set up in
+  the plugin). The plugin API does not expose the phone's Bluetooth
+  address, and BlueFerry does not hand it out. `GetStatus` names the
+  plugin in `phone_battery_plugin` while its level or charging word is in
+  use; `blueferry phone-status` and `blueferry doctor` show it.
+- Any same-user process may call `GetPhoneBattery`; the value is the same
+  one `GetStatus` publishes.
+
+```python
+from blueferry.plugin_api.service import CardService, PhoneBatteryService, run
+
+class Charging(PhoneBatteryService, CardService):
+    def poll(self):                              # e.g. every 60 s, any thread
+        info = self.read_iphone()                # the user's own iPhone
+        if info is None:
+            self.clear_phone_battery()
+        else:
+            self.set_phone_battery(info.level, charging=info.charging, full=info.full)
+```
+
+`set_phone_battery()` stores the values with their read time and emits the
+signal; the base class answers `GetPhoneBattery` with the right
+`age_seconds`. Override `phone_battery()` (worker thread) to answer from your
+own state instead; return `PhoneBattery(percent, charging, full,
+age_seconds)`, a dict with those keys, or None. In tests,
+`FakeHost(service).phone_batteries` collects what BlueFerry would read.
+A 1.6 BlueFerry drops the unknown capability (and ignores a manifest that
+has no other), so a plugin with `card` keeps its card there; declare
+`ApiVersion=1.7` only when it should not load on an older BlueFerry at all.
 
 ### Browser sign-in: Nextcloud Login Flow v2 (ApiVersion 1.3)
 
@@ -549,7 +637,11 @@ and `blueferry plugins log ID [--lines N] [--path]`.
 
 - Additive changes (a new optional JSON key, a new method, a new capability
   interface such as `Conversations1`) keep the major `ApiVersion` and raise
-  the minor (`1.6`). Clients ignore keys they do not know.
+  the minor (`1.7`). Clients ignore keys they do not know.
+- 1.7 added the capability `battery` (`GetPhoneBattery`,
+  `PhoneBatteryChanged`): a plugin may report the iPhone's battery, which
+  BlueFerry uses as a fallback in its own battery display. An older
+  BlueFerry drops the capability.
 - 1.6 added settings buttons (`[ConfigAction <id>]`,
   `RunConfigAction`) and `HelpUrlLabel`. An older BlueFerry skips both, so
   a plugin keeps working there without them.
@@ -595,6 +687,10 @@ and `blueferry plugins log ID [--lines N] [--path]`.
   and disk work on a pool of four worker threads off its main loop and
   refuses more than 32 unanswered calls at once. `run()` exits after the
   idle time only when no call is still in flight.
+- A `battery` plugin can change BlueFerry's battery display and
+  low-battery warning, and BlueFerry cannot verify that its value belongs
+  to the paired iPhone; `GetStatus` (`phone_battery_plugin`),
+  `blueferry phone-status` and `blueferry doctor` name the plugin in use.
 - Secrets (API keys) belong to the plugin; BlueFerry stores none of them.
   Keep them in the Secret Service keyring (the published plugins do), or
   in a 0600 file as a fallback, never in the manifest. Settings
@@ -638,7 +734,8 @@ surfaces (see above) and the 1.3 settings helpers: `host.test_config(values)`,
 state; the opened URL lands in `host.opened`), `host.cancel_sign_in(id)`,
 `host.get_config()` and `host.set_config(values)`, and since 1.6
 `host.config_action(id)` (a settings button; a checked `open_uri` lands in
-`host.opened` too).
+`host.opened` too), and since 1.7 `host.phone_battery()` and
+`host.phone_batteries`.
 
 ### Plugin from its own repository
 
@@ -664,7 +761,7 @@ Rules: import only `blueferry.plugin_api` from BlueFerry and depend on the
 
 ```toml
 dependencies = [
-  "blueferry-plugin-api @ git+https://github.com/erikwb/blueferry@plugin-api-v1.6.0#subdirectory=plugin-api",
+  "blueferry-plugin-api @ git+https://github.com/erikwb/blueferry@plugin-api-v1.7.0#subdirectory=plugin-api",
 ]
 ```
 
@@ -674,7 +771,8 @@ Pin the dependency to a `plugin-api-v<version>` tag (the `version` in
 fix shipped with BlueFerry 0.9.0. Plugins still pinned to the earlier
 `joshii-h/blueferry` fork tag should update their dependency to the upstream
 repository and rebuild their environments. Plugins using settings actions
-need the upstream `plugin-api-v1.6.0` release. Declare a
+need the upstream `plugin-api-v1.6.0` release, `battery` plugins
+`plugin-api-v1.7.0`. Declare a
 `[project.scripts]` entry point that serves the plugin and name it in `Exec=`
 (and `Cli=`). Ship exactly one manifest, in `data/` or as package data in
 `src/<package>/`.

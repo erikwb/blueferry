@@ -271,6 +271,7 @@ the strip shows the track's cover before the title.
 | Pin / unpin notifications | ✓ Notifications tab | ✓ Notifications tab | ✓ iPhone Notifications, `P` | ✓ Show Recent Notifications | ✓ `blueferry notifications pin\|unpin KEY` |
 | Mute apps | ✓ Settings › Notifications | ✓ Settings › Notifications | ✓ Settings › Notifications › Muted apps | ✓ iPhone settings › Notifications | ✓ `blueferry notifications apps\|mute\|unmute` |
 | Charging over USB (opt-in) | ✓ charging battery icon and word on the phone card, tray tooltip; switch in Settings › Calls & Audio | ✓ charging battery icon on the phone card; switch in Settings › Calls & Audio | ✓ "charging" in the connection line and iPhone Overview; switch in Settings › Calls & Audio | ✓ "CHARGING" in the header; switch in iPhone settings › Calls & Audio | ✓ `blueferry phone-status`, `blueferry features on usb_charging_state` |
+| [Battery from a plugin](phone-status.md#battery-from-a-plugin) | ✓ exact level and charging word on the phone card, tray tooltip | ✓ exact level and charging icon on the phone card | ✓ exact level in the connection line and iPhone Overview | ✓ exact level in the header | ✓ `blueferry phone-status` (names the plugin), `blueferry doctor` |
 
 **From Plugins** under the now-playing strip shows what your
 [plugins](plugins.md) offer while the conversations are shown, for example

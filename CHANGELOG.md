@@ -24,6 +24,22 @@
   an exact LE level still wins, and the value goes with the cable. No
   low-battery warning while the phone charges on this computer's cable.
 
+- **The iPhone's battery from a plugin** (plugin API 1.7,
+  `blueferry-plugin-api` 1.7.0): a plugin with the new capability
+  `battery` answers `GetPhoneBattery()` with `percent`, `charging`, `full`
+  and `age_seconds` and emits the content-free `PhoneBatteryChanged()`
+  whenever it read the phone (`PhoneBatteryService.set_phone_battery()` in
+  the SDK; `FakeHost.phone_batteries` for tests). When neither Bluetooth LE
+  nor USB has an exact level, every client shows the plugin's level as
+  exact instead of the hands-free 20 % steps (`phone_battery_source`
+  `plugin`); its "charging" or "fully charged" shows when USB says nothing,
+  and the low-battery warning uses it. A value counts for three minutes
+  after the plugin read it and goes when the plugin stops or is disabled.
+  At most one plugin is used, the enabled one whose ID sorts first.
+  BlueFerry cannot verify that the value is the paired iPhone's; `GetStatus`
+  names the plugin (`phone_battery_plugin`), and `blueferry phone-status`
+  and `blueferry doctor` show it. Without such a plugin nothing changes.
+
 - Clicking a Messages popup opens the conversation with the reply field
   focused in Quickshell, Qt and GTK. Existing drafts stay in place.
 - Filter recent notifications to **Pinned** in all four clients. Click a

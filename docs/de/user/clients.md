@@ -272,6 +272,7 @@ Titels vor dem Titel.
 | Mitteilungen anheften/lösen | ✓ Reiter Notifications | ✓ Reiter Notifications | ✓ iPhone Notifications, `P` | ✓ Show Recent Notifications | ✓ `blueferry notifications pin\|unpin KEY` |
 | Apps stummschalten | ✓ Settings › Notifications | ✓ Settings › Notifications | ✓ Settings › Notifications › Muted apps | ✓ iPhone settings › Notifications | ✓ `blueferry notifications apps\|mute\|unmute` |
 | Laden über USB (optional) | ✓ Lade-Akku-Symbol und Wort auf der Telefon-Karte, Tray-Tooltip; Schalter unter Settings › Calls & Audio | ✓ Lade-Akku-Symbol auf der Telefon-Karte; Schalter unter Settings › Calls & Audio | ✓ „charging“ in der Verbindungszeile und der iPhone Overview; Schalter unter Settings › Calls & Audio | ✓ „CHARGING“ in der Kopfzeile; Schalter unter iPhone settings › Calls & Audio | ✓ `blueferry phone-status`, `blueferry features on usb_charging_state` |
+| [Akku von einem Plugin](phone-status.md#akku-von-einem-plugin) | ✓ genauer Stand und Lade-Wort auf der Telefon-Karte, Tray-Tooltip | ✓ genauer Stand und Lade-Symbol auf der Telefon-Karte | ✓ genauer Stand in der Verbindungszeile und der iPhone Overview | ✓ genauer Stand in der Kopfzeile | ✓ `blueferry phone-status` (nennt das Plugin), `blueferry doctor` |
 
 **From Plugins** unter dem Wiedergabestreifen zeigt, solange die
 Unterhaltungen zu sehen sind, was deine [Plugins](plugins.md) anbieten, etwa

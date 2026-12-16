@@ -39,6 +39,7 @@ Die Entwicklerdokumentation ist auf Englisch. Auf Deutsch gibt es diesen
 | [D-Bus API](../../en/developer/dbus-api.md) (Englisch) | [`data/io.weirdware.BlueFerry.xml`](https://github.com/erikwb/blueferry/blob/main/data/io.weirdware.BlueFerry.xml) und `src/blueferry/protocol.py` |
 | [Testing](../../en/developer/testing.md) (Englisch) | [TESTING.md](https://github.com/erikwb/blueferry/blob/main/TESTING.md) |
 | Bluetooth-Verhalten | [PROTOCOL.md](https://github.com/erikwb/blueferry/blob/main/PROTOCOL.md): beobachtetes Verhalten von iPhone und BlueZ |
+| Plugins | [PLUGINS.md](https://github.com/erikwb/blueferry/blob/main/PLUGINS.md) (Englisch): Manifest, Bus-Vertrag und Fähigkeiten (`ApiVersion`). Ein Plugin mit `battery` (1.7) speist BlueFerrys eigene Akkuanzeige und die Warnung bei niedrigem Akku; BlueFerry kann nicht prüfen, ob sein Wert vom gekoppelten iPhone stammt |
 
 Die Dokumente im Wurzelverzeichnis des Repositorys sind maßgeblich. Diese
 Seiten bieten einen Einstieg und verlinken darauf, statt sie zu kopieren.

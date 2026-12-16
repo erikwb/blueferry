@@ -96,6 +96,19 @@ blueferry plugins config ID --action ACTION  # press one of them
 - **Card items and Send to** on the command line: `blueferry cards` and
   `blueferry send`.
 - **Popups** that follow your notification settings.
+- **The iPhone's battery** (capability `battery`): a plugin that reads your
+  iPhone another way, for example over Wi-Fi, can report its battery level
+  and whether it charges. BlueFerry shows that level, exact (without
+  "about"), only when Bluetooth LE has no exact level and the iPhone is not
+  on this computer's USB cable, instead of the hands-free 20 % steps; its
+  "charging" or "fully charged" shows when USB says nothing. The
+  low-battery warning uses it too. This means you trust the plugin with
+  your battery display and warning: BlueFerry cannot check that the value
+  really comes from your paired iPhone. `blueferry phone-status` and
+  `blueferry doctor` name the plugin while its value is shown. Without such
+  a plugin nothing changes; with several, the one whose ID sorts first is
+  used. Disabling the plugin removes its value at once (at the latest after
+  30 seconds), and a value is never older than three minutes.
 - **Photos**: a plugin with photos, such as the Immich plugin, lists the
   newest ones and fills the **Photos** tab. Immich sends thumbnails as WebP.
   The GTK client decodes them with GdkPixbuf, which needs a WebP loader;
