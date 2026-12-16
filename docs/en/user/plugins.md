@@ -83,6 +83,13 @@ blueferry plugins config ID --action ACTION  # press one of them
 - **From Plugins** on the phone card: for example the next calendar entry
   or a running transfer, with buttons. A plugin that fails shows a dimmed
   line.
+- **Levels at a glance**: plugins for accessories such as AirPods or a
+  watch can mark an item's level ("100 %"). Its icon and level then also
+  sit next to the iPhone's battery in the phone card, so you see them
+  while **Plugins & Tools** is folded (GTK) or without scrolling down (Qt);
+  hover for the full line. At most two per plugin and four in all, in the
+  order of the cards; they update when the plugin's card does and go away
+  when you disable the plugin.
 - **Send to…** at the end of that section: hands files to a plugin target
   such as "iPhone (LocalSend)"; some card items take files directly (drop
   them on the item).
@@ -90,9 +97,12 @@ blueferry plugins config ID --action ACTION  # press one of them
   Overview**) has the same **From Plugins** section: Enter runs the
   highlighted button. **Send to…** asks for a target and file paths
   (→ completes a path); a card button that takes files asks only for the
-  paths. Files cannot be dropped on a terminal.
+  paths. Files cannot be dropped on a terminal. The levels at a glance
+  form one line under the iPhone's battery and signal there.
 - **In the Quickshell panel** the same **From Plugins** section sits under
-  the now-playing strip, with every button except those that send files.
+  the now-playing strip, with every button except those that send files;
+  the levels at a glance follow the iPhone's battery in the header as one
+  line ("AirPods Pro 100 % · Watch 100 %").
 - **Card items and Send to** on the command line: `blueferry cards` and
   `blueferry send`.
 - **Popups** that follow your notification settings.

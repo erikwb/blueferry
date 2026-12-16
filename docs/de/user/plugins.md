@@ -88,6 +88,14 @@ blueferry plugins config ID --action ACTION  # einen davon drücken
 - **From Plugins** auf der Telefonkarte: zum Beispiel der nächste
   Kalendereintrag oder eine laufende Übertragung, mit Knöpfen. Ein Plugin,
   das versagt, erscheint als ausgegraute Zeile.
+- **Stände auf einen Blick**: Plugins für Zubehör wie AirPods oder eine
+  Uhr können den Stand eines Eintrags markieren („100 %“). Dessen Symbol
+  und Stand stehen dann auch neben dem Akku des iPhones auf der
+  Telefonkarte, so dass du sie siehst, während **Plugins & Tools**
+  zugeklappt ist (GTK) oder ohne nach unten zu scrollen (Qt); mit der Maus
+  darüber erscheint die ganze Zeile. Höchstens zwei pro Plugin und vier
+  insgesamt, in der Reihenfolge der Karten; sie ändern sich mit der Karte
+  des Plugins und verschwinden, wenn du das Plugin ausschaltest.
 - **Send to…** am Ende dieses Abschnitts: gibt Dateien an ein Plugin-Ziel
   wie „iPhone (LocalSend)“; manche Einträge der Karte nehmen Dateien direkt
   an (darauf ziehen).
@@ -96,9 +104,12 @@ blueferry plugins config ID --action ACTION  # einen davon drücken
   markierten Knopf aus. **Send to…** fragt nach einem Ziel und den
   Dateipfaden (→ ergänzt einen Pfad); ein Kartenknopf, der Dateien annimmt,
   fragt nur nach den Pfaden. Auf ein Terminal lassen sich keine Dateien
-  ziehen.
+  ziehen. Die Stände auf einen Blick stehen dort als eine Zeile unter Akku
+  und Empfang des iPhones.
 - **Im Quickshell-Panel** sitzt derselbe Abschnitt **From Plugins** unter
-  dem Wiedergabestreifen, mit allen Knöpfen außer denen, die Dateien senden.
+  dem Wiedergabestreifen, mit allen Knöpfen außer denen, die Dateien senden;
+  die Stände auf einen Blick folgen in der Kopfzeile als eine Zeile auf den
+  Akku des iPhones („AirPods Pro 100 % · Watch 100 %“).
 - **Karteneinträge und Send to** auf der Kommandozeile: `blueferry cards`
   und `blueferry send`.
 - **Popups**, die deinen Mitteilungseinstellungen folgen.

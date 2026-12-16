@@ -4,6 +4,19 @@
 
 ### Added
 
+- Plugin levels at a glance (plugin API 1.7, `blueferry-plugin-api`
+  1.7.0): a card item may carry a `glance`, a short plain-text level such
+  as "100 %" (at most 20 characters). The clients show the item's icon and
+  that level next to the iPhone's battery, so an accessory plugin's
+  AirPods or watch battery stays in sight while **Plugins & Tools** is
+  folded: GTK in the card strip, Qt under the battery on the phone card,
+  the terminal client as one line in the iPhone overview, Quickshell as
+  one line in the header, and `blueferry cards` after the item. At most
+  two per plugin and four in all, in card order; they come with the card
+  (`CardChanged`), with no new signal or polling. Older plugins and older
+  BlueFerry releases are unaffected: the key is optional and ignored where
+  unknown.
+
 - GTK: **Quick Reply from Message Popups** (Settings › Notifications ›
   Content and Actions, off by default). Clicking a message popup opens a
   small box at the top center of the screen with the last four messages of

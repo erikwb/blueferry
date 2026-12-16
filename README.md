@@ -978,7 +978,9 @@ installed by default.
   actions; `blueferry send FILE --to TARGET` hands files to a plugin target
   such as "iPhone (LocalSend)".
 - **From Plugins** in the GTK and Qt phone card shows the same items with buttons;
-  a plugin that fails shows a dimmed line. **Send to…** at the end of that
+  a plugin that fails shows a dimmed line. Items with a level such as an
+  accessory's battery (`glance`, plugin API 1.7) also show it next to the
+  iPhone's battery on the card. **Send to…** at the end of that
   section hands files to a plugin target, and an item can also take files
   directly (file dialog or drop).
 - **Popups** from plugins follow BlueFerry's notification setting: off with
