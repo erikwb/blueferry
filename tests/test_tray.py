@@ -81,6 +81,13 @@ def test_tooltip_says_charging_next_to_the_battery() -> None:
     assert presenter.tooltip(usb, 0).splitlines() == [
         "iPhone offline", "Battery: 82 %, charging",
     ]
+    plugin = BackendStatus.from_dict({
+        "phone_battery_level": 91, "phone_battery_source": "plugin",
+        "phone_battery_charging": True, "phone_battery_plugin": "iPhone over Wi-Fi",
+    })
+    assert presenter.tooltip(plugin, 0).splitlines() == [
+        "iPhone offline", "Battery: 91 %, charging",
+    ]
 
 
 _SMOKE = textwrap.dedent("""
