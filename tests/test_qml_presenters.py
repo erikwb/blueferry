@@ -7079,6 +7079,12 @@ def test_quickshell_ticks_the_call_duration_only_while_a_call_is_answered() -> N
     assert 'root.callsView.ticking === true' in ticker and "window.visible" in ticker
     # The tick formats the bridge's cache; ListCalls only on a change.
     assert 'requestLatest("call_cards"' in ticker
+    # Reopening the window mid-call must not show the old duration for a second.
+    assert "triggeredOnStart: true" in ticker
+    # A failed action shows the bridge's own re-read instead of a second ListCalls.
+    failed = shell[shell.index('root.errorText = message || "Could not control the call"'):]
+    failed = failed[:failed.index("} else if")]
+    assert 'requestLatest("call_cards"' in failed and "refreshCalls" not in failed
     assert '"calls-changed") root.refreshCalls()' in shell
     card = (ROOT / "data/quickshell/QuickshellCalls.qml").read_text()
     # Caller names are remote text: every label is plain text.

@@ -958,7 +958,8 @@ ShellRoot {
         root.callsView = ({})
       } else if (method === "answer_call" || method === "hangup_call") {
         root.errorText = message || "Could not control the call"
-        root.refreshCalls()
+        // The bridge re-read the calls after the failed action; show that.
+        if (root.callsWatched) backendBridge.requestLatest("call_cards", {})
       } else if (method === "media_command") {
         root.errorText = message || "Could not control iPhone playback"
         root.refreshNowPlaying()
@@ -1192,6 +1193,8 @@ ShellRoot {
     objectName: "callTicker"
     interval: 1000
     repeat: true
+    // A reopened window shows the current duration at once.
+    triggeredOnStart: true
     running: root.callsWatched && root.callsView.ticking === true && window.visible
     onTriggered: backendBridge.requestLatest("call_cards", {})
   }
