@@ -241,8 +241,8 @@ def test_mute_on_and_off_for_the_running_call(monkeypatch) -> None:
     wrong = _invoke(monkeypatch, client, "mute", "maybe")
 
     assert muted.exit_code == unmuted.exit_code == 0
-    assert "Microphone muted for this call." in muted.output
-    assert "Microphone unmuted." in unmuted.output
+    assert "Requested mute for this call." in muted.output
+    assert "Requested unmute for this call." in unmuted.output
     assert wrong.exit_code == 2
     assert client.requests == [("mute", True), ("mute", False)]
 

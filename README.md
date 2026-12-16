@@ -803,9 +803,9 @@ What happens then:
   device for that call only. Other sound and the system defaults stay as
   they are; a chosen device that is not connected falls back to the system's
   device. See [Call speaker and microphone](docs/en/user/calls.md#call-speaker-and-microphone).
-- **Mute** in the call view (`blueferry calls mute on|off`) mutes this
-  computer's microphone for the running call only; other applications keep
-  it, and the next call starts unmuted.
+- `blueferry calls mute on` mutes this computer's microphone for the running
+  call only. Use `blueferry calls mute off` to unmute. Other applications
+  keep access to the microphone.
 - `dial` accepts plain numbers only (an optional leading `+` and digits;
   spaces, dashes, dots, parentheses, and slashes are ignored). `*` and `#`
   are refused: dialed, they form service codes such as `**21*…#` that

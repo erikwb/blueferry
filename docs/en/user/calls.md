@@ -153,15 +153,11 @@ applies, delete those lines while WirePlumber is not running.
 
 ## Muting your microphone during a call
 
-**Mute** in the call view of the Qt, GTK and terminal clients (or
-`blueferry calls mute on|off`) mutes this computer's microphone for the
-running call only: the caller hears nothing, while other applications keep
-recording from the microphone. The mute ends when no call is left (with a
-held or waiting call it carries over to that call); the next call starts
-unmuted. If the call audio drops and comes back during the call (a new
-hands-free audio link), it stays muted. The button works once the call
-audio is there, a few seconds after answering, and shows what PipeWire
-reports: if muting fails, it stays on **Mute**.
+Use `blueferry calls mute on` once call audio is connected. Check
+`blueferry calls audio` for the state reported by PipeWire and use
+`blueferry calls mute off` to unmute. Other applications can still record.
+Mute persists across an audio reconnect and while switching between
+held and active calls. It ends when the last call ends.
 
 BlueFerry mutes the call's own audio stream in PipeWire with `pw-cli`
 (part of PipeWire), not the microphone device. Unmuting that stream by hand

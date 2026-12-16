@@ -201,7 +201,7 @@ def calls_mute(
         raise typer.Exit(code=2)
     _run(lambda: _client().set_call_muted(muted), "Could not change the call microphone")
     typer.echo(typer.style(
-        "Microphone muted for this call." if muted else "Microphone unmuted.",
+        "Requested mute for this call." if muted else "Requested unmute for this call.",
         fg=typer.colors.GREEN,
     ))
 

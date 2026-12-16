@@ -742,8 +742,11 @@ def test_switching_calls_off_lifts_the_mute_too() -> None:
     pipewire.dump = _mic(True, targets={103: "62"})
 
     router.release()
+    router.calls_changed(False)
 
-    assert ["pw-cli", "set-param", "104", "Props", "{ mute: false }"] in pipewire.commands
+    assert _mute_commands(pipewire).count(
+        ["pw-cli", "set-param", "104", "Props", "{ mute: false }"]
+    ) == 1
 
 
 def test_muting_needs_the_call_audio_and_working_tools() -> None:
@@ -773,6 +776,11 @@ def test_reported_mute_follows_pipewire_not_the_request() -> None:
     router._recheck()
     assert router.call_audio()["muted"] is False and changes
 
+    # Explicitly muting again must work even though the last request was on.
+    router.set_muted(True)
+    assert router.call_audio()["muted"] is True
+    assert len(_mute_commands(pipewire)) == 2
+
 
 def test_a_failed_mute_write_is_undone_and_announced() -> None:
     pipewire = FakePipeWire(_mic(False))
@@ -788,3 +796,15 @@ def test_a_failed_mute_write_is_undone_and_announced() -> None:
     pipewire.metadata_error = False
     router._recheck()
     assert _mute_commands(pipewire) == []  # no retry loop
+
+
+def test_rejected_release_keeps_the_call_end_unmute() -> None:
+    router, pipewire, loop, _changes = _router(pipewire=FakePipeWire(_mic(False)))
+    router.calls_changed(True)
+    router.set_muted(True)
+    pipewire.dump = _mic(True)
+    loop.full = True
+    router.release()
+    loop.full = False
+    router.calls_changed(False)
+    assert _mute_commands(pipewire)[-1][-1] == "{ mute: false }"

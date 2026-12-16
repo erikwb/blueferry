@@ -435,7 +435,7 @@ def apply_writes(run: Run, writes: list[MetadataWrite]) -> tuple[int, int]:
     return applied, failed
 
 
-def release_targets(run: Run, mac: str) -> int:
+def release_targets(run: Run, mac: str, *, unmute: bool = False) -> int:
     """Delete any ``target.object`` of the phone's call streams (worker only).
 
     Run when calls are switched off, so the target WirePlumber remembers
@@ -448,6 +448,10 @@ def release_targets(run: Run, mac: str) -> int:
         if (stream := call_stream(graph, mac, direction)) is not None
         and stream.id in graph.targets
     ]
+    if unmute:
+        write, _serial = mute_write(graph, mac, False, None)
+        if write is not None:
+            writes.append(write)
     applied, _failed = apply_writes(run, writes)
     return applied
 
@@ -583,7 +587,8 @@ class CallAudioRouter:
             raise NotReadyError("PipeWire cannot be read (are pw-dump and pw-cli installed?)")
         if self._stream_muted is None:
             raise NotReadyError("the call audio is not there yet")
-        if muted == self._muted:
+        # A mixer may have changed this stream since the previous request.
+        if muted == self._muted == self._stream_muted:
             return
         self._muted = muted
         self._mute_settled = None
@@ -643,7 +648,6 @@ class CallAudioRouter:
             self._overrides.clear()
             self._state = STATE_IDLE
             was_muted, self._muted, self._mute_settled = self._muted, False, None
-            self._stream_muted = None
             if was_muted:
                 self._lift_mute()
             return
@@ -789,11 +793,13 @@ class CallAudioRouter:
             log.debug("could not release the call stream targets: %s", error)
 
         def job() -> int:
-            count = release_targets(run, mac)
-            return count + (unmute_stream(run, mac) if muted else 0)
+            return release_targets(run, mac, unmute=muted)
 
         try:
             self._submit(job, on_success=lambda _count: None, on_error=failed)
+            # The queued job owns cleanup. If submission fails, leave the
+            # request intact so calls_changed(False) can still lift the mute.
+            self._muted = False
         except RuntimeError:
             log.debug("call audio worker busy; targets not released", exc_info=True)
 
