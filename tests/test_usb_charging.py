@@ -118,8 +118,27 @@ def test_parse_bluetooth_address(text: str, expected: str | None) -> None:
 
 
 def test_parse_battery_reads_the_charging_flags() -> None:
-    assert parse_battery(CHARGING) == Reading(STATE_MATCHED, charging=True, full=False)
-    assert parse_battery(FULL) == Reading(STATE_MATCHED, charging=False, full=True)
+    assert parse_battery(CHARGING) == Reading(
+        STATE_MATCHED, charging=True, full=False, percent=81,
+    )
+    assert parse_battery(FULL) == Reading(STATE_MATCHED, charging=False, full=True, percent=81)
+
+
+@pytest.mark.parametrize(("capacity", "expected"), [
+    ("0", 0), ("100", 100), ("82", 82),
+    ("101", None), ("-1", None), ("81.5", None), ("abc", None),
+    ("0x51", None), ("1000", None), ("\uff18\uff11", None), ("true", None), ("8 1", None),
+])
+def test_parse_battery_keeps_only_a_valid_capacity(capacity: str, expected: int | None) -> None:
+    text = CHARGING.replace("BatteryCurrentCapacity: 81", f"BatteryCurrentCapacity: {capacity}")
+    assert parse_battery(text) == Reading(
+        STATE_MATCHED, charging=True, full=False, percent=expected,
+    )
+
+
+def test_parse_battery_without_a_capacity_still_reads_the_flags() -> None:
+    text = CHARGING.replace("BatteryCurrentCapacity: 81\n", "")
+    assert parse_battery(text) == Reading(STATE_MATCHED, charging=True, full=False)
 
 
 @pytest.mark.parametrize("text", [
@@ -162,12 +181,16 @@ def test_apple_usb_devices_reads_only_device_vendors(tmp_path: Path) -> None:
 
 def test_probe_matches_the_paired_iphone() -> None:
     tools = FakeTools({PHONE_UDID: PHONE_ADDRESS})
-    assert probe(TOOLS, PHONE_MAC, tools) == Reading(STATE_MATCHED, charging=True, full=False)
+    assert probe(TOOLS, PHONE_MAC, tools) == Reading(
+        STATE_MATCHED, charging=True, full=False, percent=81,
+    )
 
 
 def test_probe_reports_fully_charged() -> None:
     tools = FakeTools({PHONE_UDID: PHONE_ADDRESS}, {PHONE_UDID: FULL})
-    assert probe(TOOLS, PHONE_MAC, tools) == Reading(STATE_MATCHED, charging=False, full=True)
+    assert probe(TOOLS, PHONE_MAC, tools) == Reading(
+        STATE_MATCHED, charging=False, full=True, percent=81,
+    )
 
 
 def test_probe_never_reports_a_foreign_device() -> None:
@@ -179,9 +202,11 @@ def test_probe_never_reports_a_foreign_device() -> None:
 def test_probe_with_two_devices_reads_only_the_matching_second_one() -> None:
     tools = FakeTools(
         {OTHER_UDID: OTHER_ADDRESS, PHONE_UDID: PHONE_ADDRESS},
-        {OTHER_UDID: FULL, PHONE_UDID: CHARGING},
+        {OTHER_UDID: FULL.replace(": 81", ": 55"), PHONE_UDID: CHARGING},
     )
-    assert probe(TOOLS, PHONE_MAC, tools) == Reading(STATE_MATCHED, charging=True, full=False)
+    assert probe(TOOLS, PHONE_MAC, tools) == Reading(
+        STATE_MATCHED, charging=True, full=False, percent=81,
+    )
     battery = [call for call in tools.calls if "-q" in call]
     assert battery == [(TOOLS.ideviceinfo, "-u", PHONE_UDID, "-q", "com.apple.mobile.battery")]
 
@@ -515,6 +540,123 @@ def test_a_full_worker_retries_on_the_next_tick() -> None:
     assert len(harness.timers) == 1
 
 
+# ---- the exact level as a fallback ------------------------------------------
+
+
+def test_the_level_is_kept_while_matched_refreshed_and_dropped_on_unplug() -> None:
+    tools = FakeTools({PHONE_UDID: PHONE_ADDRESS})
+    harness = Harness(tools)
+    harness.monitor.start()
+    harness.drain()
+    assert harness.monitor.battery_percent is None
+    harness.present = frozenset({"1-4"})
+    harness.tick()
+    assert harness.monitor.battery_percent == 81
+    assert harness.monitor.battery_read_at == harness.now
+    read_at = harness.now
+    # Not between probes, only with the next one.
+    tools.battery[PHONE_UDID] = CHARGING.replace(": 81", ": 82")
+    harness.tick()
+    assert harness.monitor.battery_percent == 81 and harness.monitor.battery_read_at == read_at
+    for _ in range(usb_charging.REFRESH_INTERVAL_SEC // usb_charging.POLL_INTERVAL_SEC - 1):
+        harness.tick()
+    assert harness.monitor.battery_percent == 82
+    assert harness.monitor.battery_read_at == harness.now
+    changes = harness.changes
+    # Unplugged: gone on the very next presence check, and announced.
+    harness.present = frozenset()
+    harness.tick()
+    assert harness.monitor.battery_percent is None
+    assert harness.monitor.battery_read_at is None
+    assert harness.changes == changes + 1
+
+
+def test_the_level_never_reaches_the_usb_status_keys() -> None:
+    harness = Harness(FakeTools({PHONE_UDID: PHONE_ADDRESS}))
+    harness.present = frozenset({"1-4"})
+    harness.monitor.start()
+    harness.drain()
+    assert harness.monitor.battery_percent == 81
+    assert snapshot(harness) == {
+        "phone_usb_charging": STATE_MATCHED,
+        "phone_battery_charging": True,
+        "phone_battery_full": False,
+    }
+
+
+def test_the_level_is_dropped_when_the_phone_stops_answering() -> None:
+    tools = FakeTools({PHONE_UDID: PHONE_ADDRESS})
+    harness = Harness(tools)
+    harness.present = frozenset({"1-4"})
+    harness.monitor.start()
+    harness.drain()
+    assert harness.monitor.battery_percent == 81
+    # Still matched, but the battery query fails: no stale value.
+    tools.battery[PHONE_UDID] = CommandError(("/usr/bin/ideviceinfo",), "timed out")
+    harness.tick(usb_charging.REFRESH_INTERVAL_SEC)
+    assert harness.monitor.state == STATE_MATCHED
+    assert harness.monitor.battery_percent is None
+    # A malformed capacity is ignored; the flags still count.
+    tools.battery[PHONE_UDID] = CHARGING.replace(": 81", ": 181")
+    harness.tick(usb_charging.REFRESH_INTERVAL_SEC)
+    assert harness.monitor.battery_percent is None
+    assert snapshot(harness)["phone_battery_charging"] is True
+    # A failed list: no longer matched, nothing kept.
+    tools.battery[PHONE_UDID] = CHARGING
+    harness.tick(usb_charging.REFRESH_INTERVAL_SEC)
+    assert harness.monitor.battery_percent == 81
+    tools.listing = CommandError(("/usr/bin/idevice_id",), "timed out")
+    harness.tick(usb_charging.REFRESH_INTERVAL_SEC)
+    assert harness.monitor.state == STATE_UNMATCHED
+    assert harness.monitor.battery_percent is None
+
+
+def test_a_level_that_is_not_refreshed_expires() -> None:
+    harness = Harness(FakeTools({PHONE_UDID: PHONE_ADDRESS}))
+    harness.present = frozenset({"1-4"})
+    harness.monitor.start()
+    harness.drain()
+    assert harness.monitor.battery_percent == 81
+
+    def refuse(*_args, **_kwargs):
+        raise RuntimeError("background worker is unavailable or busy")
+
+    # The worker refuses every refresh; the state stays, the level must not.
+    harness.monitor._submit = refuse
+    harness.tick(usb_charging.MAX_LEVEL_AGE_SEC - usb_charging.POLL_INTERVAL_SEC)
+    assert harness.monitor.battery_percent == 81
+    changes = harness.changes
+    harness.tick()
+    assert harness.monitor.state == STATE_MATCHED
+    assert harness.monitor.battery_percent is None
+    assert harness.changes == changes + 1
+
+
+def test_no_level_when_off_or_without_tools() -> None:
+    tools = FakeTools({PHONE_UDID: PHONE_ADDRESS})
+    off = Harness(tools, enabled=False)
+    off.present = frozenset({"1-4"})
+    off.monitor.start()
+    off.drain()
+    assert off.monitor.battery_percent is None
+    missing = Harness(tools, which=lambda _name: None)
+    missing.present = frozenset({"1-4"})
+    missing.monitor.start()
+    missing.drain()
+    assert missing.monitor.battery_percent is None
+    assert tools.calls == []
+
+
+def test_stop_drops_the_level() -> None:
+    harness = Harness(FakeTools({PHONE_UDID: PHONE_ADDRESS}))
+    harness.present = frozenset({"1-4"})
+    harness.monitor.start()
+    harness.drain()
+    harness.monitor.stop()
+    assert harness.monitor.battery_percent is None
+    assert harness.monitor.battery_read_at is None
+
+
 def test_logs_carry_no_identifiers(caplog) -> None:
     tools = FakeTools(
         {OTHER_UDID: OTHER_ADDRESS, PHONE_UDID: PHONE_ADDRESS},
@@ -533,6 +675,8 @@ def test_logs_carry_no_identifiers(caplog) -> None:
         harness.present = frozenset()
         harness.tick()
     text = caplog.text
+    # Nor the battery level (81 in the fake's answer).
+    assert not any("81" in record.getMessage() for record in caplog.records)
     assert "matched the paired iPhone" in text
     assert "no matching device" in text
     for secret in (

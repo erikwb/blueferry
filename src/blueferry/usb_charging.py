@@ -23,9 +23,17 @@ changes, then every ``REFRESH_INTERVAL_SEC`` (a device that is not the
 phone at most ``MAX_UNMATCHED_PROBES`` times). An unplug clears the state on
 the next tick.
 
+The same battery answer carries ``BatteryCurrentCapacity``, the exact level
+in percent. While the phone is matched the monitor keeps it with its read
+time (``battery_percent``); the daemon shows it only when Bluetooth has no
+exact level (source ``usb``, ahead of HFP's 20 % steps). It goes with the
+cable, a failed probe or a refresh that does not come within
+``MAX_LEVEL_AGE_SEC``.
+
 Privacy: the UDIDs, addresses and names the tools print stay inside the
 worker's probe. Nothing is stored or logged beyond content-free state
-words, and the status carries only the state and two booleans. Error texts
+words, and the status carries only the state and two booleans (plus the
+level, as ``phone_battery_level``, when it is the fallback). Error texts
 of failed commands are never logged either, because they name the argv.
 """
 from __future__ import annotations
@@ -35,7 +43,7 @@ import re
 import shutil
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -64,6 +72,9 @@ REFRESH_INTERVAL_SEC = 60
 # after it is plugged in anew.
 # Once the phone matched, failures do not stop the refresh.
 MAX_UNMATCHED_PROBES = 2
+# A kept battery level older than this (no refresh came, e.g. the worker
+# refused the job) is dropped; normally each probe replaces it.
+MAX_LEVEL_AGE_SEC = 3 * REFRESH_INTERVAL_SEC
 TOOL_TIMEOUT_SEC = 5.0
 MAX_LIST_OUTPUT_BYTES = 4096
 MAX_ADDRESS_OUTPUT_BYTES = 256
@@ -82,11 +93,14 @@ STATE_MATCHED = "matched"  # the configured phone, by its Bluetooth address
 STATES = frozenset({
     STATE_OFF, STATE_UNAVAILABLE, STATE_UNPLUGGED, STATE_UNMATCHED, STATE_MATCHED,
 })
+# GetStatus ``phone_battery_source`` when the level comes from here.
+SOURCE_USB = "usb"
 
 _UDID = re.compile(r"[0-9A-Fa-f]{8}-[0-9A-Fa-f]{16}|[0-9A-Fa-f]{40}")
 _LIST_LINE = re.compile(r"(?P<udid>[0-9A-Za-z-]{1,64})(?: \((?P<kind>USB|Network)\))?")
 _ADDRESS = re.compile(r"[0-9A-F]{2}(?::[0-9A-F]{2}){5}")
 _INFO_LINE = re.compile(r"(?P<key>[A-Za-z][A-Za-z0-9]{0,63}): (?P<value>.{0,256})")
+_CAPACITY = re.compile(r"[0-9]{1,3}")
 
 Run = Callable[..., str]
 
@@ -99,11 +113,13 @@ class Tools:
 
 @dataclass(frozen=True, slots=True)
 class Reading:
-    """What one probe found; ``charging``/``full`` only for ``matched``."""
+    """What one probe found; the battery values only for ``matched``."""
 
     state: str
     charging: bool | None = None
     full: bool | None = None
+    # BatteryCurrentCapacity, 0-100; None when missing or malformed.
+    percent: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -190,11 +206,21 @@ def parse_bluetooth_address(text: str) -> str | None:
     return normalize_address(lines[0])
 
 
+def parse_capacity(value: str | None) -> int | None:
+    """``BatteryCurrentCapacity`` as 0-100 percent; None for anything else."""
+    if value is None or not _CAPACITY.fullmatch(value):
+        return None
+    percent = int(value)
+    return percent if percent <= 100 else None
+
+
 def parse_battery(text: str) -> Reading | None:
     """``BatteryIsCharging``/``FullyCharged`` from the battery domain.
 
     Strict: every line must be ``Key: value``, no key may repeat, and both
-    flags must be ``true`` or ``false``; otherwise None.
+    flags must be ``true`` or ``false``; otherwise None. The level
+    (``BatteryCurrentCapacity``) is optional: a missing or malformed one is
+    left out and does not discard the flags.
     """
     values: dict[str, str] = {}
     for raw in text.splitlines():
@@ -212,7 +238,12 @@ def parse_battery(text: str) -> Reading | None:
         flags[key] = value == "true"
     if values.get("HasBattery", "true") != "true":
         return None
-    return Reading(STATE_MATCHED, charging=flags["BatteryIsCharging"], full=flags["FullyCharged"])
+    return Reading(
+        STATE_MATCHED,
+        charging=flags["BatteryIsCharging"],
+        full=flags["FullyCharged"],
+        percent=parse_capacity(values.get("BatteryCurrentCapacity")),
+    )
 
 
 def _address(tools: Tools, udid: str, run: Run) -> str | None:
@@ -299,6 +330,8 @@ class UsbChargingMonitor:
         self._unmatched = 0
         self._matched_once = False
         self._reading = Reading(STATE_OFF)
+        # Loop clock time of the kept battery level; None without one.
+        self._level_read_at: float | None = None
 
     @property
     def enabled(self) -> bool:
@@ -307,6 +340,18 @@ class UsbChargingMonitor:
     @property
     def state(self) -> str:
         return self._reading.state
+
+    @property
+    def battery_percent(self) -> int | None:
+        """The exact level over USB while the phone is matched, else None."""
+        if self._reading.state != STATE_MATCHED:
+            return None
+        return self._reading.percent
+
+    @property
+    def battery_read_at(self) -> float | None:
+        """When ``battery_percent`` was read (the monitor's clock)."""
+        return self._level_read_at if self.battery_percent is not None else None
 
     def snapshot(self) -> dict[str, Any]:
         """GetStatus keys: the state word and two booleans (None = unknown)."""
@@ -340,6 +385,7 @@ class UsbChargingMonitor:
         self._unmatched = 0
         self._matched_once = False
         self._reading = Reading(STATE_OFF)
+        self._level_read_at = None
 
     # ---- loop side ---------------------------------------------------------
 
@@ -353,7 +399,10 @@ class UsbChargingMonitor:
         return False
 
     def _check(self) -> None:
-        if not self._running or self._busy:
+        if not self._running:
+            return
+        self._expire_level()
+        if self._busy:
             return
         self._busy = True
         generation = self._generation
@@ -413,6 +462,7 @@ class UsbChargingMonitor:
         reading = result.reading
         if reading is not None:
             self._probed_at = None if reading.state == STATE_UNPLUGGED else self._clock()
+            self._level_read_at = self._clock() if reading.percent is not None else None
             if reading.state == STATE_UNMATCHED:
                 self._unmatched += 1
             elif reading.state == STATE_MATCHED:
@@ -427,8 +477,17 @@ class UsbChargingMonitor:
         # The message would name the argv; the type says enough.
         log.debug("USB charging check failed (%s)", type(error).__name__)
         self._probed_at = self._clock()
+        self._level_read_at = None
         self._set(Reading(STATE_UNMATCHED))
         self._arm()
+
+    def _expire_level(self) -> None:
+        """Drop a kept level that no refresh replaced in time."""
+        if self._reading.percent is None or self._level_read_at is None:
+            return
+        if self._clock() - self._level_read_at >= MAX_LEVEL_AGE_SEC:
+            self._level_read_at = None
+            self._set(replace(self._reading, percent=None))
 
     def _set(self, reading: Reading) -> None:
         if reading == self._reading:
