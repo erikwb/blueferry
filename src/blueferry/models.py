@@ -125,15 +125,20 @@ class BackendStatus:
     calls_audio_output: str | None = None
     calls_audio_input: str | None = None
     # None means unknown. The battery comes over LE ("bluez"/"gatt", exact),
-    # over this computer's USB ("usb", exact, opt-in fallback) or from HFP
-    # ("hfp", 20 % steps); signal and network only from HFP.
+    # over this computer's USB ("usb", exact, opt-in fallback), from a
+    # plugin ("plugin", exact, capability ``battery``) or from HFP ("hfp",
+    # 20 % steps); signal and network only from HFP.
     phone_battery_level: int | None = None
     phone_battery_source: str | None = None
     phone_battery_warning: bool = False
-    # Opt-in, only while the phone is on this computer's USB and proven to
-    # be the configured one; None when unknown.
+    # Opt-in, while the phone is on this computer's USB and proven to be the
+    # configured one; a plugin may add True ("charging", "fully charged")
+    # when USB says nothing. None when unknown.
     phone_battery_charging: bool | None = None
     phone_battery_full: bool | None = None
+    # The display name of the plugin whose level or charging state is shown;
+    # None when no plugin value is in use.
+    phone_battery_plugin: str | None = None
     # The opt-in's state (blueferry.usb_charging); None from older daemons.
     phone_usb_charging: str | None = None
     phone_signal_strength: int | None = None
@@ -197,6 +202,7 @@ class BackendStatus:
             "phone_battery_warning",
             "phone_battery_charging",
             "phone_battery_full",
+            "phone_battery_plugin",
             "phone_usb_charging",
             "phone_signal_strength",
             "phone_network_name",
@@ -247,6 +253,7 @@ class BackendStatus:
             phone_battery_warning=_bool(value.get("phone_battery_warning")),
             phone_battery_charging=_optional_bool(value.get("phone_battery_charging")),
             phone_battery_full=_optional_bool(value.get("phone_battery_full")),
+            phone_battery_plugin=_optional_str(value.get("phone_battery_plugin")),
             phone_usb_charging=_usb_charging(value.get("phone_usb_charging")),
             phone_signal_strength=_percent(value.get("phone_signal_strength")),
             phone_network_name=_optional_str(value.get("phone_network_name")),
@@ -321,6 +328,7 @@ class BackendStatus:
             "phone_battery_warning": self.phone_battery_warning,
             "phone_battery_charging": self.phone_battery_charging,
             "phone_battery_full": self.phone_battery_full,
+            "phone_battery_plugin": self.phone_battery_plugin,
             "phone_signal_strength": self.phone_signal_strength,
             "phone_network_name": self.phone_network_name,
             "phone_network_status": self.phone_network_status,
@@ -345,8 +353,9 @@ def charging_state(status: BackendStatus) -> str:
 
     ``plugged``: the phone is on this computer's cable and says it is not
     charging, as it does while it holds a charge limit (seen at 86 % with
-    ``ExternalConnected`` true). The flags are only ever booleans while the
-    phone is matched on USB, so False means exactly that.
+    ``ExternalConnected`` true). The flags are only ever False while the
+    phone is matched on USB, so False means exactly that; a plugin adds
+    only True.
     """
     if status.phone_battery_full is True:
         return "full"
@@ -378,8 +387,8 @@ def phone_status_fields(
     fields: list[tuple[str, str]] = []
     charging = charging_text(status)
     if status.phone_battery_level is not None:
-        # HFP reports the battery in 20 % steps, hence "about"; LE and USB
-        # are exact.
+        # HFP reports the battery in 20 % steps, hence "about"; LE, USB and
+        # a plugin's level are exact.
         stepped = status.phone_battery_source == "hfp"
         template = _("about {percent} %") if stepped else _("{percent} %")
         battery = template.format(percent=status.phone_battery_level)

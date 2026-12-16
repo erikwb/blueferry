@@ -180,6 +180,7 @@ def doctor(verbose: bool = typer.Option(False, "-v", "--verbose")):
         warnings = True
     if not _doctor_usb_charging(log):
         warnings = True
+    _doctor_plugin_battery(log)
     _doctor_profile_reset(log)
 
     if not ok:
@@ -664,6 +665,33 @@ def _doctor_usb_charging(log: logging.Logger) -> bool:
     detail = _USB_CHARGING_STATES.get(str(state), "")
     log.info("Charging state over USB: on%s", f" ({detail})" if detail else "")
     return True
+
+
+def _doctor_plugin_battery(log: logging.Logger) -> None:
+    """Name the plugin that may report the iPhone's battery (capability battery)."""
+    from blueferry.plugin_battery import battery_plugins
+    from blueferry.plugin_prefs import disabled_plugins
+    from blueferry.text_safety import terminal_text
+
+    status = _running_backend_status()
+    used = None if status is None else status.get("phone_battery_plugin")
+    if isinstance(used, str) and used:
+        log.info(
+            "iPhone battery from the plugin %s (BlueFerry cannot check that it "
+            "reads your paired iPhone)", terminal_text(used),
+        )
+        return
+    try:
+        disabled = disabled_plugins()
+        chosen = next((p for p in battery_plugins() if p.id not in disabled), None)
+    except Exception:
+        log.debug("could not read the plugin manifests", exc_info=True)
+        return
+    if chosen is not None:
+        log.info(
+            "iPhone battery plugin: %s (used only when Bluetooth LE and USB have "
+            "no level; not in use right now)", terminal_text(chosen.name),
+        )
 
 
 def _doctor_profile_reset(log: logging.Logger) -> None:
