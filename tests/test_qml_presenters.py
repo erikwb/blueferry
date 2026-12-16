@@ -38,7 +38,7 @@ from PySide6.QtQml import QQmlComponent, QQmlEngine, qmlEngine
 from PySide6.QtQuick import QQuickWindow
 from PySide6.QtTest import QTest
 
-from blueferry import doctor_report, features_view
+from blueferry import doctor_report, features_view, usb_charging_view
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -839,6 +839,7 @@ def settings_window(qml_engine):
             property var nowPlaying: ({})
             property var featureHints: ({})
             property var phoneAudio: ({})
+            property var usbCharging: ({})
             property string phoneName: "Test iPhone"
             property string phoneConnection: "Not connected"
             // phone_link_view.DIAL_KEYS and simplified stand-ins for the
@@ -1646,6 +1647,36 @@ def test_optional_phone_status_indicator_appears_only_with_known_values(
     bridge.setProperty("status", {})
     QGuiApplication.processEvents()
     # The Loader releases its item with deleteLater().
+    QGuiApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    assert window.findChild(QObject, "phoneStatusIndicator") is None
+
+
+def test_phone_status_indicator_shows_the_usb_charging_state(qml_engine, settings_window):
+    window, bridge = settings_window
+    bridge.setProperty("status", {"phone_battery_level": 81, "phone_battery_source": "gatt"})
+    bridge.setProperty("usbCharging", {"state": "charging", "text": "charging"})
+    QGuiApplication.processEvents()
+    indicator = _settings_object(window, "phoneStatusIndicator")
+    assert indicator.property("batteryIconName") == "battery-080-charging"
+    assert indicator.property("summary") == "iPhone battery 81 % · charging"
+    charging = _settings_object(window, "phoneChargingLabel")
+    assert charging.property("text") == "charging"
+
+    bridge.setProperty("usbCharging", {"state": "full", "text": "fully charged"})
+    QGuiApplication.processEvents()
+    assert indicator.property("batteryIconName") == "battery-100-charging"
+    assert indicator.property("summary") == "iPhone battery 81 % · fully charged"
+
+    # Charging known while the Bluetooth level is not: the indicator loads.
+    bridge.setProperty("status", {})
+    bridge.setProperty("usbCharging", {"state": "charging", "text": "charging"})
+    QGuiApplication.processEvents()
+    indicator = _settings_object(window, "phoneStatusIndicator")
+    assert indicator.property("batteryIconName") == "battery-050-charging"
+    assert indicator.property("summary") == "charging"
+
+    bridge.setProperty("usbCharging", {"state": "", "text": ""})
+    QGuiApplication.processEvents()
     QGuiApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     assert window.findChild(QObject, "phoneStatusIndicator") is None
 
@@ -5762,6 +5793,34 @@ def test_settings_categories_switch_features_and_ask_for_a_restart(qml_engine, s
     }}))
     QGuiApplication.processEvents()
     assert notice.property("visible") is True
+    _evaluate(qml_engine, "testWindow.closePhoneSettings()")
+
+
+def test_usb_charging_switch_in_calls_and_audio_uses_the_shared_wording(
+    qml_engine, settings_window,
+):
+    window, bridge = settings_window
+    bridge.setProperty("status", {"daemon": True, "phone_usb_charging": "unavailable"})
+    bridge.setProperty("usbCharging", usb_charging_view.view({"phone_usb_charging": "unavailable"}))
+    bridge.setProperty("features", features_view.view({"loaded": True, "available": True, "items": {
+        "usb_charging_state": {
+            "value": True, "running": True, "source": "settings",
+            "variable": "BLUEFERRY_USB_CHARGING_STATE", "restart_required": False,
+            "prerequisite_missing": True,
+        },
+    }}))
+    _open_category(qml_engine, window, "calls")
+    switch = _settings_object(window, "feature_usb_charging_state")
+    assert switch.property("text") == "Show Charging over USB"
+    assert switch.property("checked") is True and switch.property("enabled") is True
+    subtitle = switch.property("subtitle")
+    assert "data cable" in subtitle and "Trust This Computer" in subtitle
+    assert "anywhere else" in subtitle and "is not installed" in subtitle
+    QMetaObject.invokeMethod(switch, "toggle")
+    QMetaObject.invokeMethod(switch, "toggled")
+    assert _evaluate(qml_engine, "testBridge.calls")[-1] == {
+        "method": "setFeature", "args": ["usb_charging_state", False],
+    }
     _evaluate(qml_engine, "testWindow.closePhoneSettings()")
 
 

@@ -64,6 +64,17 @@ def test_tooltip_lists_connection_battery_signal_network_and_unread() -> None:
     assert presenter.tooltip(connecting, 0) == "Connecting…"
 
 
+def test_tooltip_says_charging_next_to_the_battery() -> None:
+    status = BackendStatus.from_dict({
+        "map": True, "phone_battery_level": 81, "phone_battery_source": "gatt",
+        "phone_usb_charging": "matched", "phone_battery_charging": True,
+        "phone_battery_full": False,
+    })
+    assert presenter.tooltip(status, 0).splitlines() == [
+        "iPhone connected", "Battery: 81 %, charging",
+    ]
+
+
 _SMOKE = textwrap.dedent("""
     import json, sys, time
     from pathlib import Path

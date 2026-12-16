@@ -3,12 +3,18 @@ import QtQuick.Controls as Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 
-// iPhone battery (over LE, or HFP steps) and, with calls on, signal and
-// network. PhoneCard only loads this when GetStatus reports at least one
-// value; it performs no I/O itself.
+// iPhone battery (over LE, or HFP steps), the opt-in charging state over
+// USB and, with calls on, signal and network. PhoneCard only loads this
+// when GetStatus reports at least one value; it performs no I/O itself.
 RowLayout {
     id: indicator
     required property var status
+    // usb_charging_view.view() (bridge.usbCharging): state and shared wording.
+    property var charging: ({})
+    readonly property string chargingState: typeof indicator.charging.state === "string"
+        ? indicator.charging.state : ""
+    readonly property string chargingText: typeof indicator.charging.text === "string"
+        ? indicator.charging.text : ""
     readonly property var batteryLevel: indicator.validPercent(indicator.status.phone_battery_level)
     // HFP reports 20 % steps; the LE sources are exact.
     readonly property bool batteryExact: indicator.batteryLevel !== null
@@ -19,7 +25,8 @@ RowLayout {
     readonly property bool roaming: indicator.status.phone_network_status === "roaming"
     readonly property string summary: indicator.summaryText()
     readonly property string batteryIconName: indicator.batteryLevel !== null
-        ? indicator.batteryIcon(indicator.batteryLevel) : ""
+        || indicator.chargingState !== ""
+        ? indicator.batteryIcon(indicator.batteryLevel, indicator.chargingState) : ""
     readonly property string signalIconName: indicator.signalStrength !== null
         ? indicator.signalIcon(indicator.signalStrength) : ""
     spacing: Kirigami.Units.smallSpacing
@@ -31,11 +38,15 @@ RowLayout {
         return typeof value === "number" && value >= 0 && value <= 100 ? Math.round(value) : null
     }
 
-    // Breeze ships battery-000 … battery-100 and network-mobile-0 … -100 in
-    // 10/20 % steps; values are rounded to those, so the names always exist.
-    function batteryIcon(level: int): string {
-        const step = Math.max(0, Math.min(100, Math.round(level / 10) * 10))
-        return "battery-" + String(step).padStart(3, "0")
+    // Breeze ships battery-000 … battery-100 (each with a -charging variant)
+    // and network-mobile-0 … -100 in 10/20 % steps; values are rounded to
+    // those, so the names always exist.
+    function batteryIcon(level: var, state: string): string {
+        if (state === "full")
+            return "battery-100-charging"
+        const known = typeof level === "number"
+        const step = known ? Math.max(0, Math.min(100, Math.round(level / 10) * 10)) : 50
+        return "battery-" + String(step).padStart(3, "0") + (state === "charging" ? "-charging" : "")
     }
 
     function signalIcon(strength: int): string {
@@ -49,6 +60,8 @@ RowLayout {
             parts.push(indicator.status.phone_battery_source === "hfp"
                 ? qsTr("iPhone battery about %1 %").arg(indicator.batteryLevel)
                 : qsTr("iPhone battery %1 %").arg(indicator.batteryLevel))
+        if (indicator.chargingText !== "")
+            parts.push(indicator.chargingText)
         if (indicator.signalStrength !== null)
             parts.push(qsTr("Signal %1 %").arg(indicator.signalStrength))
         if (indicator.networkName !== "")
@@ -68,6 +81,13 @@ RowLayout {
         objectName: "phoneBatteryLabel"
         visible: indicator.batteryLevel !== null
         text: qsTr("%1 %").arg(indicator.batteryLevel)
+        textFormat: Text.PlainText
+        opacity: 0.8
+    }
+    Controls.Label {
+        objectName: "phoneChargingLabel"
+        visible: indicator.chargingText !== ""
+        text: indicator.chargingText
         textFormat: Text.PlainText
         opacity: 0.8
     }
