@@ -109,7 +109,9 @@ tabs:
   company, job title and photo, with **Call** and **Message** (opens the
   conversation with that number, or a new message).
 - **Calls**: [phone calls](calls.md) with a dial pad and running calls as
-  cards (answer, hold, hang up, keypad tones for the active call), and the [call history](call-history.md)
+  cards. Answer a ringing call or choose **Decline with message**. During an
+  active call you can use **Mute**, send keypad tones, put the
+  call on hold or hang up. The [call history](call-history.md) is
   grouped by day, with All and Missed. Dialing asks you to confirm the number;
   names and numbers with extensions are never converted into another number.
 - **Notifications**: the [recent iPhone notifications](notification-history.md)
@@ -136,7 +138,7 @@ System Settings:
 | --- | --- |
 | Phone | Pairing, connection health, **Run Diagnostics** (the same checks as `blueferry doctor`, shown in the window), contact sync, contact photos |
 | Notifications | Which events create popups, contacts only, click rules, notification content, action buttons, sync notifications with iPhone, mark read on dismiss, muted apps |
-| Calls & Audio | Phone calls, call history, battery warning, [iPhone sound on this computer](phone-audio.md), media control |
+| Calls & Audio | Phone calls, saved replies for declining calls, call history, battery warning, [iPhone sound on this computer](phone-audio.md), media control |
 | Network | [Bluetooth tethering](bluetooth-tethering.md), share iPhone Internet, automatic hotspot connection |
 | Security | One-time codes, away lock, local storage and its encryption, Clear History |
 | About | Version, the background service, keyboard shortcuts, Quit |

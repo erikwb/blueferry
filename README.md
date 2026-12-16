@@ -87,8 +87,8 @@ sudo dnf install ./blueferry-backend-*.fc43.noarch.rpm \
   ./blueferry-gtk-*.fc43.noarch.rpm
 ```
 
-Replace the GTK package with `blueferry-qt` for KDE Plasma. Arch and CachyOS
-also provide `blueferry-quickshell`. The tested matrix currently covers Arch
+Replace the GTK package with `blueferry-qt` for KDE Plasma. Arch, CachyOS and
+Fedora 44 or newer also provide `blueferry-quickshell`. The tested matrix currently covers Arch
 Linux, CachyOS, Debian 13, Ubuntu 24.04 and 26.04, Linux Mint 22.3, Pop!_OS
 24.04, PikaOS IV, and Fedora 43, 44, and 45. Ubuntu 24.04, Mint, and Pop!_OS do
 not provide necessary Qt dependencies, so use the GTK or terminal client there.
@@ -97,6 +97,42 @@ Arch and Fedora packages set up the newer Bluetooth support needed for iPhone
 system notifications. Debian-family packages do not change or restart
 Bluetooth; messages and contacts still work, and notifications are added only
 when that machine already supports them.
+
+### Nix and NixOS
+
+The flake builds the backend, terminal client, GTK client, Qt client, and tray
+for `x86_64-linux` and `aarch64-linux`:
+
+```sh
+nix build github:erikwb/blueferry
+nix run github:erikwb/blueferry -- --help
+```
+
+On NixOS, add the input and import its module:
+
+```nix
+# flake.nix inputs
+blueferry.url = "github:erikwb/blueferry";
+blueferry.inputs.nixpkgs.follows = "nixpkgs";
+
+# NixOS module
+imports = [ inputs.blueferry.nixosModules.default ];
+services.blueferry.enable = true;
+```
+
+The module enables Bluetooth experimental APIs, disables BlueZ's competing
+`hfp` plugin, and installs the D-Bus activation and user services. The daemon
+starts only after pairing has written its configuration. An active local
+session may start the fixed Class-of-Device helper; it receives no general
+permission to run `btmgmt` or manage system services. A desktop Secret Service
+provider and a working Bluetooth controller are still required. The Quickshell
+frontend and experimental oFono calling setup are not configured by this module.
+
+After rebuilding, open `blueferry-gtk` or `blueferry-qt` and pair from the client.
+Building a package alone does not configure a non-NixOS host's system services.
+`nix flake check` builds the package and runs installed-client and isolated
+pairing-helper startup checks. These checks do not access a phone or establish
+a Bluetooth connection.
 
 ### Build packages from source
 
@@ -720,6 +756,16 @@ hands-free modem down again (`Powered=false`) if BlueFerry powered it or
 found it powered while calls were on, so
 call audio goes back to the phone; a call in progress continues there.
 
+While a call is in progress (answered here or on the iPhone, or an outgoing
+call once connected), BlueFerry keeps a notification **Call with** the caller,
+with its start time and **Hang up**; on hold it says **On hold**. Closing that
+notification never ends the call, and it stays closed until the call is held
+or resumed. It follows the same content rule as the ringing popup, and
+switching to **No notifications** closes open call popups at once. The
+notification keeps the start time instead of a running timer, so it is not
+sent again every second; the clients and `blueferry calls` show the duration
+since the call was answered (`2:05`, `1:02:05`).
+
 Toggling rewrites the phone-audio fragment. BlueFerry restarts
 `wireplumber.service` only through systemd; on hosts where WirePlumber is not
 a systemd user service (for example OpenRC with a session launcher), restart
@@ -760,15 +806,18 @@ What happens then:
   device for that call only. Other sound and the system defaults stay as
   they are; a chosen device that is not connected falls back to the system's
   device. See [Call speaker and microphone](docs/en/user/calls.md#call-speaker-and-microphone).
-- **Mute** in the call view (`blueferry calls mute on|off`) mutes this
-  computer's microphone for the running call only; other applications keep
-  it, and the next call starts unmuted.
-- A ringing call with a caller number can be declined with a text: a saved
-  reply or your own (**Decline with message** in the clients,
-  `blueferry calls decline-with-message`). Up to 5 replies are
-  saved under **Calls & Audio** (`blueferry calls replies`). If the text
-  cannot be sent the call stays declined and BlueFerry says so; see
-  [Declining with a message](docs/en/user/calls.md#declining-with-a-message).
+- In Qt, GTK and the terminal, choose **Mute** during an active call or
+  **Decline with message** while a call rings. The ringing popup offers
+  **Reply…** on desktops with inline replies or the first saved reply
+  on other desktops. Edit saved replies under **Calls & Audio** in any
+  of these clients or in Quickshell.
+- `blueferry calls mute on` mutes this computer's microphone for the running
+  call only. Use `blueferry calls mute off` to unmute. Other applications
+  keep access to the microphone.
+- Use `blueferry calls decline-with-message` to decline a ringing call and
+  text the caller. Manage saved replies with `blueferry calls replies`.
+  If sending fails after the call is declined, the call stays declined.
+  See [Declining with a message](docs/en/user/calls.md#declining-with-a-message).
 - `dial` accepts plain numbers only (an optional leading `+` and digits;
   spaces, dashes, dots, parentheses, and slashes are ignored). `*` and `#`
   are refused: dialed, they form service codes such as `**21*…#` that
@@ -1128,8 +1177,18 @@ waits for BlueZ to report the iPhone's LE link (`Bearer.LE1`, BlueZ 5.86 or
 newer with the bearer API); on older BlueZ `blueferry media` says so instead
 of waiting forever.
 
-BlueFerry deliberately does not use AVRCP for this: acting as an AVRCP
-controller could make the iPhone route its audio to this computer.
+With media control on, BlueFerry also shows the cover of the current track.
+It comes over Bluetooth Classic (AVRCP cover art): BlueFerry keeps the
+iPhone's cover-art connection open and stores the small images in
+`~/.cache/blueferry/cover`, readable only by you and emptied when the phone
+disconnects. Nothing goes to the internet. The Qt and GTK clients show it
+next to the track, and with the MPRIS option desktops (GNOME, Plasma, DMS,
+Waybar …) pick it up as `mpris:artUrl`. The track that is already playing
+when the phone connects may get its cover only from the next track on.
+
+BlueFerry does not act as an AVRCP controller itself: that could make the
+iPhone route its audio to this computer. Cover art only uses the connection
+BlueZ already has.
 
 ## Internet sharing (experimental)
 

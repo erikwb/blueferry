@@ -888,8 +888,10 @@ class OptionsScreen(ModalScreen[None]):
         shown = self.values is not None and view["supported"] is True
         self.query_one("#options-group-call-replies").display = shown
         replies = self._replies()
-        if self.editing_reply is not None and self.editing_reply >= len(replies):
+        if self.editing_reply is not None and replies != self._reply_rows:
             self.editing_reply = None
+            self.reply_error = ""
+            self.query_one("#options-reply-text", Input).value = ""
         options = self.query_one("#options-replies", OptionList)
         if replies != self._reply_rows:
             highlighted = options.highlighted

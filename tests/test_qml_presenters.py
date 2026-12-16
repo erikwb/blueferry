@@ -6449,6 +6449,13 @@ def test_saved_replies_are_listed_added_edited_and_removed(qml_engine, settings_
                                   "calls_quick_replies": ["1", "2", "3", "4", "5"]})
     QGuiApplication.processEvents()
     assert _settings_object(window, "quickReplyAdd").property("visible") is False
+    QMetaObject.invokeMethod(_settings_object(window, "quickReplyEdit1"), "clicked")
+    section = _settings_object(window, "quickReplySettings")
+    assert section.property("editingIndex") == 1
+    bridge.setProperty("status", {"daemon": True, "calls_enabled": True,
+                                  "calls_quick_replies": ["2", "3", "4", "5"]})
+    QGuiApplication.processEvents()
+    assert section.property("editingIndex") == -1
     _evaluate(qml_engine, "testWindow.closePhoneSettings()")
 
 
@@ -7825,6 +7832,10 @@ Item {
         backendBridge.failure("remove_quick_reply", 19, "gone")
         check(!root.quickRepliesBusy && root.errorText === "gone", "reply failure lost")
         check(backendBridge.take("latest:quick_replies") === 1, "replies not reread after a failure")
+        phoneSettingsPage.operationRequested("save_quick_reply", {text: "d", index: -1})
+        check(root.quickRepliesBusy, "save did not start")
+        backendBridge.failure("", 0, "bridge restarted")
+        check(!root.quickRepliesBusy, "reply save stuck after disconnect")
         // Muted apps: read on a daemon that can mute, reread on the event.
         backendBridge.take("")
         backendBridge.response("status", 30, {daemon: true, notification_muted_app_count: 0})

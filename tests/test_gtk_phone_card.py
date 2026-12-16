@@ -792,7 +792,7 @@ def _exercise_call_mute():
     assert running.mute_row.get_parent() is running and not running.mute_row.get_visible()
 
     # Mute is offered only once the call microphone stream exists.
-    waiting = {"state": "waiting", "muted": False}
+    waiting = {"state": "waiting", "muted": False, "input": {"stream": True}}
     client.emit("calls-changed")
     client.take("list-calls")[1](CallsSnapshot.from_dict({
         "state": "ready", "calls": [active], "audio": waiting,
@@ -820,7 +820,16 @@ def _exercise_call_mute():
     button.set_active(True)
     assert not running.mute_row.get_sensitive(), "busy while the mute is applied"
     assert button.get_tooltip_text() == "Unmute", "the press shows at once"
+    stale = CallsSnapshot.from_dict({
+        "state": "ready", "calls": [active], "audio": {**ready, "muted": False},
+    })
+    client.emit("calls-changed")
+    client.take("list-calls")[1](stale)
+    assert button.get_active()
+    client.emit("calls-changed")
     client.take(("mute", True))[1](None)
+    client.take("list-calls")[1](stale)
+    assert button.get_active()
     assert running.mute_row.get_sensitive()
     running._render_audio()  # e.g. the device lists arrive before ListCalls
     assert button.get_active(), "optimistic until the next ListCalls read"
@@ -893,7 +902,11 @@ def _exercise_decline_message():
     assert menu.send_button.get_sensitive() and not menu.error.get_visible()
     client.emit("calls-changed")
     client.take("list-calls")[1](CallsSnapshot.from_dict({"state": "ready", "calls": [ringing]}))
-    menu = running.decline_menus["voicecall01"]
+    client.emit("calls-changed")
+    client.take("list-calls")[1](CallsSnapshot.from_dict({"state": "ready", "calls": [
+        {**ringing, "contact_name": "Alice"}]}))
+    assert running.rows[0][0].get_title() == "Alice"
+    assert menu is running.decline_menus["voicecall01"]
     assert menu.custom.get_text() == "On a train "
     menu.custom.emit("entry-activated")
     # Declined, but the message failed: the daemon's text is shown.

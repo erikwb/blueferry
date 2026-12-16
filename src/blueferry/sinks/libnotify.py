@@ -1206,6 +1206,9 @@ class LibnotifySink:
         reply = str(text).strip() if isinstance(text, str) else ""
         if call_id is None or not reply:
             return
+        shown = getattr(self, "_call_shown", {}).get(call_id)
+        if shown is None or shown.phase != _PHASE_RINGING:
+            return
         if len(reply) > _MAX_INLINE_REPLY_CHARS:
             # Never cut a message silently; the call keeps ringing.
             self.handle_call_reply_failed(declined=False, too_long=True)

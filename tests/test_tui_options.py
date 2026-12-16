@@ -562,6 +562,27 @@ def test_decline_replies_are_listed_added_edited_and_removed() -> None:
     asyncio.run(scenario())
 
 
+def test_external_reply_removal_cancels_an_edit_at_a_shifted_index() -> None:
+    async def scenario() -> None:
+        backend = _OptionsBackend()
+        backend.extra["calls_quick_replies"] = ["a", "b", "c"]
+        app = _app(backend)
+        async with app.run_test(size=(120, 60)) as pilot:
+            screen = await _open(app, pilot, "calls")
+            replies = screen.query_one("#options-replies", OptionList)
+            field = screen.query_one("#options-reply-text", Input)
+            replies.focus()
+            replies.highlighted = 1
+            await pilot.press("enter")
+            await _until(pilot, lambda: field.value == "b")
+            backend.extra["calls_quick_replies"] = ["b", "c"]
+            screen.load_status()
+            await _until(pilot, lambda: replies.option_count == 2)
+            assert screen.editing_reply is None and field.value == ""
+
+    asyncio.run(scenario())
+
+
 def test_decline_replies_show_the_empty_state_and_the_limit() -> None:
     async def scenario() -> None:
         backend = _OptionsBackend()

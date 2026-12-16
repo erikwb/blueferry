@@ -76,11 +76,11 @@ ColumnLayout {
         }
     }
 
-    // A saved list that changed under an open editor: stop editing a row
-    // that no longer exists.
-    onRepliesChanged: {
-        if (section.editingIndex >= section.replies.length)
-            section.editingIndex = -1
+    // Another client can shift an index even if that index still exists.
+    readonly property string replySignature: JSON.stringify(section.replies)
+    onReplySignatureChanged: {
+        section.editingIndex = -1
+        section.editDraft = ""
     }
 
     Controls.Label {

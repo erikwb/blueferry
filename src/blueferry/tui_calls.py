@@ -642,11 +642,10 @@ class CallsScreen(ModalScreen[None]):
 
         The daemon refuses mute (NotReady) before the call audio is there,
         which also covers a call that is still ringing."""
-        audio = self.snapshot.audio
-        if active_call(self.snapshot) is None or audio is None or not audio.input.stream:
+        if active_call(self.snapshot) is None:
             return None
-        view = call_audio_view.mute(audio)
-        return view if view["supported"] is True else None
+        view = call_audio_view.mute(self.snapshot.audio)
+        return view if view["available"] else None
 
     @on(Button.Pressed, "#calls-mute")
     def toggle_mute(self) -> None:
@@ -658,7 +657,8 @@ class CallsScreen(ModalScreen[None]):
         # read) is a notice, not an error: the next ListCalls shows the state.
         self._act(
             lambda: self._client.set_call_muted(muted),
-            call_audio_view.mute_hint(muted), severity="warning",
+            call_audio_view.mute_hint(muted),
+            failure=call_audio_view.mute_failure_text, severity="warning",
         )
 
     def action_toggle_mute(self) -> None:

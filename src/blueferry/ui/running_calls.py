@@ -31,7 +31,7 @@ from gi.repository import Adw, Gtk
 
 from blueferry import call_audio_view, phone_link_view, quick_reply_view
 from blueferry.client_tasks import TimerFactory
-from blueferry.models import CallAudio, CallsSnapshot
+from blueferry.models import CallsSnapshot
 from blueferry.ui.avatars import AvatarCache
 from blueferry.ui.call_audio import DeviceRow
 from blueferry.ui.quick_replies import DeclineMessageMenu
@@ -122,12 +122,17 @@ class RunningCalls(Gtk.ListBox):
         return str(self._status.get("calls_state") or "disabled")
 
     def apply_status(self, status: dict) -> None:
+        replies_changed = (self._status.get("calls_quick_replies")
+                           != status.get("calls_quick_replies"))
         self._status = status
         self.sound.apply(status)
         key = tuple(status.get(field) for field in (
             "daemon", "calls_enabled", "calls_state", "phone_profile_id",
         ))
         if key == self._status_key:
+            if replies_changed and self.calls:
+                self._rows_generation += 1
+                self._render()
             self._avatars.update_status(status)
             return
         self._status_key = key
@@ -170,7 +175,8 @@ class RunningCalls(Gtk.ListBox):
         if not isinstance(snapshot, CallsSnapshot):
             return
         self._state = snapshot.state
-        self._mute_pending = None  # the read reports the real state
+        if not self._busy:
+            self._mute_pending = None
         audio = snapshot.audio.to_dict() if snapshot.audio is not None else None
         if audio is not None and snapshot.calls and audio != self.audio:
             self._load_devices()  # a call started or its chosen/used device changed
@@ -192,8 +198,28 @@ class RunningCalls(Gtk.ListBox):
         self._client.call_audio_devices_async(loaded, lambda _message: None)
 
     def _set_calls(self, calls: list[dict]) -> None:
+        # Replacing a menu button closes its popup while the user types.
+        # Keep the rows when only caller details or audio changed.
+        if self.decline_menus and len(calls) == len(self.rows) and all(
+            old[key] == new[key]
+            for old, new in zip(self.calls, calls, strict=True)
+            for key in ("call_id", "state", "number")
+        ):
+            now = self._clock()
+            for (row, old, avatar, _buttons), new in zip(self.rows, calls, strict=True):
+                old.clear()
+                old.update(new)
+                card = phone_link_view.call_card(old, now)
+                row.set_title(card["title"])
+                row.set_subtitle(card["subtitle"])
+                avatar.set_text(card["title"])
+            self._render_audio()
+            self._render_sensitivity()
+            self._on_state()
+            return
         self._rows_generation += 1
         if not calls:
+            self._mute_pending = None
             self.audio = None
         self.calls = calls
         self._render()
@@ -223,15 +249,26 @@ class RunningCalls(Gtk.ListBox):
         reported state and shows the error.
         """
         def request(done, failed) -> None:
+            generation = self._generation
+
+            def applied(value: object) -> None:
+                if generation != self._generation:
+                    return
+                # Discard any ListCalls started before mute was applied.
+                self._read.reset()
+                done(value)
+
             def refused(message: str) -> None:
+                if generation != self._generation:
+                    return
                 self._mute_pending = None
                 self._render_mute()
-                failed(message)
+                failed(call_audio_view.mute_failure_text(message))
 
             self._mute_pending = muted
             self._render_mute()
 
-            self._client.set_call_muted_async(muted, done, refused)
+            self._client.set_call_muted_async(muted, applied, refused)
 
         self._act(request)
 
@@ -239,6 +276,8 @@ class RunningCalls(Gtk.ListBox):
         """Decline a ringing call and send ``text`` to the caller."""
         def request(done, failed) -> None:
             def sent(value: object) -> None:
+                if menu := self.decline_menus.get(call_id):
+                    menu.custom.set_text("")
                 self._reply_drafts.pop(call_id, None)
                 self._toast(quick_reply_view.sent_text())
                 done(value)
@@ -333,11 +372,6 @@ class RunningCalls(Gtk.ListBox):
             self.remove_all()
         elif self.sound.row.get_parent() is None:
             self.append(self.sound.row)
-        for control in [*(item.row for item in self.audio_rows.values()), self.mute_row, self.audio_hint]:
-            if self.audio is not None and control.get_parent() is None:
-                self.append(control)
-            elif self.audio is None and control.get_parent() is self:
-                self.remove(control)
         # Drafts of calls that stopped ringing go.
         self._reply_drafts = {
             call_id: text for call_id, text in self._reply_drafts.items()
@@ -381,9 +415,13 @@ class RunningCalls(Gtk.ListBox):
         def typed(text: str) -> None:
             self._reply_drafts[call_id] = text
 
+        def send(text: str) -> None:
+            if self.decline_menus.get(call_id) is menu:
+                self.decline_with_message(call_id, text)
+
         menu = DeclineMessageMenu(
             quick_reply_view.dialog_view(self._status),
-            lambda text: self.decline_with_message(call_id, text),
+            send,
             draft=self._reply_drafts.get(call_id, ""), on_draft=typed,
         )
         self.decline_menus[call_id] = menu
@@ -435,6 +473,12 @@ class RunningCalls(Gtk.ListBox):
         return button
 
     def _render_audio(self) -> None:
+        controls = [item.row for item in self.audio_rows.values()]
+        for control in [*controls, self.mute_row, self.audio_hint]:
+            if self.audio is not None and control.get_parent() is None:
+                self.append(control)
+            elif self.audio is None and control.get_parent() is self:
+                self.remove(control)
         view = call_audio_view.call_view(self.audio, self.devices)
         for item in view["rows"]:
             self.audio_rows[item["direction"]].show(item, subtitle=item["using"])
@@ -446,12 +490,7 @@ class RunningCalls(Gtk.ListBox):
 
     def _render_mute(self) -> None:
         view = call_audio_view.mute(self.audio)
-        audio = CallAudio.from_dict(self.audio)
-        # Only once the call microphone stream exists; before, the daemon
-        # refuses with NotReady.
-        self.mute_row.set_visible(
-            audio is not None and audio.input.stream and view["supported"]
-        )
+        self.mute_row.set_visible(view["available"] and bool(self.active_call_id))
         muted = view["muted"] if self._mute_pending is None else self._mute_pending
         self.mute_row.set_title(call_audio_view.mute_hint(muted))
         self.mute_button.set_icon_name(

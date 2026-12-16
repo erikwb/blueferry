@@ -116,8 +116,10 @@ Einstellung, die sie einschaltet. Rechts liegen die Reiter:
   Firma, Funktion und Foto, mit **Call** und **Message** (öffnet die
   Unterhaltung mit dieser Nummer oder eine neue Nachricht).
 - **Calls**: [Anrufe](calls.md) mit Wählfeld und laufenden Anrufen als
-  Karten (annehmen, halten, auflegen, Tastentöne für den aktiven Anruf) und die [Anrufliste](call-history.md)
-  nach Tagen gruppiert, mit All und Missed.
+  Karten. Beim Klingeln kannst du den Anruf annehmen oder mit **Decline
+  with message** ablehnen. Während des Gesprächs kannst du mit **Mute**
+  das Mikrofon stummschalten, Tastentöne senden, halten oder auflegen.
+  Die [Anrufliste](call-history.md) ist nach Tagen gruppiert, mit All und Missed.
 - **Notifications**: die [letzten iPhone-Mitteilungen](notification-history.md)
   anderer Apps.
 
@@ -140,7 +142,7 @@ Systemeinstellungen:
 | --- | --- |
 | Phone | Kopplung, Verbindungszustand, **Run Diagnostics** (dieselben Prüfungen wie `blueferry doctor`, im Fenster angezeigt), Kontaktabgleich, Kontaktfotos |
 | Notifications | Welche Ereignisse Popups erzeugen, nur Kontakte, Klickregeln, Mitteilungsinhalt, Aktionsknöpfe, Mitteilungen mit dem iPhone abgleichen, beim Wegklicken als gelesen markieren, stummgeschaltete Apps |
-| Calls & Audio | Anrufe, Anrufliste, Akku-Warnung, [iPhone-Ton am Computer](phone-audio.md), Mediensteuerung |
+| Calls & Audio | Anrufe, gespeicherte Antworten beim Ablehnen, Anrufliste, Akku-Warnung, [iPhone-Ton am Computer](phone-audio.md), Mediensteuerung |
 | Network | [Bluetooth-Tethering](bluetooth-tethering.md), iPhone-Internet teilen, automatische Hotspot-Verbindung |
 | Security | Einmalcodes, Abwesenheitssperre, lokale Daten und ihre Verschlüsselung, Verlauf löschen |
 | About | Version, Hintergrunddienst, Tastenkürzel, Beenden |

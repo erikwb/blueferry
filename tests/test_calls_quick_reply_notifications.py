@@ -59,6 +59,9 @@ def test_a_reply_button_is_dead_once_the_call_is_answered() -> None:
     sink.handle_call(CallEvent("call_changed", _record(state="active")))
     sink._on_action(41, "decline-message")
     sink._on_replied(41, "late")
+    count = len(sink._notif.calls)
+    sink._on_replied(next(iter(sink._call_notifications)), "x" * 1001)
+    assert len(sink._notif.calls) == count
 
     assert actions == []
     sink.handle_call(CallEvent("call_ended", _record(state="disconnected")))

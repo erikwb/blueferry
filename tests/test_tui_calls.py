@@ -669,7 +669,7 @@ def test_mute_waits_for_an_active_call_with_its_microphone_stream() -> None:
     async def scenario() -> None:
         backend = _Backend()
         waiting = {"state": "waiting", "muted": False,
-                   "output": {"stream": False}, "input": {"stream": False}}
+                   "output": {"stream": False}, "input": {"stream": True}}
         ready = {"state": "ready", "muted": False,
                  "output": {"stream": True, "description": "A50"},
                  "input": {"stream": True, "description": "Webcam"}}
