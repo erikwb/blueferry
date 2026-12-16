@@ -1565,6 +1565,27 @@ def test_optional_phone_status_indicator_appears_only_with_known_values(
     assert window.findChild(QObject, "phoneStatusIndicator") is None
 
 
+def test_plugin_glance_chips_sit_in_the_phone_card_header(qml_engine, settings_window):
+    from blueferry import plugin_surfaces as surfaces
+    from blueferry.plugin_api.surfaces import CardItem
+
+    window, bridge = settings_window
+    card = window.findChild(QObject, "phoneCard")
+    chips = card.findChild(QObject, "pluginGlanceChips")
+    assert chips is not None and chips.property("visible") is False
+    rows = surfaces.glance_rows([surfaces.PluginCard("io.example.buds", "Buds", True, "", [
+        CardItem("buds", "Buds Pro", icon="audio-headphones", glance="90 %")])])
+    # Without the phone's own battery (calls off) the chips still show.
+    bridge.setProperty("pluginSurfaces", {"cards": [], "glances": rows})
+    QGuiApplication.processEvents()
+    assert chips.property("visible") is True
+    chip = _visual_find(chips, "pluginGlance_buds")
+    assert _visual_find(chip, "pluginGlanceText").property("text") == "90 %"
+    bridge.setProperty("pluginSurfaces", {"cards": []})  # plugin disabled: gone
+    QGuiApplication.processEvents()
+    assert chips.property("visible") is False
+
+
 def test_phone_settings_first_run_and_reopening_keep_the_page_alive(qml_engine, settings_window):
     window, bridge = settings_window
     assert window.property("iphoneSettingsPage") is None
