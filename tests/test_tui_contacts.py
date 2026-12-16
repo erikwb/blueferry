@@ -116,7 +116,7 @@ def test_contacts_list_search_and_detail_render_iphone_text_as_plain_text() -> N
             screen = await _open_contacts(app, pilot)
             assert backend.card_calls[0] == (0, 100, "")
             body = screen.body_text
-            assert "[@click=app.quit]Ana[/]�[31m  ACME [b]x[/b] · +41790000000" in body
+            assert "[@click=app.quit]Ana[/]�[31m\nACME [b]x[/b] · +41790000000" in body
             assert "Person 001" in body
             assert "3 contacts" in str(screen.query_one("#contacts-count").render())
 

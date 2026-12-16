@@ -346,6 +346,7 @@ def _exercise_layout():
     assert not window._recovery.get_button_label()
     _client.answer_status({**CALLS_READY, "phone_reconnect_state": "connected"})
     assert not window._recovery.get_revealed()
+    assert not window.calls.running.props.compact
     assert card.get_orientation() == Gtk.Orientation.HORIZONTAL
     window.destroy()
 
@@ -358,6 +359,9 @@ def _exercise_layout():
     assert window.extras_button.is_ancestor(window.phone_card.summary)
     assert window.phone_card.quick_settings.is_ancestor(window.phone_card.summary)
     assert window.calls.columns.get_orientation() == Gtk.Orientation.VERTICAL
+    assert window.calls.running.props.compact
+    window.messages._apply_threads([])
+    assert window.messages._no_threads.get_parent() is window.messages._thread_list
     assert window.messages.split_view.get_collapsed()
     window.destroy()
 
@@ -575,6 +579,12 @@ def _exercise_running_calls():
     [(row, _call, avatar, buttons)] = running.rows
     assert (row.get_title(), row.get_subtitle()) == ("<b>Kim</b>", "Incoming call…")
     assert [b.get_tooltip_text() for b in buttons] == ["Answer", "Decline"]
+    captions = [button.get_child().get_last_child() for button in buttons]
+    assert [caption.get_label() for caption in captions] == ["Answer", "Decline"]
+    running.props.compact = True
+    assert not any(caption.get_visible() for caption in captions)
+    running.props.compact = False
+    assert all(caption.get_visible() for caption in captions)
     assert avatar.get_text() == "<b>Kim</b>"
     assert running.sound.row.get_parent() is running  # the sound switch under the calls
     buttons[0].emit("clicked")
@@ -1070,6 +1080,12 @@ def _exercise_recent_calls():
     client.take("list-calls")[1](CallsSnapshot.from_dict({"state": "ready", "calls": []}))
     assert all(call_back_sensitive())
     assert rows[0].has_css_class("error")
+    calls._calls_loaded(_entries()[-1:])
+    calls.missed_filter.set_active(True)
+    assert calls.show_all.get_visible()
+    calls.show_all.emit("clicked")
+    assert calls.all_filter.get_active() and len(_rows(calls.recent_list)) == 1
+    calls._calls_loaded(_entries())
     calls.missed_filter.set_active(True)
     assert [row.get_title() for row in _rows(calls.recent_list)] == ["<b>Anna</b> (2)"]
 
@@ -1487,7 +1503,9 @@ def _exercise_contacts():
                                         "query": "ad"})
     assert page.list_stack.get_visible_child_name() == "placeholder"
     assert page.list_placeholder.get_title() == "No Matching Contacts"
-    page.search_entry.set_text("")
+    assert page.clear_search.get_visible()
+    page.clear_search.emit("clicked")
+    assert page.search_entry.get_text() == ""
     runner.fire_timers()
     client.take(("cards", 0, ""))[1](_cards_page())
 
@@ -1782,6 +1800,9 @@ def _exercise_search():
     messages._filter.set_text("no results")
     messages._filter.emit("activate")
     assert messages._state.selected_key == "t1"
+    messages._no_matches.get_child().emit("clicked")
+    assert not messages._filter.get_text()
+    messages._filter.set_text("t1")
     messages._filter.emit("stop-search")
     assert not messages._filter.get_text()
     messages.open_thread("t2")

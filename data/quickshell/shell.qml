@@ -1600,9 +1600,21 @@ ShellRoot {
                   FerryLabel {
                     ferryTheme: theme
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: threadSearch.text.trim() ? "Try another name." : "Use + to start a conversation."
+                    visible: !threadSearch.text.trim()
+                    text: "New iPhone messages will appear here."
                     color: theme.muted
                     font.pixelSize: theme.captionSize
+                  }
+                  FerryButton {
+                    objectName: "clearConversationSearch"
+                    ferryTheme: theme
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    visible: threadSearch.text.trim() !== ""
+                    text: "Clear search"
+                    onClicked: {
+                      threadSearch.clear()
+                      threadSearch.forceActiveFocus()
+                    }
                   }
                 }
               }
@@ -1773,14 +1785,14 @@ ShellRoot {
                   FerryLabel {
                     ferryTheme: theme
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: "✦"
-                    color: theme.muted
-                    font.pixelSize: theme.displaySize
+                    text: "✉"
+                    color: theme.accent
+                    font.pixelSize: theme.scaled(32)
                   }
                   FerryLabel {
                     ferryTheme: theme
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: "Choose a conversation"
+                    text: root.threads.length ? "Choose a conversation" : "Start a conversation"
                     color: theme.windowText
                     font.bold: true
                     font.letterSpacing: 1
@@ -1788,9 +1800,17 @@ ShellRoot {
                   FerryLabel {
                     ferryTheme: theme
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: "Your messages stay local to this machine."
+                    visible: root.threads.length > 0
+                    text: "Select a chat to read and reply."
                     color: theme.muted
-                    font.pixelSize: theme.captionSize
+                  }
+                  FerryButton {
+                    objectName: "startConversation"
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    ferryTheme: theme
+                    highlighted: true
+                    text: "New message"
+                    onClicked: newMessagePopup.open()
                   }
                 }
               }
@@ -1839,6 +1859,7 @@ ShellRoot {
 
               Rectangle {
                 Layout.fillWidth: true
+                visible: conversationPane.thread !== null
                 implicitHeight: composerRow.implicitHeight + theme.scaled(16)
                 color: theme.control
                 border.color: composer.activeFocus ? theme.accent : theme.divider

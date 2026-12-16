@@ -4,6 +4,12 @@
 
 ### Added
 
+- Contact cards put calling and messaging within easy reach. Quickshell
+  remembers your place when you go back to search results.
+- Qt scrolls to incoming calls, GTK labels call controls when space allows,
+  and the terminal only shows actions available for the current call.
+  Empty inboxes and searches now offer a way to get started or try again.
+
 - GTK, Qt and Quickshell guide you through finding an iPhone and checking
   the pairing code. Expand **Pairing Options** for adapter-specific choices.
   Qt gives Settings the whole window. Quickshell keeps categories in reach

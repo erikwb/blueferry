@@ -923,9 +923,13 @@ def test_textual_search_and_narrow_conversation_navigation() -> None:
             assert not workspace.has_class("chat-open")
 
             search = app.query_one("#thread-search", Input)
+            search.value = "nonexistent"
+            await _wait_for_static_text_containing(app, pilot, "#thread-list-empty", "No matches")
+            assert app.query_one("#thread-list-empty").display
             search.value = "friends"
             await _wait_for_threads(app, pilot, 1)
             assert len(app.query_one("#thread-list", ListView).children) == 1
+            assert not app.query_one("#thread-list-empty").display
 
             app.action_open_thread()
             assert workspace.has_class("chat-open")

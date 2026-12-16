@@ -972,6 +972,22 @@ Kirigami.ApplicationWindow {
                                         EmptyState {
                                             anchors.centerIn: parent
                                             visible: threadList.count === 0
+                                            helpfulAction: conversationFilter.text.trim() ? clearFilter
+                                                : root.threadFilter !== "all" ? showAllThreads
+                                                : messagesPage.narrow ? startChat : null
+                                            Kirigami.Action {
+                                                id: clearFilter
+                                                text: qsTr("Clear Search")
+                                                onTriggered: {
+                                                    conversationFilter.clear()
+                                                    conversationFilter.forceActiveFocus()
+                                                }
+                                            }
+                                            Kirigami.Action {
+                                                id: showAllThreads
+                                                text: qsTr("Show All")
+                                                onTriggered: root.threadFilter = "all"
+                                            }
                                             icon.name: root.threadFilter !== "all" ? "view-filter" : "mail-message-new"
                                             text: conversationFilter.text.trim() ? qsTr("No matching conversations")
                                                 : root.threadFilter === "unread" && (root.bridge.threads || []).length > 0
@@ -1175,8 +1191,17 @@ Kirigami.ApplicationWindow {
                                             anchors.centerIn: parent
                                             visible: messagesPage.thread === null || messageList.count === 0
                                             icon.name: "dialog-messages"
-                                            text: messagesPage.thread === null
-                                                ? qsTr("Select a Conversation") : qsTr("No Messages")
+                                            text: messagesPage.thread !== null ? qsTr("No Messages")
+                                                : root.bridge.threads.length ? qsTr("Select a Conversation")
+                                                : qsTr("Start a Conversation")
+                                            helpfulAction: messagesPage.thread === null ? startChat : null
+                                            Kirigami.Action {
+                                                id: startChat
+                                                objectName: "startConversation"
+                                                text: qsTr("New Message")
+                                                icon.name: "mail-message-new"
+                                                onTriggered: newMessageDialog.open()
+                                            }
                                         }
 
                                         onCountChanged: Qt.callLater(settle)
@@ -1211,10 +1236,14 @@ Kirigami.ApplicationWindow {
                                         }]
                                     }
 
-                                    Kirigami.Separator { Layout.fillWidth: true }
+                                    Kirigami.Separator {
+                                        Layout.fillWidth: true
+                                        visible: messagesPage.thread !== null
+                                    }
 
                                     RowLayout {
                                         objectName: "composerRow"
+                                        visible: messagesPage.thread !== null
                                         Layout.fillWidth: true
                                         Layout.margins: Kirigami.Units.largeSpacing * 1.5
                                         spacing: Kirigami.Units.largeSpacing
@@ -1282,6 +1311,11 @@ Kirigami.ApplicationWindow {
                             CallsTab {
                                 bridge: root.bridge
                                 focusedCallId: root.focusedCallId
+                                onSettingsRequested: {
+                                    root.openPhoneSettings()
+                                    const page = iphonePageLoader.item as SettingsPage
+                                    if (page) page.open("calls")
+                                }
                                 onMessageRequested: address => {
                                     newMessageDialog.recipient = address
                                     newMessageDialog.open()

@@ -405,9 +405,19 @@ class ConversationsPage(Gtk.Box):
         self._filter.connect("activate", self._activate_match)
         self._filter.connect("stop-search", lambda entry: entry.set_text(""))
         self._thread_list.set_filter_func(self._matches_filter)
-        self._no_matches = Gtk.Label(
-            label=_("No matching conversations"), css_classes=["dim-label"], margin_top=24,
+        self._no_matches = Adw.StatusPage(
+            title=_("No matching conversations"), css_classes=["compact"],
+            icon_name="system-search-symbolic",
         )
+        clear = Gtk.Button(label=_("Clear Search"), halign=Gtk.Align.CENTER, css_classes=["pill"])
+        clear.connect("clicked", self._clear_filter)
+        self._no_matches.set_child(clear)
+        self._no_threads = Gtk.Label(
+            label=_("New iPhone messages will appear here."), wrap=True,
+            justify=Gtk.Justification.CENTER,
+            css_classes=["dim-label"], margin_top=24, margin_start=16, margin_end=16,
+        )
+        self._thread_list.set_placeholder(self._no_threads)
         sidebar.append(self._filter)
         sidebar.append(sidebar_scroll)
         sidebar_page = Adw.NavigationPage(
@@ -432,9 +442,16 @@ class ConversationsPage(Gtk.Box):
             vexpand=True,
             child=self._msg_list,
         )
-        self._placeholder = Gtk.Label(
-            label=_("Select a Conversation"), css_classes=["dim-label", "title-2"], vexpand=True
+        self._placeholder = Adw.StatusPage(
+            title=_("Start a Conversation"), icon_name="mail-message-new-symbolic",
+            css_classes=["compact"], vexpand=True,
         )
+        start = Gtk.Button(
+            label=_("New Message"), halign=Gtk.Align.CENTER,
+            css_classes=["suggested-action", "pill"],
+        )
+        start.connect("clicked", self._open_new_message)
+        self._placeholder.set_child(start)
         self._stack = Gtk.Stack(hexpand=True, vexpand=True)
         self._stack.add_named(self._placeholder, "empty")
         self._stack.add_named(self._msg_scroll, "messages")
@@ -525,8 +542,17 @@ class ConversationsPage(Gtk.Box):
         self._entry.add_css_class("reply-composer")
         compose.append(self._entry)
         compose.append(self._send_btn)
-        right.append(Gtk.Separator())
+        divider = Gtk.Separator()
+        right.append(divider)
         right.append(compose)
+
+        def sync_composer(*_args) -> None:
+            selected = self._stack.get_visible_child_name() == "messages"
+            compose.set_visible(selected)
+            divider.set_visible(selected)
+
+        self._stack.connect("notify::visible-child-name", sync_composer)
+        sync_composer()
         content_page = Adw.NavigationPage(child=right, title=_("Messages"))
         self.split_view = Adw.NavigationSplitView(
             sidebar=sidebar_page,
@@ -880,6 +906,9 @@ class ConversationsPage(Gtk.Box):
             self._entry.set_sensitive(False)
             self._send_btn.set_sensitive(False)
             self._update_group_roster_banner(None)
+            self._placeholder.set_title(
+                _("Select a Conversation") if threads else _("Start a Conversation")
+            )
             self._stack.set_visible_child_name("empty")
         self._reload_finished()
         self._select_pending_message()
@@ -900,10 +929,18 @@ class ConversationsPage(Gtk.Box):
             if changed in self._draft_labels:
                 self._draft_labels[changed].set_visible(self._drafts.has(changed))
 
+    def _clear_filter(self, _button) -> None:
+        self._filter.set_text("")
+        self._filter.grab_focus()
+
     def _filter_changed(self, entry: Gtk.SearchEntry) -> None:
         self._filter_words = entry.get_text().casefold().split()
-        self._thread_list.set_placeholder(self._no_matches if self._filter_words else None)
+        self._update_list_placeholder()
         self._thread_list.invalidate_filter()
+
+    def _update_list_placeholder(self) -> None:
+        placeholder = self._no_matches if self._filter_words else self._no_threads
+        self._thread_list.set_placeholder(placeholder)
 
     def _matches_filter(self, row: Gtk.ListBoxRow) -> bool:
         return all(word in row.search_text for word in self._filter_words)
@@ -927,6 +964,8 @@ class ConversationsPage(Gtk.Box):
         # selections remain unblocked.
         self._thread_list.handler_block(self._thread_selected_handler)
         try:
+            # remove_all() also removes the placeholder on some GTK versions.
+            self._thread_list.set_placeholder(None)
             self._thread_list.remove_all()
             self._draft_labels.clear()
             for thread in self._state.threads:
@@ -1014,6 +1053,7 @@ class ConversationsPage(Gtk.Box):
                 if thread.key == selected:
                     self._thread_list.select_row(row)
         finally:
+            self._update_list_placeholder()
             self._thread_list.handler_unblock(self._thread_selected_handler)
 
     def _on_thread_selected(self, _list, row) -> None:

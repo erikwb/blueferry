@@ -1206,6 +1206,7 @@ class BlueFerryApp(App[None]):
                     yield Static("Conversations", id="sidebar-title")
                     yield Button("+", id="new-message", tooltip="New message")
                 yield Input(placeholder="Search conversations  /", id="thread-search")
+                yield Static("", id="thread-list-empty")
                 yield ListView(id="thread-list")
             with Vertical(id="conversation"):
                 with Horizontal(id="conversation-heading"):
@@ -1450,6 +1451,14 @@ class BlueFerryApp(App[None]):
         except NoMatches:
             return
         visible = self._filtered_threads()
+        empty = self.query_one("#thread-list-empty", Static)
+        empty.display = not visible
+        if not visible:
+            empty.update(
+                "No matches. Try another name or number."
+                if self.query_one("#thread-search", Input).value.strip()
+                else "No conversations yet. Press n to write a message."
+            )
         await thread_list.clear()
         self._thread_items = {thread.key: ConversationItem(thread) for thread in visible}
         if visible:
@@ -1500,9 +1509,11 @@ class BlueFerryApp(App[None]):
             subtitle_view.update("")
             badge_view.display = False
             badge_view.update("")
-            await timeline.mount(
-                Static("Choose a conversation to start", id="empty-conversation")
+            hint = (
+                "Choose a conversation to read and reply." if self.state.threads
+                else "Press n to start a conversation."
             )
+            await timeline.mount(Static(hint, id="empty-conversation"))
             composer.disabled = True
             send_button.disabled = True
             roster_button.display = False

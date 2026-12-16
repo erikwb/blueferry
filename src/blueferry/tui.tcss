@@ -281,12 +281,18 @@ ConversationItem.-highlight .avatar {
     scrollbar-color-hover: #38bdf8;
 }
 
+#thread-list-empty {
+    display: none;
+    height: auto;
+    color: #94a3b8;
+    padding: 1 2;
+}
+
 #empty-conversation {
     width: 1fr;
     height: 1fr;
     content-align: center middle;
-    color: #52627b;
-    text-style: italic;
+    color: #94a3b8;
 }
 
 .date-separator {
@@ -525,7 +531,8 @@ ModalScreen {
 }
 
 #calls-dialog {
-    width: 90;
+    width: 76;
+    max-width: 98%;
     /* A ringing call next to a running one shows every row at once. */
     overflow-y: auto;
 }
@@ -788,6 +795,19 @@ ModalScreen {
     max-height: 24;
 }
 
+#calls-list {
+    min-height: 1;
+    padding: 0;
+    background: transparent;
+    color: #94a3b8;
+}
+
+#calls-list.in-call {
+    border-left: thick #38bdf8;
+    background: #172b49;
+    padding: 1 2;
+}
+
 #calls-state {
     height: auto;
     color: #fde68a;
@@ -970,11 +990,21 @@ ModalScreen {
 
 #contacts-dialog {
     width: 110;
+    max-width: 98%;
+    max-height: 95%;
     height: 90%;
 }
 
 #contacts-dialog .dialog-actions Button {
     min-width: 8;
+}
+
+#contacts-count {
+    padding: 0 1;
+    min-height: 1;
+    color: #94a3b8;
+    background: transparent;
+    margin-bottom: 1;
 }
 
 #contacts-body {
@@ -1000,11 +1030,30 @@ ModalScreen {
 
 #contacts-detail-title {
     height: auto;
+    padding: 1 2;
+    color: #f1f5f9;
+    background: #172b49;
 }
 
 #contacts-detail-subtitle {
     height: auto;
-    padding-bottom: 1;
+    padding: 0 2 1 2;
+    color: #bae6fd;
+    background: #172b49;
+}
+
+#contacts-dialog .contacts-section {
+    padding: 1 2 0 2;
+    height: auto;
+}
+
+#contacts-list .contacts-row {
+    padding: 0 1;
+    margin-bottom: 1;
+}
+
+#contacts-detail .contacts-detail-row {
+    padding: 0 2;
 }
 
 .contacts-row,

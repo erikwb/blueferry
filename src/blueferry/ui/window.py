@@ -237,6 +237,7 @@ class MainWindow(Adw.ApplicationWindow):
         compact.add_setter(self.phone_card, "orientation", Gtk.Orientation.VERTICAL)
         compact.add_setter(self.phone_card, "spacing", 6)
         compact.add_setter(self.extras_box, "orientation", Gtk.Orientation.VERTICAL)
+        compact.add_setter(self.calls.running, "compact", True)
         compact.add_setter(self.calls.columns, "orientation", Gtk.Orientation.VERTICAL)
         compact.add_setter(self.calls.separator, "orientation", Gtk.Orientation.HORIZONTAL)
         # One scrolled page: the recent calls follow the dial pad.

@@ -6229,6 +6229,33 @@ def test_phone_card_greys_out_opt_ins_and_switches_audio_explicitly(qml_engine, 
     }
 
 
+def test_ringing_call_reveals_controls_once_without_disturbing_dial_pad(qml_engine, settings_window):
+    window, bridge = settings_window
+    window.resize(420, 480)
+    bridge.setProperty("status", {"calls_enabled": True})
+    bridge.setProperty("callsState", "ready")
+    _evaluate(qml_engine, "testWindow.currentTab = testWindow.callsTab")
+    QTest.qWait(70)
+    field = _settings_object(window, "dialPadField")
+    field.setProperty("text", "123")
+    scroll = _settings_object(window, "dialerScroll")
+    viewport = scroll.property("contentItem")
+    assert viewport.property("contentHeight") > scroll.height()
+    viewport.setProperty("contentY", 150)
+    call = {"call_id": "new", "state": "incoming", "display_peer": "Alex", "ringing": True}
+    bridge.setProperty("phoneCalls", [call])
+    QTest.qWait(90)
+    answer = _visual_find(window.contentItem(), "activeCallAnswer")
+    assert answer.width() > 50 and answer.isEnabled()
+    assert 0 <= answer.mapToItem(scroll, QPointF(0, answer.height())).y() <= scroll.height()
+    viewport.setProperty("contentY", 100)
+    bridge.setProperty("phoneCalls", [{**call, "display_peer": "Alex Chen"}])
+    QTest.qWait(50)
+    assert viewport.property("contentY") == 100
+    assert field.property("text") == "123"
+    assert "answerCall" not in _bridge_methods(qml_engine)
+
+
 def test_running_calls_show_as_cards_with_answer_hold_and_hang_up(qml_engine, settings_window):
     window, bridge = settings_window
     _evaluate(qml_engine, "testWindow.currentTab = testWindow.callsTab")
@@ -8192,6 +8219,26 @@ def _contact_card():
     })
 
 
+def test_quickshell_card_returns_to_the_previous_list_position(qml_engine):
+    contacts = _contact_page()
+    contacts["rows"] *= 12
+    panel, _signals, close = _quickshell_search(
+        qml_engine, contactsSupported=True, contacts=contacts,
+    )
+    try:
+        QTest.qWait(50)
+        view = panel.findChild(QObject, "contactSearchScroll").property("contentItem")
+        view.setProperty("contentY", 280)
+        panel.setProperty("card", _contact_card())
+        QTest.qWait(50)
+        assert view.property("contentY") == 0
+        panel.setProperty("card", {})
+        QTest.qWait(50)
+        assert view.property("contentY") == 280
+    finally:
+        close()
+
+
 def test_quickshell_search_lists_contacts_and_opens_a_card_with_call_and_message(
     qml_engine,
 ) -> None:
@@ -8918,6 +8965,24 @@ CONTACT_CARD = {
              "actions": ["mail", "message", "copy"]}]},
     ],
 }
+
+
+def test_narrow_contact_card_leaves_room_for_actions_and_details(qml_engine, settings_window):
+    window, bridge = settings_window
+    window.resize(410, 650)
+    bridge.setProperty("contactsSupported", True)
+    bridge.setProperty("contacts", _contacts_view())
+    bridge.setProperty("contactCard", {**CONTACT_CARD, "title": "Alexandra Chen"})
+    _evaluate(qml_engine, "testWindow.currentTab = testWindow.contactsTab")
+    QTest.qWait(60)
+    subtitle = _settings_object(window, "contactSubtitle")
+    call = _settings_object(window, "contactCallButton")
+    message = _settings_object(window, "contactMessageButton")
+    assert subtitle.width() > window.width() * 0.8
+    assert _scene_y(call) >= _scene_y(subtitle) + subtitle.height()
+    assert _scene_y(message) == _scene_y(call)
+    value = _visual_find(window.contentItem(), "contactDetailValue")
+    assert _scene_y(message) + message.height() < _scene_y(value) < window.height()
 
 
 def test_contacts_tab_reads_only_while_shown_and_opens_cards(qml_engine, settings_window):

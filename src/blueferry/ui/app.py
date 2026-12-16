@@ -49,6 +49,9 @@ _CSS = """
 }
 .msg-out label link { color: @accent_fg_color; }
 .msg-focused { outline: 2px solid @accent_color; outline-offset: 2px; }
+row.running-call .title { font-size: 1.12em; font-weight: bold; }
+row.running-call { padding-top: 5px; padding-bottom: 5px; }
+button.call-control { border-radius: 22px; padding: 0 14px; }
 row.call-focused { background-color: alpha(@accent_bg_color, 0.2); }
 """
 
