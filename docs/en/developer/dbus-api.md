@@ -234,12 +234,12 @@ the system". Their presence tells clients the choice is offered. See the
 | `ListCalls` | → `s json` | Current calls with caller number and contact name; treat as private |
 | `Dial` | `s number` → `s call_id` | Plain numbers only; `*`/`#` and emergency numbers are refused. 6 per minute, 60 per hour |
 | `Answer` | `s call_id` | A waiting call holds the active one. 10 per minute |
-| `Hangup` | `s call_id` | Hangs up, or declines a ringing call. Own rate bucket, shared only with `HangupAll`, so tones and swaps never block it |
+| `Hangup` | `s call_id` | Hangs up, or declines a ringing call. Own rate bucket, shared with `HangupAll` and `DeclineWithMessage`, so tones and swaps never block it |
 | `HangupAll` | | |
 | `SendTones` | `s call_id, s tones` | DTMF on the active call: `0-9`, `*`, `#`. Requests are played one after another in arrival order (at most 32 waiting); the log records only how many tones went out |
 | `SwapCalls` | | Swap active and held |
 | `DeclineWithMessage` | `s call_id, s text` | Decline a ringing call (like `Hangup`), then send `text` to the caller's number over MAP like `Send`. Refused before declining (`InvalidArgs`) when the call does not ring, the caller has no number, or the text is empty or too long, and with `NotReady` while MAP is not connected. `DeclinedNotSent` means the call was declined but the text was not sent. Charged to "calls-hangup" (shared with `Hangup`, so tones and swaps never block it) and "send" |
-| `SetCallQuickReplies` | `as replies` → `s status_json` | Save up to 5 one-line texts of at most 160 characters offered when declining; `[]` leaves only typed text. Returns `calls_quick_replies`, the `GetStatus` key (a list, present while calls are on; built-in translated defaults until a list is saved). "settings" rate limit |
+| `SetCallQuickReplies` | `as replies` → `s status_json` | Save up to 5 one-line texts of at most 160 characters offered when declining; `[]` leaves only typed text. Emits `StatusChanged` when the list changes. Returns `calls_quick_replies`, the `GetStatus` key (a list, present while calls are on; built-in translated defaults until a list is saved). "settings" rate limit |
 | `HoldAndAnswer` | | Hold the active call and answer the waiting one. 10 per minute |
 | `ListCallAudioDevices` | → `s json` | `outputs` and `inputs` (each `name`, `description`, `default`) read from PipeWire, plus the saved `output`/`input`. The phone's own nodes are left out. "read" rate limit |
 | `SetCallAudioDevice` | `s direction, s name` → `s status_json` | `output` or `input`; a `node.name` or `""` (system). Saved for every call; returns the `calls_audio_*` keys. "settings" rate limit |

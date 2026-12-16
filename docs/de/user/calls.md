@@ -210,17 +210,14 @@ am iPhone abgelehnt, dann geht der Text über die Nachrichten-Verbindung des
 iPhones (MAP) hinaus, genau wie eine in BlueFerry geschriebene Nachricht,
 und erscheint in der Unterhaltung.
 
-- Der Qt-, GTK- und Terminal-Client bieten in der Anrufansicht beim Klingeln
-  **Decline with message** an: eine gespeicherte Antwort wählen oder einen
-  eigenen Text schreiben.
 - Nur Anrufe mit Nummer bekommen diese Wahl; unterdrückte oder unbekannte
   Anrufer lassen sich nur ablehnen.
 - Ohne Nachrichten-Verbindung wird der Anruf nicht abgelehnt, und BlueFerry
   sagt warum. Scheitert das Senden erst nach dem Ablehnen, meldet BlueFerry
   das; der Anruf bleibt abgelehnt. Ein eigener Text darf bis zu 1000 Zeichen
   haben.
-- Die gespeicherten Antworten bearbeitest du in den Einstellungen unter
-  **Calls & Audio**: bis zu 5 Zeilen mit je höchstens 160 Zeichen. Bis du sie
+- Mit `blueferry calls replies set` speicherst du bis zu fünf Antworten
+  mit je höchstens 160 Zeichen. Bis du sie
   änderst, stehen drei englische Antworten bereit (übersetzt, wo es eine
   Übersetzung gibt); mit einer leeren Liste bleibt nur der eigene Text.
 

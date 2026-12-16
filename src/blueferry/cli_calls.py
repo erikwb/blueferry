@@ -11,6 +11,7 @@ import typer
 from blueferry.calls.phone_status import PHONE_STATUS_KEYS
 from blueferry.client import BackendClient, BackendError
 from blueferry.models import CALLS_STATE_TEXT, CallInfo, CallsSnapshot, phone_status_fields
+from blueferry.quick_reply_view import custom_text_error
 from blueferry.text_safety import terminal_text
 
 T = TypeVar("T")
@@ -162,23 +163,27 @@ def calls_hangup(
 @calls_app.command("decline-with-message")
 def calls_decline_with_message(
     call_id: str = typer.Argument("", help="Call ID; defaults to the ringing call"),
-    text: str = typer.Option("", "--text", "-t", help="Your own message"),
-    reply: int = typer.Option(
-        0, "--reply", "-r", min=0, help="Number of a saved reply ('blueferry calls replies')",
+    text: Optional[str] = typer.Option(None, "--text", "-t", help="Your own message"),  # noqa: UP045
+    reply: Optional[int] = typer.Option(  # noqa: UP045 - typer needs Optional here
+        None, "--reply", "-r", min=1, help="Number of a saved reply ('blueferry calls replies')",
     ),
 ) -> None:
     """Decline the ringing call and text the caller (needs the caller's number).
 
     Without --text or --reply the first saved reply is sent.
     """
-    if text and reply:
+    if text is not None and reply is not None:
         typer.echo(
             typer.style("Pass either --text or --reply, not both.", fg=typer.colors.RED),
             err=True,
         )
         raise typer.Exit(code=2)
-    body = text
-    if not body:
+    if text is not None:
+        if error := custom_text_error(text):
+            typer.echo(typer.style(error, fg=typer.colors.RED), err=True)
+            raise typer.Exit(code=2)
+        body = text.strip()
+    else:
         saved = _saved_replies()
         index = (reply or 1) - 1
         if not 0 <= index < len(saved):

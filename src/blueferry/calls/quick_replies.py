@@ -10,7 +10,7 @@ only". The whole feature exists only while calls are on.
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from blueferry import config
@@ -64,7 +64,10 @@ def valid_replies(values: object) -> list[str]:
 class QuickReplySettings:
     """The saved replies (``settings.json``); defaults while none are saved."""
 
-    def __init__(self, path: Path | None = None) -> None:
+    def __init__(
+        self, path: Path | None = None, *, on_saved: Callable[[], None] | None = None,
+    ) -> None:
+        self._on_saved = on_saved
         self._settings = SettingsStore(path or config.SETTINGS_JSON)
         stored = self._settings.read()  # never raises
         self._saved: list[str] | None = None
@@ -80,6 +83,9 @@ class QuickReplySettings:
 
     def set(self, values: object) -> list[str]:
         replies = valid_replies(values)
+        changed = replies != self.get()
         self._settings.update(**{SETTINGS_KEY: replies})
         self._saved = replies
+        if changed and self._on_saved is not None:
+            self._on_saved()
         return list(replies)

@@ -802,12 +802,10 @@ What happens then:
   device for that call only. Other sound and the system defaults stay as
   they are; a chosen device that is not connected falls back to the system's
   device. See [Call speaker and microphone](docs/en/user/calls.md#call-speaker-and-microphone).
-- A ringing call with a caller number can be declined with a text: a saved
-  reply or your own (**Decline with message** in the clients,
-  `blueferry calls decline-with-message`). Up to 5 replies are
-  saved under **Calls & Audio** (`blueferry calls replies`). If the text
-  cannot be sent the call stays declined and BlueFerry says so; see
-  [Declining with a message](docs/en/user/calls.md#declining-with-a-message).
+- Use `blueferry calls decline-with-message` to decline a ringing call and
+  text the caller. Manage saved replies with `blueferry calls replies`.
+  If sending fails after the call is declined, the call stays declined.
+  See [Declining with a message](docs/en/user/calls.md#declining-with-a-message).
 - `dial` accepts plain numbers only (an optional leading `+` and digits;
   spaces, dashes, dots, parentheses, and slashes are ignored). `*` and `#`
   are refused: dialed, they form service codes such as `**21*…#` that

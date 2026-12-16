@@ -238,7 +238,7 @@ class Daemon:
         # The saved one-time code opt-in (local.env only seeds it).
         self.otp_settings = OtpSettings(log_overrides=True)
         # Saved texts for declining a ringing call with a message.
-        self.quick_replies = QuickReplySettings()
+        self.quick_replies = QuickReplySettings(on_saved=self._emit_status)
         self.events = EventDispatcher(
             self.contacts,
             defer_mark_read=self._defer_message_read_path,

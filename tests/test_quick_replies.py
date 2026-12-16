@@ -364,3 +364,16 @@ def test_lengths_are_capped_in_one_place() -> None:
     assert dialog["max_chars"] == view.MAX_CUSTOM_CHARS and dialog["custom"] == view.CUSTOM
     section = view.settings_view({"calls_quick_replies": []})
     assert section["max_chars"] == MAX_REPLY_CHARS and section["max_replies"] == MAX_REPLIES
+
+
+def test_status_notification_follows_a_successful_reply_change(tmp_path) -> None:
+    path = tmp_path / "settings.json"
+    observed = []
+    settings = QuickReplySettings(path, on_saved=lambda: observed.append(settings.get()))
+    operations = _operations(replies=settings)
+    operations.set_call_quick_replies(["Later"])
+    operations.set_call_quick_replies([" Later "])
+    with pytest.raises(InvalidArgumentsError):
+        operations.set_call_quick_replies(["A", "A"])
+    operations.set_call_quick_replies([])
+    assert observed == [["Later"], []]
