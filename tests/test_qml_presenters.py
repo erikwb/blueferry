@@ -585,6 +585,21 @@ def test_quickshell_phone_status_shows_only_known_battery_and_signal(qml_engine)
     assert stepped.property("text") == "BATTERY ~40 %"
     stepped.deleteLater()
 
+    charging = component.createWithInitialProperties({
+        "ferryTheme": theme,
+        "status": {"phone_battery_level": 81,
+                   "usb_charging_view": {"state": "charging", "text": "charging"}},
+    })
+    assert charging.property("text") == "BATTERY 81 %, CHARGING"
+    full = component.createWithInitialProperties({
+        "ferryTheme": theme,
+        "status": {"usb_charging_view": {"state": "full", "text": "fully charged"}},
+    })
+    assert full.property("visible") is True
+    assert full.property("text") == "BATTERY FULLY CHARGED"
+    charging.deleteLater()
+    full.deleteLater()
+
     malformed = component.createWithInitialProperties({
         "ferryTheme": theme,
         "status": {"phone_battery_level": "60", "phone_signal_strength": 400},
@@ -7669,6 +7684,34 @@ def test_quickshell_feature_switches_save_and_offer_the_restart(qml_engine, quic
     page.setProperty("busy", {})
     QGuiApplication.processEvents()
     assert mark_read.property("checked") is False  # the reloaded view decides
+    close()
+
+
+def test_quickshell_usb_charging_switch_uses_the_bridge_wording(qml_engine, quickshell_setup):
+    from blueferry.quickshell_bridge import features_reply
+
+    status = {"daemon": True, "phone_usb_charging": "unavailable"}
+    status["usb_charging_view"] = usb_charging_view.view(status)
+    page, calls, close = _quickshell_settings_page(qml_engine, quickshell_setup, status)
+    state = features_view.loaded(features_view.initial(), {"usb_charging_state": {
+        "value": True, "running": True, "source": "settings",
+        "variable": "BLUEFERRY_USB_CHARGING_STATE", "restart_required": False,
+        "prerequisite_missing": True,
+    }})
+    page.setProperty("features", features_reply(state))
+    QGuiApplication.processEvents()
+    boxes = [box for box in _quickshell_items(page, "feature_usb_charging_state")
+             if box.property("visible")]
+    # Worded once: no second row from the switches the shell has no text for.
+    assert len(boxes) == 1
+    box = boxes[0]
+    assert box.property("text") == "Show Charging over USB"
+    assert box.property("checked") is True and box.property("enabled") is True
+    note = page.findChild(QObject, "featureNote_usb_charging_state").property("text")
+    assert "data cable" in note and "Trust This Computer" in note
+    assert "anywhere else" in note and "is not installed" in note
+    _quickshell_click(box)
+    assert calls[-1] == ("set_feature", {"name": "usb_charging_state", "enabled": False})
     close()
 
 
