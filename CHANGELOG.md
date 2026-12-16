@@ -203,12 +203,15 @@
   **Decline with message** while the phone rings. Manage saved replies
   under **Calls & Audio**.
 - Edit the replies for declining a call in the Quickshell settings
-  (Calls & Audio). Muting during a call and declining with a message stay
-  with the other clients, because the panel has no call view.
+  (Calls & Audio). Declining with a message stays with the other clients.
 - The Quickshell panel shows running calls in a compact card with the
   caller, the state or the live duration, **Answer** and **Hang Up**/
-  **Decline**; muting and declining with a message stay in the other
-  clients ([#230](https://github.com/erikwb/blueferry/issues/230)).
+  **Decline**; declining with a message stays in the other clients
+  ([#230](https://github.com/erikwb/blueferry/issues/230)).
+- The Quickshell call card shows the speaker and microphone in use and
+  switches them for the running call only, like the Qt client, and offers
+  **Mute** once the call's microphone is there. Daemons without the
+  ListCalls `audio` part show neither.
 
 ### Fixed
 

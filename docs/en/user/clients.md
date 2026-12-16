@@ -196,7 +196,11 @@ for Arch-based distributions and Fedora 44 or newer.
 
 With [phone calls](calls.md) on, a compact card under the header shows each
 running call: the caller, its state or how long it has run, **Answer** while
-it rings, and **Hang Up** or **Decline**.
+it rings, and **Hang Up** or **Decline**. Once the call audio is there, a
+**Speaker** and a **Microphone** row show the device in use, with a list to
+switch it for this call only (the next call uses the saved choice from
+Calls & Audio again), and **Mute** beside the microphone mutes this
+computer for the call. Daemons without the call audio show neither.
 
 ![Quickshell client](../../images/quickshell.png)
 
@@ -297,8 +301,7 @@ Quickshell is a compact panel, so some parts stay with the other clients:
 | **Send to…**, card buttons that send files, and the **Photos** tab (plugin features) | Sending needs a file picker or file drop, which the panel does not have; photos need a grid of thumbnails, too large for the panel | Qt or GTK client (Photos with thumbnails, Send to), terminal client, `blueferry send`, `blueferry photos` |
 | Companion tools | Setting up desktop helpers is a one-time job, not a panel task | Qt or GTK settings, `blueferry tools` |
 | Clearing the message history | Not offered by the terminal client either | `blueferry history-clear` |
-| Click Rules, recent calls, holding a call, keypad tones and switching a running call to another speaker or microphone | Not in the Quickshell client yet; its call card only answers and hangs up | Qt, GTK or terminal client, `blueferry calls audio … --this-call` |
-| Muting this computer during a call | The panel's call card only answers and hangs up | Qt, GTK or terminal client, `blueferry calls mute on` / `off` |
+| Click Rules, recent calls, holding a call and keypad tones | Not in the Quickshell client yet; its call card answers, hangs up, switches the call's speaker and microphone and mutes | Qt, GTK or terminal client |
 | Declining a ringing call with a message | The panel's call card only answers and declines; the saved replies are edited in the panel's settings | Qt, GTK or terminal client, the reply button on the ringing call's popup (comes with the ringing popup of #230), `blueferry calls decline-with-message` |
 | Contact photos, copying card entries, writing an email (mail app), opening a call hit in the recent calls | The panel's search only finds a contact to call or write; it has no recent-calls list | `blueferry contacts show --photo`; recent calls in the Qt, GTK or terminal client |
 

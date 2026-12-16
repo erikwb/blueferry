@@ -32,6 +32,8 @@ ShellRoot {
   // included); empty while calls are off.
   property var callsView: ({})
   property bool callsWatched: false
+  // A per-call speaker/microphone switch or a mute is on its way.
+  property bool callAudioForCallBusy: false
   // Host fact from the bridge; kept when backendStatus is reset because the
   // daemon is unavailable. undefined means an older bridge did not send it.
   property var bluetoothRestartCommand: undefined
@@ -214,6 +216,7 @@ ShellRoot {
     } else {
       backendBridge.cancelLatest("calls")
       backendBridge.cancelLatest("call_cards")
+      backendBridge.cancelLatest("call_audio_devices")
       root.callsView = ({})
     }
   }
@@ -475,6 +478,7 @@ ShellRoot {
     callsWatched = false
     backendBridge.cancelLatest("calls")
     backendBridge.cancelLatest("call_cards")
+    backendBridge.cancelLatest("call_audio_devices")
     callsView = ({})
     statusErrorText = message
   }
@@ -726,7 +730,11 @@ ShellRoot {
       } else if (method === "now_playing") {
         root.applyNowPlaying(result)
       } else if (method === "calls" || method === "call_cards"
-                 || method === "answer_call" || method === "hangup_call") {
+                 || method === "answer_call" || method === "hangup_call"
+                 || method === "call_audio_devices"
+                 || method === "set_call_audio_device_for_call" || method === "set_call_muted") {
+        if (method === "set_call_audio_device_for_call" || method === "set_call_muted")
+          root.callAudioForCallBusy = false
         root.applyCalls(result)
       } else if (method === "media_command") {
         // NowPlayingChanged refreshes the strip.
@@ -960,6 +968,14 @@ ShellRoot {
         root.errorText = message || "Could not control the call"
         // The bridge re-read the calls after the failed action; show that.
         if (root.callsWatched) backendBridge.requestLatest("call_cards", {})
+      } else if (method === "set_call_audio_device_for_call" || method === "set_call_muted") {
+        root.callAudioForCallBusy = false
+        root.errorText = message || (method === "set_call_muted"
+          ? "Could not change the microphone for this call." : "Could not control the call")
+        // Like a failed call action: show the bridge's re-read.
+        if (root.callsWatched) backendBridge.requestLatest("call_cards", {})
+      } else if (method === "call_audio_devices") {
+        // The pickers keep their lists; "Same as system" is always there.
       } else if (method === "media_command") {
         root.errorText = message || "Could not control iPhone playback"
         root.refreshNowPlaying()
@@ -1111,6 +1127,7 @@ ShellRoot {
         root.ancsActionsBusy = false
         root.phoneAudioBusy = false
         root.callAudioBusy = false
+        root.callAudioForCallBusy = false
         root.quickRepliesBusy = false
         root.notificationPinBusy = false
         root.notificationAppsBusy = false
@@ -1282,8 +1299,18 @@ ShellRoot {
           ferryTheme: theme
           Layout.fillWidth: true
           view: root.callsView
+          busy: root.callAudioForCallBusy
           onAnswerRequested: callId => backendBridge.request("answer_call", {call_id: callId})
           onHangupRequested: callId => backendBridge.request("hangup_call", {call_id: callId})
+          onAudioDeviceRequested: (direction, name) => {
+            root.callAudioForCallBusy = true
+            backendBridge.request("set_call_audio_device_for_call", {direction: direction, name: name})
+          }
+          onAudioDevicesWanted: backendBridge.requestLatest("call_audio_devices", {})
+          onMuteRequested: muted => {
+            root.callAudioForCallBusy = true
+            backendBridge.request("set_call_muted", {muted: muted})
+          }
         }
 
         QuickshellNowPlaying {

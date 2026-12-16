@@ -806,8 +806,8 @@ What happens then:
   device for that call only. Other sound and the system defaults stay as
   they are; a chosen device that is not connected falls back to the system's
   device. See [Call speaker and microphone](docs/en/user/calls.md#call-speaker-and-microphone).
-- In Qt, GTK and the terminal, choose **Mute** during an active call or
-  **Decline with message** while a call rings. The ringing popup offers
+- In Qt, GTK and the terminal, choose **Mute** during an active call (also
+  in the Quickshell call card) or **Decline with message** while a call rings. The ringing popup offers
   **Reply…** on desktops with inline replies or the first saved reply
   on other desktops. Edit saved replies under **Calls & Audio** in any
   of these clients or in Quickshell.
