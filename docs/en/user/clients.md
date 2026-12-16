@@ -95,7 +95,7 @@ bottom in a narrow window, and the search button finds any setting:
 | --- | --- |
 | Phone | Pairing, connection health with **Reconnect**, **Run Diagnostics** (the same checks as `blueferry doctor`; the report opens in its own dialog with a copy button), pairing report, contact sync, contact photos |
 | Notifications | Which events create popups, contacts only, [muted apps](notification-mute.md), click rules, notification content, action buttons, sync notifications with iPhone, mark read on dismiss, keeping recent notifications, quick reply from message popups |
-| Calls & Audio | Phone calls, the replies offered when declining a call (add, edit, remove; up to 5), call history, battery warning, [iPhone sound on this computer](phone-audio.md), media control |
+| Calls & Audio | Phone calls, the replies offered when declining a call (add, edit, remove; up to 5), call history, battery warning, [charging over USB](phone-status.md#charging-over-usb-optional), [iPhone sound on this computer](phone-audio.md), media control |
 | Network | Opt-in [Bluetooth tethering](bluetooth-tethering.md) |
 | Security | One-time codes, away lock, local storage and its encryption, Clear History |
 | Plugins | Installed [plugins](plugins.md) with their switch, **Show Log**, **Check for Update** and **Remove**; the store, your own Git URL and the plugin lists. Every install asks first. A plugin's **Settings** open as a page of their own |
@@ -153,7 +153,7 @@ System Settings:
 | --- | --- |
 | Phone | Pairing, connection health, **Run Diagnostics** (the same checks as `blueferry doctor`, shown in the window), contact sync, contact photos |
 | Notifications | Which events create popups, contacts only, click rules, notification content, action buttons, sync notifications with iPhone, mark read on dismiss, muted apps |
-| Calls & Audio | Phone calls, saved replies for declining calls, call history, battery warning, [iPhone sound on this computer](phone-audio.md), media control |
+| Calls & Audio | Phone calls, saved replies for declining calls, call history, battery warning, [charging over USB](phone-status.md#charging-over-usb-optional), [iPhone sound on this computer](phone-audio.md), media control |
 | Network | [Bluetooth tethering](bluetooth-tethering.md), share iPhone Internet, automatic hotspot connection |
 | Security | One-time codes, away lock, local storage and its encryption, Clear History |
 | About | Version, the background service, keyboard shortcuts, Quit |
@@ -235,7 +235,7 @@ offers it.
 |---|---|
 | Phone | Pairing, connection health with **Reconnect**, resetting a stuck connection automatically, **Run Diagnostics**, **Sync Contacts**, contact photos |
 | Notifications | Which events create popups, contacts only, muted apps, notification content, action buttons, sync notifications with iPhone, mark read on dismiss, keeping recent iPhone notifications, and the recent notifications themselves with **Pin** / **Unpin** |
-| Calls & Audio | Phone calls with their speaker and microphone and the replies for declining a call, call history and missed-call popups, battery warning, iPhone sound on this computer, media control and MPRIS |
+| Calls & Audio | Phone calls with their speaker and microphone and the replies for declining a call, call history and missed-call popups, battery warning, charging over USB, iPhone sound on this computer, media control and MPRIS |
 | Security | One-time codes, away lock, the local storage setting, and **Reset Local Storage…** when the saved data can't be opened |
 | About | The background service, its version and **Restart Service** |
 
@@ -270,6 +270,7 @@ the strip shows the track's cover before the title.
 | iPhone volume buttons and level | ✓ phone card, Now Playing | ✓ phone card | ✓ `-` / `+`, iPhone Overview | ✓ now-playing strip | ✓ `blueferry media volume up\|down` |
 | Pin / unpin notifications | ✓ Notifications tab | ✓ Notifications tab | ✓ iPhone Notifications, `P` | ✓ Show Recent Notifications | ✓ `blueferry notifications pin\|unpin KEY` |
 | Mute apps | ✓ Settings › Notifications | ✓ Settings › Notifications | ✓ Settings › Notifications › Muted apps | ✓ iPhone settings › Notifications | ✓ `blueferry notifications apps\|mute\|unmute` |
+| Charging over USB (opt-in) | ✓ charging battery icon and word on the phone card, tray tooltip; switch in Settings › Calls & Audio | ✓ charging battery icon on the phone card; switch in Settings › Calls & Audio | ✓ "charging" in the connection line and iPhone Overview; switch in Settings › Calls & Audio | ✓ "CHARGING" in the header; switch in iPhone settings › Calls & Audio | ✓ `blueferry phone-status`, `blueferry features on usb_charging_state` |
 
 **From Plugins** under the now-playing strip shows what your
 [plugins](plugins.md) offer while the conversations are shown, for example
@@ -348,7 +349,7 @@ tabs. A setting appears only when the running background service offers it.
 |---|---|
 | Phone | Background service state, **Reconnect** (also `b`), resetting a stuck connection automatically (also `B`), **Run Diagnostics**, contact sync, contact photos |
 | Notifications | Which events create popups, contacts only, **Click Rules** (also `l`), [muted apps](notification-mute.md), notification content, action buttons, sync notifications with iPhone, mark read on dismiss, keeping recent iPhone notifications |
-| Calls & Audio | Phone calls, call history and missed-call popups, battery warning, iPhone sound on this computer (also `a`), media control and MPRIS |
+| Calls & Audio | Phone calls, call history and missed-call popups, battery warning, charging over USB, iPhone sound on this computer (also `a`), media control and MPRIS |
 | Security | One-time codes, away lock, the local storage setting (shown; change it with `blueferry storage-policy-set`) |
 | Plugins | Installed [plugins](plugins.md) (Space on/off, Enter **Settings**, `u` update, Delete remove, `g` the log in the terminal), the plugin lists with install and update, your own Git URL and the lists themselves. Every install asks first. A plugin's **Settings** open as a form of their own |
 | About | Version, the background service with **Restart Service**, the keyboard map |

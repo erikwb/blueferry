@@ -46,6 +46,33 @@ flowchart LR
   on with **Warn when the iPhone's battery runs low** in the Qt iPhone
   settings or `blueferry phone-status --warn`.
 
+## Charging over USB (optional)
+
+Over Bluetooth the iPhone does not say whether it is charging. While it is
+plugged into **this computer with a data cable**, it does: with **Show
+Charging over USB** on, every client adds "charging" or "fully charged"
+next to the battery (Qt, GTK and the tray with a charging battery icon; the
+terminal client, Quickshell header and `blueferry phone-status` as words).
+
+- Off by default. Turn it on in **Settings › Calls & Audio** (every client)
+  or with `blueferry features on usb_charging_state`, then restart the
+  service.
+- It needs libimobiledevice's `ideviceinfo` and `idevice_id` (Arch:
+  `libimobiledevice`; Debian, Ubuntu, Fedora: `libimobiledevice-utils`) and
+  a running `usbmuxd`. Without them the switch's note and `blueferry doctor`
+  say so, and the feature does nothing.
+- The iPhone must trust this computer: tap **Trust** on the iPhone once when
+  you first plug it in.
+- BlueFerry shows a device's state only if its Bluetooth address equals the
+  paired iPhone's. Another iPhone or an iPad on the cable is never shown as
+  yours; when in doubt, nothing is shown.
+- While the feature is on, BlueFerry looks for Apple USB devices every
+  5 seconds (a few small files in `/sys`) and runs the tools only while one
+  is plugged in, about once a minute. Unplugging clears the state within
+  seconds.
+- It says nothing while the iPhone charges anywhere else (a wall charger,
+  MagSafe, another computer), nor over a charge-only cable.
+
 ## Settings
 
 The warning choice is saved in `settings.json`. In
@@ -63,7 +90,9 @@ BLUEFERRY_PHONE_BATTERY_LOW_PERCENT=20      # 0-80, default 20
   tested against fakes only; please report if your phone shows nothing.
 - The battery is shown only while the iPhone is connected.
 - Over the hands-free link the battery moves in 20 % steps and the signal
-  too. There is no charging indicator.
+  too. Bluetooth carries no charging state at all; BlueFerry can only show
+  it while the iPhone is plugged into this computer (see
+  [Charging over USB](#charging-over-usb-optional)).
 - The operator name is what the phone reports over HFP (up to 16
   characters) and is empty while the phone has no network.
 - The warning fires again only after the phone has charged at least 20 %
@@ -83,3 +112,7 @@ BLUEFERRY_PHONE_BATTERY_LOW_PERCENT=20      # 0-80, default 20
   first read. BlueFerry discards that number and never stores, logs, or
   returns it.
 - Logs never contain the levels or the operator name.
+- Charging over USB: the clients get only the state and two yes/no values
+  (`phone_usb_charging`, `phone_battery_charging`, `phone_battery_full`).
+  The iPhone's serial (UDID), addresses and name, which the tools print, are
+  never stored, logged or passed on.

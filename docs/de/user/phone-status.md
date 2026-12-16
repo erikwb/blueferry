@@ -47,6 +47,34 @@ flowchart LR
   Einschalten mit **Warn when the iPhone's battery runs low** in den
   iPhone-Einstellungen des Qt-Clients oder `blueferry phone-status --warn`.
 
+## Laden über USB (optional)
+
+Über Bluetooth sagt das iPhone nicht, ob es lädt. Steckt es **mit einem
+Datenkabel an diesem Computer**, schon: Mit **Show Charging over USB**
+ergänzt jeder Client neben dem Akku „charging“ oder „fully charged“ (Qt, GTK
+und das Tray mit einem Lade-Akku-Symbol; Terminal-Client,
+Quickshell-Kopfzeile und `blueferry phone-status` als Wort).
+
+- Standardmäßig aus. Einschalten unter **Settings › Calls & Audio** (in
+  jedem Client) oder mit `blueferry features on usb_charging_state`, danach
+  den Dienst neu starten.
+- Es braucht `ideviceinfo` und `idevice_id` aus libimobiledevice (Arch:
+  `libimobiledevice`; Debian, Ubuntu, Fedora: `libimobiledevice-utils`) und
+  ein laufendes `usbmuxd`. Fehlen sie, sagen das der Hinweis unter dem
+  Schalter und `blueferry doctor`, und die Funktion tut nichts.
+- Das iPhone muss diesem Computer vertrauen: Beim ersten Einstecken einmal
+  auf dem iPhone **Vertrauen** tippen.
+- BlueFerry zeigt den Zustand eines Geräts nur, wenn dessen
+  Bluetooth-Adresse der des gekoppelten iPhones entspricht. Ein anderes
+  iPhone oder ein iPad am Kabel erscheint nie als deins; im Zweifel wird
+  nichts angezeigt.
+- Solange die Funktion an ist, sucht BlueFerry alle 5 Sekunden nach
+  Apple-USB-Geräten (ein paar kleine Dateien in `/sys`) und startet die
+  Werkzeuge nur, während eines angesteckt ist, etwa einmal pro Minute.
+  Nach dem Abstecken verschwindet der Zustand innerhalb von Sekunden.
+- Lädt das iPhone woanders (Netzteil, MagSafe, anderer Computer) oder an
+  einem reinen Ladekabel, sagt die Funktion nichts.
+
 ## Einstellungen
 
 Die Wahl wird in `settings.json` gespeichert. In
@@ -65,7 +93,9 @@ BLUEFERRY_PHONE_BATTERY_LOW_PERCENT=20      # 0-80, Standard 20
   wenn dein Telefon nichts anzeigt.
 - Der Akkustand erscheint nur, solange das iPhone verbunden ist.
 - Über die Freisprech-Verbindung bewegen sich Akku und Empfang in
-  20-%-Schritten. Eine Ladeanzeige gibt es nicht.
+  20-%-Schritten. Bluetooth überträgt keinen Ladezustand; BlueFerry kann ihn
+  nur zeigen, solange das iPhone an diesem Computer steckt (siehe
+  [Laden über USB](#laden-uber-usb-optional)).
 - Der Netzname ist das, was das Telefon über HFP meldet (bis zu 16 Zeichen),
   und leer, solange es kein Netz hat.
 - Die Warnung kommt erst wieder, wenn das Telefon mindestens 20 % über die
@@ -86,3 +116,7 @@ BLUEFERRY_PHONE_BATTERY_LOW_PERCENT=20      # 0-80, Standard 20
   eigene Nummer des Telefons ab. BlueFerry verwirft sie und speichert, loggt
   oder liefert sie nie.
 - Logs enthalten nie die Werte oder den Netznamen.
+- Laden über USB: Die Clients bekommen nur den Zustand und zwei Ja/Nein-Werte
+  (`phone_usb_charging`, `phone_battery_charging`, `phone_battery_full`).
+  Seriennummer (UDID), Adressen und Name des iPhones, die die Werkzeuge
+  ausgeben, werden nie gespeichert, geloggt oder weitergegeben.

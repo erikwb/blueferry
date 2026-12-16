@@ -1208,6 +1208,36 @@ the same D-Bus client already has a session that is not yet registered (after
 a reconnect, BlueFerry's session from before); it is kept, or stopped if
 `Battery1` took over meanwhile.
 
+## Charging state over USB
+
+Verified on hardware (iPhone 15, iOS 27.3, libimobiledevice 1.3.0, usbmuxd
+1.1.1):
+
+- Over Bluetooth the iPhone exposes no charging flag. The LE Battery Service
+  carries only Battery Level (0x2A19), HFP only `battchg` 0-5.
+- Plugged into the computer with a data cable, the iPhone enumerates as USB
+  `05ac:12a8` (Apple's vendor ID `05ac`).
+- `idevice_id -l` lists the USB devices, one UDID per line.
+- With an existing trust pairing ("Trust This Computer"), `ideviceinfo -k
+  BluetoothAddress` prints the phone's Bluetooth address, lower case and
+  colon separated, identical to the address BlueFerry is paired with.
+  Without trust (`ideviceinfo -s -k BluetoothAddress`) it prints nothing.
+- `ideviceinfo -q com.apple.mobile.battery` prints `Key: value` lines such
+  as `BatteryCurrentCapacity: 81`, `BatteryIsCharging: true`,
+  `ExternalChargeCapable: true`, `ExternalConnected: true`,
+  `FullyCharged: false`, `HasBattery: true`.
+
+The opt-in `usb_charging` follows from that: a device counts only when its
+lockdown `BluetoothAddress`, normalized, equals the configured phone's and
+exactly one device matches; `BatteryIsCharging` and `FullyCharged` become
+`phone_battery_charging` and `phone_battery_full`. Not verified on
+hardware: the daemon running these tools inside the shipped systemd unit
+(`ProtectSystem=strict`, `PrivateDevices=true`, `RestrictAddressFamilies=AF_UNIX`;
+usbmuxd's socket under `/run` and sysfs should stay reachable), the
+`(USB)`/`(Network)` suffixes some `idevice_id` versions print, and how a
+phone that holds its charge at 80 % (optimized charging) reports the two
+flags. The matching and parsing are tested against fakes only.
+
 ## Call audio devices
 
 With `bluez5.hfphsp-backend = "ofono"`, PipeWire does not show a running call

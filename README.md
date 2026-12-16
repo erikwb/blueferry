@@ -893,7 +893,11 @@ never stores, logs, or returns it.
 The values are part of the private `GetStatus` reply (keys
 `phone_battery_level`, `phone_battery_source` = `bluez`/`gatt`/`hfp`,
 `phone_signal_strength`, `phone_network_name`, `phone_network_status`, all
-`null` when unknown, plus `phone_battery_warning`). Changes are announced
+`null` when unknown, plus `phone_battery_warning`). The opt-in charging state
+over USB adds `phone_usb_charging` (`off`, `unavailable`, `unplugged`,
+`unmatched`, `matched`) and the booleans `phone_battery_charging` and
+`phone_battery_full` (`null` unless the paired iPhone is on this computer's
+USB); see [Phone battery, signal, and network](docs/en/user/phone-status.md). Changes are announced
 with the argument-free `StatusChanged` signal, only when a shown value
 changed and at most every 10 seconds; no value is ever broadcast, and the
 logs never contain the levels or the operator name.
