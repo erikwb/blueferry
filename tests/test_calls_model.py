@@ -294,3 +294,13 @@ def test_any_accepted_dial_string_is_keypad_only(raw: str) -> None:
         return
     assert 1 <= len(number.lstrip("+")) <= MAX_DIAL_DIGITS
     assert set(number.lstrip("+")) <= set("0123456789")
+
+
+def test_early_start_time_is_kept_but_hidden_until_answered() -> None:
+    call = parse_call(f"{PHONE_PATH}/voicecall01", {
+        "State": "dialing", "StartTime": "2026-10-30T15:14:05+0100",
+    })
+    assert call is not None
+    assert call.to_wire()["active_since"] == ""
+    active = call.with_property("State", "active").with_active_start(1793369650.0)
+    assert active.active_since == "2026-10-30T14:14:05+00:00"
