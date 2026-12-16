@@ -79,10 +79,18 @@ ShellRoot {
   property bool callAudioBusy: false
   readonly property bool callAudioWanted: root.featuresWanted
     && root.backendStatus.calls_audio_output !== undefined
-  onCallAudioWantedChanged: if (root.callAudioWanted) root.loadCallAudio()
+  // StatusChanged also reports choices saved by another client.
+  readonly property string callAudioKey: root.callAudioWanted
+    ? JSON.stringify([root.backendStatus.calls_audio_output, root.backendStatus.calls_audio_input])
+    : ""
+  onCallAudioKeyChanged: root.loadCallAudio()
 
   function loadCallAudio() {
     if (root.callAudioWanted) backendBridge.requestLatest("call_audio_settings", {})
+    else {
+      backendBridge.cancelLatest("call_audio_settings")
+      root.callAudio = ({})
+    }
   }
   // Recent iPhone notifications: private, read only while the settings
   // page shows the list in a visible window, forgotten otherwise.
@@ -782,7 +790,7 @@ ShellRoot {
           ? String(result.text || "") : ""
         root.reload()
       } else if (method === "call_audio_settings") {
-        root.callAudio = typeof result === "object" && result !== null ? result : ({})
+        root.callAudio = root.callAudioWanted && typeof result === "object" && result !== null ? result : ({})
       } else if (method === "set_call_audio_device") {
         root.callAudioBusy = false
         root.loadCallAudio()
@@ -1023,6 +1031,7 @@ ShellRoot {
         root.contactsOnlyNotificationsBusy = false
         root.ancsActionsBusy = false
         root.phoneAudioBusy = false
+        root.callAudioBusy = false
         root.notificationPinBusy = false
         root.notificationAppsBusy = false
         root.contactCardsBusy = false
