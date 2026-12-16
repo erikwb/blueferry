@@ -341,8 +341,15 @@ def parse_start_time(value: object) -> float | None:
     """
     text = remote_text(value, limit=40)
     try:
-        return datetime.strptime(text, "%Y-%m-%dT%H:%M:%S%z").timestamp()
+        parsed = datetime.strptime(text, "%Y-%m-%dT%H:%M:%S%z")
     except (ValueError, OverflowError):
+        return None
+    # Python 3.15's %z also accepts a missing offset; require one explicitly.
+    if parsed.tzinfo is None:
+        return None
+    try:
+        return parsed.timestamp()
+    except (ValueError, OverflowError, OSError):
         return None
 
 
@@ -412,7 +419,7 @@ class CallRecord:
     @property
     def active_since(self) -> str:
         """ISO 8601 (UTC) start of the active call, ``""`` before it is active."""
-        if self.start_time is None:
+        if self.state not in ACTIVE_STATES or self.start_time is None:
             return ""
         try:
             moment = datetime.fromtimestamp(self.start_time, timezone.utc)

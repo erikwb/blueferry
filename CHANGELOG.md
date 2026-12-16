@@ -4,6 +4,25 @@
 
 ### Added
 
+- GTK: **Quick Reply from Message Popups** (Settings › Notifications ›
+  Content and Actions, off by default). Clicking a message popup opens a
+  small box at the top center of the screen with the last four messages of
+  that conversation and a reply field; Enter sends with the same group checks
+  as the window, **Sent** shows once the iPhone confirms, and Esc or a click
+  elsewhere closes it. A reply that needs a confirmation, and **Open in
+  BlueFerry**, open the window with the typed text. The box is pinned with
+  gtk4-layer-shell where the compositor supports the layer shell protocol
+  (`BLUEFERRY_GTK4_LAYER_SHELL_LIB` names a library outside the linker path)
+  and is a small window otherwise. The Debian, Fedora and Arch GTK packages
+  recommend gtk4-layer-shell.
+- Cover art of the iPhone's current track over AVRCP (Basic Imaging Profile),
+  shown in the Qt, GTK and Quickshell clients, reported as `cover` in
+  `GetNowPlaying` and `phone_media_cover` in `GetStatus`, and published as
+  MPRIS `mpris:artUrl`.
+  Images stay local in an owner-only cache; part of the media-control opt-in.
+- Fedora packages: `blueferry-quickshell` is now built as an RPM alongside
+  the GTK and Qt clients; it requires Fedora's `quickshell` package (Fedora 44
+  or newer).
 - Terminal client plugins: the iPhone overview shows **From Plugins** (card
   items with their buttons, re-read on `CardChanged` while it is open) and
   **Send to…** with a path field that completes paths; card buttons with
@@ -26,19 +45,21 @@
   forwards `CardChanged` (through `plugin_card_watch`) as
   `plugin-cards-changed`. Buttons that send files are left out: the panel
   has no file picker.
+- A lasting desktop notification while an iPhone call is in progress, with
+  the caller, the start time, an **On hold** state, and a **Hang up** button.
+  Closing it never ends the call
+  ([#230](https://github.com/erikwb/blueferry/issues/230)).
 - Decline a ringing call with a text to the caller: saved replies (up to 5,
   translated defaults) or your own text, through
   `Calls1.DeclineWithMessage`, `SetCallQuickReplies`,
   `blueferry calls decline-with-message` and `blueferry calls replies`.
   A text that cannot be sent is reported; the call stays declined.
-- A lasting desktop notification while an iPhone call is in progress, with
-  the caller, the start time, an **On hold** state, and a **Hang up** button.
-  Closing it never ends the call
-  ([#230](https://github.com/erikwb/blueferry/issues/230)).
 - The call duration in the clients and in `blueferry calls` now counts from
   the moment the call was answered instead of the first ring, and shows hours
   (`1:02:05`). `Calls1.ListCalls` reports the start as `active_since`
   ([#230](https://github.com/erikwb/blueferry/issues/230)).
+- The ringing-call popup can decline with a text: **Reply…** on notification
+  servers with inline replies, otherwise the first saved reply.
 - Contact cards: the contact cache now keeps each number with its iPhone
   label, labelled email addresses, postal addresses, company and job title,
   inside the encrypted contact records only. `Messages1.ListContactCards`
@@ -47,6 +68,10 @@
   `contact_card_count` and `contact_card_epoch` (changes when card ids may
   no longer resolve). Card queries ignore case, accents and Unicode forms.
   CLI: `blueferry contacts list|show`.
+- Contact list photos: `Messages1.GetContactCardPhotos` returns the photos of
+  up to 50 cards by id in one call (bounded reply, no decoding in the
+  daemon), and the shared contact list model loads them for the rows on
+  screen, in memory only, with initials as the fallback.
 - Global search: `Messages1.Search` looks through conversations, messages,
   contact cards and call history in one call and groups the hits with the
   ids to open them. It searches only the decrypted data the daemon already
@@ -174,6 +199,9 @@
 - Mute this computer's microphone for the running call only, without muting
   the microphone for other applications (`Calls1.SetCallMuted`, ListCalls
   `audio.muted`, `blueferry calls mute on|off`).
+- Qt, GTK and the terminal now offer **Mute** during a call and
+  **Decline with message** while the phone rings. Manage saved replies
+  under **Calls & Audio**.
 - Edit the replies for declining a call in the Quickshell settings
   (Calls & Audio). Muting during a call and declining with a message stay
   with the other clients, because the panel has no call view.
@@ -183,6 +211,18 @@
   clients ([#230](https://github.com/erikwb/blueferry/issues/230)).
 
 ### Fixed
+
+- Optional phone calls: ignore an oFono `StartTime` without a UTC offset on
+  Python 3.15, whose `strptime` `%z` now accepts a missing offset. This also
+  fixes the test suite and the RPM `%check` on Fedora 45.
+
+- Suppress the ANCS Notification Center replay that recovery can deliver
+  without the `PreExisting` flag, under new UIDs. During the five minutes
+  after a UID session ends, an event whose app and text were already
+  delivered more than five minutes before that session ended is dropped as a
+  replay instead of popping hundreds of stale desktop notifications; content
+  repeated moments earlier is still a new notification. The record is in
+  memory only, so the first replay after a daemon restart is still delivered.
 
 - Pass BlueZ's `MaxCount` filter key to MAP `ListMessages` instead of
   `MaxListCount`, which obexd ignored. The message query now asks the iPhone
@@ -198,6 +238,13 @@
   characteristic itself, and a plugin `Battery1` that survives an LE
   reconnect unchanged is checked against it
   ([#280](https://github.com/erikwb/blueferry/issues/280)).
+- Register the ANCS advertisement on controllers that refuse the full
+  40-byte payload with `Failed to register advertisement` (MGMT `Invalid
+  Parameters`), such as the Intel Wireless-AC 9560. After that refusal the
+  next attempt sends the compact payload, once per BlueZ owner. If the
+  controller refuses the compact payload too, BlueFerry goes back to the
+  full one and keeps retrying it as before
+  ([#431](https://github.com/erikwb/blueferry/issues/431)).
 
 ## [0.9.1](https://github.com/erikwb/blueferry/releases/tag/v0.9.1) - 2026-10-30
 

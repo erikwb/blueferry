@@ -1739,3 +1739,16 @@ def test_a_flood_of_keypad_tones_is_bounded() -> None:
         controller.send_tones("voicecall01", "1", _noop, _noop)
     with pytest.raises(InvalidArgumentsError, match="too many"):
         controller.send_tones("voicecall01", "1", _noop, _noop)
+
+
+def test_rebinding_to_a_held_call_preserves_ofono_start_on_resume() -> None:
+    controller, transport, _timers, _changes, _events = _build(clock=lambda: 4000.0)
+    controller.start()
+    transport.take("GetModems").on_reply([_modem(True, True, [VOICE_CALL_MANAGER_IFACE])])
+    transport.take("GetCalls").on_reply([
+        (dbus.ObjectPath(CALL), {"State": "held", "StartTime": "1970-01-01T01:01:40+0100"}),
+    ])
+    start = "1970-01-01T00:01:40+00:00"
+    assert controller.list_calls()["calls"][0]["active_since"] == start
+    transport.emit(VOICE_CALL_IFACE, "PropertyChanged", CALL, "State", "active")
+    assert controller.list_calls()["calls"][0]["active_since"] == start

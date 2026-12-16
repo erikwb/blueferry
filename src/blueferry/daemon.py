@@ -69,8 +69,9 @@ from blueferry.contact_photos import PhotoFiles
 from blueferry.contact_repository import ContactRepository
 from blueferry.contact_sync import ContactSync
 from blueferry.contacts import ContactsResolver
+from blueferry.cover_art import PhoneCoverArt
 from blueferry.dbus_service import MessagesService, claim_bus_name
-from blueferry.errors import BlueFerryError, NotReadyError
+from blueferry.errors import BlueFerryError, DeclinedNotSentError, NotReadyError
 from blueferry.event_dispatcher import EventDispatcher
 from blueferry.events import SmsEvent
 from blueferry.features import FeatureSettings
@@ -237,7 +238,7 @@ class Daemon:
         # The saved one-time code opt-in (local.env only seeds it).
         self.otp_settings = OtpSettings(log_overrides=True)
         # Saved texts for declining a ringing call with a message.
-        self.quick_replies = QuickReplySettings()
+        self.quick_replies = QuickReplySettings(on_saved=self._emit_status)
         self.events = EventDispatcher(
             self.contacts,
             defer_mark_read=self._defer_message_read_path,
@@ -253,6 +254,7 @@ class Daemon:
             ancs_app_seen=self.notification_apps.observe,
             ancs_app_muted=self.notification_apps.is_muted,
             on_call_action=self._notification_call_action,
+            quick_replies=self._notification_quick_replies,
             # Always wired, so switching photos on needs no new sink; it
             # returns no icon while photos are off.
             contact_photo=self._contact_photo_path,
@@ -413,6 +415,7 @@ class Daemon:
             schedule=GLib.timeout_add_seconds,
             cancel=GLib.source_remove,
             on_changed=self._emit_calls_changed,
+            on_saved=self._emit_status,
         )
         # Where the iPhone's media playback goes, using the desktop's roles.
         self.phone_audio_route = PhoneAudioRoute(
@@ -428,6 +431,16 @@ class Daemon:
                 not self.bearers.can_change_profiles or self.recovery.active
             ),
             bluez_blocked=lambda: self.bluez_health.unresponsive,
+        )
+        # AVRCP cover art over BIP; follows the media-control opt-in.
+        self.cover_art = PhoneCoverArt(
+            GioDBus(gio_system_bus),
+            device_path,
+            config.IPHONE_MAC,
+            on_cover=self._cover_changed,
+            schedule=GLib.timeout_add_seconds,
+            cancel=GLib.source_remove,
+            enabled=self.media is not None,
         )
         self.audio_autoconnect = PhoneAudioAutoConnectPolicy()
         self.audio_preference = PhoneAudioPreference(
@@ -797,8 +810,18 @@ class Daemon:
         if emit is not None:
             emit()
 
-    def _notification_call_action(self, call_id: str, action: str) -> None:
-        """Answer, decline or hang up from a call's desktop notification."""
+    def _notification_quick_replies(self) -> list[str]:
+        """Texts a ringing-call popup may offer; none while calls are off."""
+        return self.quick_replies.get() if self.calls.enabled else []
+
+    def _notification_call_action(self, call_id: str, action: str, text: str = "") -> None:
+        """Answer, decline or hang up from a call's desktop notification.
+
+        ``decline-message`` declines and texts ``text`` to the caller.
+        """
+        if action == "decline-message":
+            self._notification_decline_with_message(call_id, text)
+            return
         operation = {
             "answer": self.calls.answer,
             "decline": self.calls.hangup,
@@ -820,6 +843,25 @@ class Daemon:
             operation(call_id, lambda _result: None, failed)
         except BlueFerryError as error:
             log.info("could not %s the call from its notification (%s)", action, error.dbus_suffix)
+
+    def _notification_decline_with_message(self, call_id: str, text: str) -> None:
+        operations = getattr(self._dbus_service, "operations", None)
+        if operations is None:
+            log.info("cannot decline with a message before the D-Bus service is up")
+            return
+
+        def failed(error: Exception) -> None:
+            # Never log the text or the number; the type says enough.
+            suffix = getattr(error, "dbus_suffix", type(error).__name__)
+            log.info("declining with a message from a notification failed (%s)", suffix)
+            # Either way the user pressed a button and expects an answer.
+            self.events.call_reply_failed(declined=isinstance(error, DeclinedNotSentError))
+
+        try:
+            operations.decline_with_message(call_id, text, lambda _result: None, failed)
+        except BlueFerryError as error:
+            log.info("could not decline with a message (%s)", error.dbus_suffix)
+            self.events.call_reply_failed(declined=False)
 
     def _phone_status(self) -> dict[str, object]:
         """GetStatus keys for the phone's battery, signal and network.
@@ -1170,11 +1212,17 @@ class Daemon:
             media, self.media = self.media, None
             media.close()
             self.phone_audio_route.media_changed()
+        self.cover_art.set_enabled(selected)
         log.info("iPhone media control %s", "enabled" if selected else "disabled")
         self._emit_status()
         if self._dbus_service is not None:
             self._dbus_service.emit_now_playing_changed()
         return self._media_status()
+
+    def _cover_changed(self, path: str | None) -> None:
+        if self.media is not None:
+            self.media.set_cover(path)
+        self._emit_status_soon()
 
     def _on_media_availability(self, available: bool) -> None:
         if not available:
@@ -1537,6 +1585,7 @@ class Daemon:
         self.calls.start()
         self.phone_battery.start()
         self.phone_audio_route.start()
+        self.cover_art.start()
 
         # Signal subscriptions belong to the GLib thread; the blocking session
         # creation itself belongs to the serialized OBEX worker.
@@ -1590,6 +1639,7 @@ class Daemon:
         self._bluez_owner_generation += 1
         generation = self._bluez_owner_generation
         self.phone_audio_route.bluez_owner_changed(bool(new_owner))
+        self.cover_art.bluez_owner_changed(bool(new_owner))
         self.audio_preference.bluez_restarted()
         # Invalidate before discovery or advertising can dispatch more D-Bus
         # work. An interrupted power restoration keeps ordinary reconnects
@@ -2095,6 +2145,7 @@ class Daemon:
             **self._media_status(),
             **self.phone_audio_route.snapshot(),
             "notification_history_enabled": self.notification_log is not None,
+            **self.cover_art.snapshot(),
             "notification_pins_max": MAX_PINNED_NOTIFICATIONS,
             **self.audio_preference.snapshot(),
             **self._controller_identity(),
@@ -2280,6 +2331,7 @@ class Daemon:
         self.phone_battery.stop()
         self.audio_preference.stop()
         self.phone_audio_route.stop()
+        self.cover_art.stop()
         if self._phone_emit_id is not None:
             try:
                 GLib.source_remove(self._phone_emit_id)

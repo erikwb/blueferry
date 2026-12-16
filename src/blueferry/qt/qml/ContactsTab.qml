@@ -10,7 +10,8 @@ import "ui"
 // page by page, and the open card with every number, address and its photo.
 // Main asks the bridge to read cards only while this tab is shown. Rows,
 // sections and wording come from contacts_view (via contacts_model); every
-// field comes from the iPhone and is rendered as plain text.
+// field comes from the iPhone and is rendered as plain text. List rows show
+// initials until the bridge has read the photos of the rows on screen.
 Item {
     id: tab
     objectName: "contactsTab"
@@ -158,6 +159,38 @@ Item {
                 // Next page when the end of the list comes into view.
                 onAtYEndChanged: if (atYEnd && count > 0 && tab.view.has_more === true)
                     tab.bridge.loadMoreContacts()
+                onVisibleChanged: if (visible) photoTimer.restart()
+                onModelChanged: photoTimer.restart()
+                onContentYChanged: photoTimer.restart()
+                onCountChanged: photoTimer.restart()
+                onHeightChanged: photoTimer.restart()
+                // Dropped photos (new epoch or photo setting) are read again.
+                readonly property int photoRevision: tab.bridge.contactPhotoRevision || 0
+                onPhotoRevisionChanged: photoTimer.restart()
+
+                // Ask for the photos of the rows on screen after a short
+                // pause in scrolling; the bridge skips loaded ones.
+                Timer {
+                    id: photoTimer
+                    objectName: "contactPhotoTimer"
+                    interval: 120
+                    onTriggered: {
+                        if (!contactList.visible || contactList.height <= 0)
+                            return
+                        const top = contactList.contentY
+                        const bottom = top + contactList.height
+                        const ids = []
+                        // Margins and the footer have no model index. Inspect
+                        // only instantiated delegates intersecting the viewport.
+                        for (const item of contactList.contentItem.children) {
+                            if (item.objectName === "contactDelegate" && item.y < bottom
+                                    && item.y + item.height > top && item.modelData?.has_photo)
+                                ids.push(item.modelData.id)
+                        }
+                        if (ids.length > 0)
+                            tab.bridge.requestContactPhotos(ids)
+                    }
+                }
 
                 delegate: ListRow {
                     id: contactRow
@@ -170,7 +203,11 @@ Item {
                     subtitle: contactRow.modelData.subtitle
                     leading: Component {
                         CardAvatar {
+                            objectName: "contactRowAvatar"
                             initials: contactRow.modelData.initials
+                            source: contactRow.modelData.has_photo === true
+                                && tab.bridge.contactPhotoRevision >= 0
+                                ? tab.bridge.contactRowPhoto(contactRow.modelData.id) : ""
                         }
                     }
                     onClicked: tab.bridge.openContact(contactRow.modelData.id)

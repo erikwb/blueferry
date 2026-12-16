@@ -83,10 +83,18 @@ ShellRoot {
   property bool callAudioBusy: false
   readonly property bool callAudioWanted: root.featuresWanted
     && root.backendStatus.calls_audio_output !== undefined
-  onCallAudioWantedChanged: if (root.callAudioWanted) root.loadCallAudio()
+  // StatusChanged also reports choices saved by another client.
+  readonly property string callAudioKey: root.callAudioWanted
+    ? JSON.stringify([root.backendStatus.calls_audio_output, root.backendStatus.calls_audio_input])
+    : ""
+  onCallAudioKeyChanged: root.loadCallAudio()
 
   function loadCallAudio() {
     if (root.callAudioWanted) backendBridge.requestLatest("call_audio_settings", {})
+    else {
+      backendBridge.cancelLatest("call_audio_settings")
+      root.callAudio = ({})
+    }
   }
   // Replies offered when declining a call: the bridge's list with its
   // wording, read when Settings opens while the daemon offers them and
@@ -95,10 +103,14 @@ ShellRoot {
   property bool quickRepliesBusy: false
   readonly property bool quickRepliesWanted: root.featuresWanted
     && root.backendStatus.calls_quick_replies !== undefined
-  onQuickRepliesWantedChanged: if (root.quickRepliesWanted) root.loadQuickReplies()
+  onQuickRepliesWantedChanged: root.loadQuickReplies()
 
   function loadQuickReplies() {
     if (root.quickRepliesWanted) backendBridge.requestLatest("quick_replies", {})
+    else {
+      backendBridge.cancelLatest("quick_replies")
+      root.quickReplies = ({})
+    }
   }
   // Recent iPhone notifications: private, read only while the settings
   // page shows the list in a visible window, forgotten otherwise.
@@ -833,19 +845,19 @@ ShellRoot {
           ? String(result.text || "") : ""
         root.reload()
       } else if (method === "call_audio_settings") {
-        root.callAudio = typeof result === "object" && result !== null ? result : ({})
+        root.callAudio = root.callAudioWanted && typeof result === "object" && result !== null ? result : ({})
       } else if (method === "set_call_audio_device") {
         root.callAudioBusy = false
         root.loadCallAudio()
         root.reload()
       } else if (method === "quick_replies") {
-        root.quickReplies = typeof result === "object" && result !== null ? result : ({})
+        root.quickReplies = root.quickRepliesWanted && typeof result === "object" && result !== null ? result : ({})
       } else if (method === "save_quick_reply" || method === "remove_quick_reply") {
         // The reply is the new list, or the unchanged one with the reason.
         // A saved list goes into the status too, so the next status round
         // does not read the replies a second time.
         root.quickRepliesBusy = false
-        root.quickReplies = typeof result === "object" && result !== null ? result : ({})
+        root.quickReplies = root.quickRepliesWanted && typeof result === "object" && result !== null ? result : ({})
         if (root.quickReplies.saved === true && Array.isArray(root.quickReplies.replies))
           root.backendStatus = Object.assign({}, root.backendStatus, {
             calls_quick_replies: root.quickReplies.replies
@@ -1097,6 +1109,8 @@ ShellRoot {
         root.contactsOnlyNotificationsBusy = false
         root.ancsActionsBusy = false
         root.phoneAudioBusy = false
+        root.callAudioBusy = false
+        root.quickRepliesBusy = false
         root.notificationPinBusy = false
         root.notificationAppsBusy = false
         root.contactCardsBusy = false

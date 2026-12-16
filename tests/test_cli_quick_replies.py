@@ -82,3 +82,10 @@ def test_replies_list_set_and_clear(monkeypatch) -> None:
     assert client.requests == [("replies", ["One", "Two"]), ("replies", [])]
     client.replies = ()
     assert "No saved replies" in _invoke(monkeypatch, client, "replies").output
+
+
+def test_explicit_empty_text_or_zero_never_sends_the_default(monkeypatch) -> None:
+    client = ReplyClient([_call()])
+    for args in (("--text", ""), ("--text", "  "), ("--reply", "0"), ("--text", "x" * 1001)):
+        assert _invoke(monkeypatch, client, "decline-with-message", *args).exit_code == 2
+    assert client.requests == []
