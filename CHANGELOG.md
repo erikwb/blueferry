@@ -206,6 +206,14 @@
   (Calls & Audio). Muting during a call and declining with a message stay
   with the other clients, because the panel has no call view.
 
+### Changed
+
+- Plugins are listed by the name you see (case-insensitive, the plugin id
+  breaks ties) instead of in manifest file order, which in practice sorted
+  them by id: the **From Plugins** section in every client, **Send to…**
+  targets, Settings › Plugins and `blueferry plugins list`. With more than
+  eight card plugins, the first eight by name are asked.
+
 ### Fixed
 
 - Optional phone calls: ignore an oFono `StartTime` without a UTC offset on
