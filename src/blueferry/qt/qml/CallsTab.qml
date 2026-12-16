@@ -194,10 +194,12 @@ GridLayout {
                 spacing: Kirigami.Units.smallSpacing
 
                 Repeater {
-                    model: callAudio.visible ? (callAudio.view.rows || []) : []
+                    // Keep the controls mounted when a hot-plug refresh replaces the rows.
+                    model: (callAudio.view.rows || []).length
                     delegate: ColumnLayout {
                         id: audioRow
-                        required property var modelData
+                        required property int index
+                        readonly property var modelData: (callAudio.view.rows || [])[index] || ({})
                         Layout.fillWidth: true
                         spacing: 0
                         RowLayout {

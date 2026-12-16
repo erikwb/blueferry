@@ -6009,6 +6009,20 @@ def test_running_call_shows_and_switches_its_audio_devices(qml_engine, settings_
     assert _visual_find(rows, "callAudioUsing_output").property("text") == "In use: Built-in Audio"
     speaker = _visual_find(rows, "callAudioCombo_output")
     assert speaker.property("currentText") == "Same as system"
+    # A device refresh while choosing must keep the same popup alive.
+    qml_engine.globalObject().setProperty("speakerCombo", qml_engine.newQObject(speaker))
+    _evaluate(qml_engine, "speakerCombo.popup.open()")
+    QGuiApplication.processEvents()
+    assert _recorded(qml_engine)[-1]["method"] == "loadCallAudioDevices"
+    bridge.setProperty("callAudioDevices", {
+        "outputs": [{"name": "alsa_output.a50", "description": "A50 Chat"},
+                    {"name": "usb", "description": "USB"}], "inputs": [],
+    })
+    QGuiApplication.processEvents()
+    assert _visual_find(rows, "callAudioCombo_output") is speaker
+    assert speaker.property("count") == 3
+    assert _evaluate(qml_engine, "speakerCombo.popup.visible")
+    _evaluate(qml_engine, "speakerCombo.popup.close()")
     QMetaObject.invokeMethod(speaker, "activated", Q_ARG(int, 1))
     QGuiApplication.processEvents()
     assert _recorded(qml_engine)[-1] == {
