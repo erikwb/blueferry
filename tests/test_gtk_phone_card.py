@@ -328,7 +328,20 @@ def _exercise_layout():
     card = window.phone_card
     assert card.name_label.get_label() == "<b>Test</b> iPhone"  # verbatim, no markup
     assert card.connection_label.get_label() == "Connected"
-    assert card.get_orientation() == Gtk.Orientation.HORIZONTAL
+    assert card.row.get_orientation() == Gtk.Orientation.HORIZONTAL
+    # At the default width one line would cut every label short: now playing
+    # has a line of its own under the row.
+    assert card.stacked and card.media_box.get_parent() is card
+    assert card.status_box.get_parent() is card.row
+    assert card.row.get_last_child() is window.extras_button
+    # Wide (the test display is too small to show it): everything on one
+    # line, now playing between the status and the buttons.
+    card.set_stacked(False)
+    assert not card.stacked and card.media_box.get_parent() is card.row
+    assert card.status_box.get_next_sibling() is card.media_box
+    assert card.media_box.get_next_sibling() is card.quick_settings
+    card.set_stacked(True)
+    assert card.get_last_child() is card.media_box
     window.destroy()
 
     # Narrow: the switcher moves to the bottom and the card stacks its parts.
@@ -336,7 +349,9 @@ def _exercise_layout():
     assert window.switcher_bar.get_reveal()
     assert isinstance(window.header.get_title_widget(), Adw.WindowTitle)
     assert card is not window.phone_card
-    assert window.phone_card.get_orientation() == Gtk.Orientation.VERTICAL
+    assert window.phone_card.row.get_orientation() == Gtk.Orientation.VERTICAL
+    assert not window.phone_card.stacked
+    assert window.phone_card.media_box.get_parent() is window.phone_card.row
     assert window.calls.columns.get_orientation() == Gtk.Orientation.VERTICAL
     assert window.messages.split_view.get_collapsed()
     window.destroy()

@@ -208,6 +208,9 @@
 
 ### Fixed
 
+- GTK: at the default window size and other medium widths the phone card
+  puts now playing on a second line instead of cutting the battery, signal
+  and network labels down to one character.
 - Optional phone calls: ignore an oFono `StartTime` without a UTC offset on
   Python 3.15, whose `strptime` `%z` now accepts a missing offset. This also
   fixes the test suite and the RPM `%check` on Fedora 45.

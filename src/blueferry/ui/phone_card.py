@@ -10,6 +10,11 @@ the daemon status for the Calls and Notifications tabs (see
 name, track titles, the operator) verbatim, never as Pango markup. The
 Quick Settings button holds the sound and away lock switches
 (``ui/quick_switches.py``).
+
+The parts sit in :attr:`PhoneCard.row`. In a window too narrow for one line
+the window moves now playing to a second line (:meth:`PhoneCard.set_stacked`)
+instead of cutting every label short; narrower still, it turns the row
+vertical.
 """
 
 from __future__ import annotations
@@ -88,9 +93,14 @@ def _hint_label() -> Gtk.Label:
 class PhoneCard(Gtk.Box):
     def __init__(self, client, toast, *, name_loader: NameLoader = load_phone_name) -> None:
         super().__init__(
-            orientation=Gtk.Orientation.HORIZONTAL, spacing=18,
+            orientation=Gtk.Orientation.VERTICAL, spacing=6,
             margin_top=8, margin_bottom=8, margin_start=12, margin_end=12,
         )
+        # Identity, status, now playing and the buttons; the window turns it
+        # vertical when narrow.
+        self.row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=18)
+        self.append(self.row)
+        self._stacked = False
         self._client = client
         self._toast = toast
         self._name_loader = name_loader
@@ -126,7 +136,7 @@ class PhoneCard(Gtk.Box):
         names.append(self.name_label)
         names.append(self.connection_label)
         identity.append(names)
-        self.append(identity)
+        self.row.append(identity)
 
         # ---- battery, signal and network, or why they are missing -------
         self.status_box = Gtk.Box(
@@ -137,7 +147,7 @@ class PhoneCard(Gtk.Box):
         self.status_hint = _hint_label()
         self.status_box.append(self.status_chips)
         self.status_box.append(self.status_hint)
-        self.append(self.status_box)
+        self.row.append(self.status_box)
 
         # ---- now playing, or why it is not shown ------------------------
         self.media_box = Gtk.Box(
@@ -187,7 +197,7 @@ class PhoneCard(Gtk.Box):
         self.media_box.append(self.volume_buttons["up"])
         self.media_hint = _hint_label()
         self.media_box.append(self.media_hint)
-        self.append(self.media_box)
+        self.row.append(self.media_box)
 
         # ---- quick settings: the sound and the away lock ----------------
         switches = Gtk.ListBox(
@@ -206,7 +216,7 @@ class PhoneCard(Gtk.Box):
         self.quick_settings.update_property(
             [Gtk.AccessibleProperty.LABEL], [_("Quick Settings")],
         )
-        self.append(self.quick_settings)
+        self.row.append(self.quick_settings)
 
         client.connect("status-invalidated", lambda _c: self._status_read.refresh())
         client.connect("availability-changed", self._availability_changed)
@@ -219,6 +229,27 @@ class PhoneCard(Gtk.Box):
     @property
     def status(self) -> dict:
         return self._status
+
+    def add_trailing(self, widget: Gtk.Widget) -> None:
+        """Put ``widget`` at the end of the row, after Quick Settings."""
+        self.row.append(widget)
+
+    @property
+    def stacked(self) -> bool:
+        return self._stacked
+
+    def set_stacked(self, stacked: bool) -> None:
+        """Now playing on a line of its own under the row (``True``), or in
+        the row between the status and Quick Settings."""
+        if stacked == self._stacked:
+            return
+        self._stacked = stacked
+        if stacked:
+            self.row.remove(self.media_box)
+            self.append(self.media_box)
+        else:
+            self.remove(self.media_box)
+            self.row.insert_child_after(self.media_box, self.status_box)
 
     def add_status_listener(self, listener: Callable[[dict], None]) -> None:
         """Call ``listener(status)`` with every status read (``to_dict``)."""

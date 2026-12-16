@@ -45,6 +45,8 @@ from blueferry.ui.status import SettingsDialog
 from blueferry.ui.ui_state import EXTRAS_EXPANDED, UiState
 
 COMPACT_WIDTH = "max-width: 650px"
+# Below this the phone card's parts do not fit on one line with their text.
+TWO_ROW_WIDTH = "max-width: 1100px"
 
 
 class MainWindow(Adw.ApplicationWindow):
@@ -152,7 +154,7 @@ class MainWindow(Adw.ApplicationWindow):
             tooltip_text=_("Show what plugins offer and the companion tools"),
         )
         self.extras_button.connect("toggled", self._extras_toggled)
-        self.phone_card.append(self.extras_button)
+        self.phone_card.add_trailing(self.extras_button)
         # The unfolded state is remembered; new card items unfold it too.
         self._ui_state.load(self._ui_state_loaded)
         self._plugin_set: tuple | None = None
@@ -217,8 +219,16 @@ class MainWindow(Adw.ApplicationWindow):
         toolbar.add_bottom_bar(self.switcher_bar)
         self.set_content(toolbar)
 
+        # Medium (the default size, half a screen): the card puts now
+        # playing on a second line instead of cutting every label short.
+        two_rows = Adw.Breakpoint.new(Adw.BreakpointCondition.parse(TWO_ROW_WIDTH))
+        two_rows.connect("apply", lambda _b: self.phone_card.set_stacked(True))
+        two_rows.connect("unapply", lambda _b: self.phone_card.set_stacked(False))
+        self.add_breakpoint(two_rows)
+
         # Narrow: the conversations collapse, the switcher moves to the
         # bottom, and the card and Calls tab stack their parts vertically.
+        # Added last, so it wins over the medium breakpoint when both match.
         compact = Adw.Breakpoint.new(Adw.BreakpointCondition.parse(COMPACT_WIDTH))
         compact.add_setter(self.messages.split_view, "collapsed", True)
         compact.add_setter(self.messages.back_button, "visible", True)
@@ -226,8 +236,8 @@ class MainWindow(Adw.ApplicationWindow):
         compact.add_setter(self.contacts.back_button, "visible", True)
         compact.add_setter(self.header, "title-widget", Adw.WindowTitle(title=_("BlueFerry")))
         compact.add_setter(self.switcher_bar, "reveal", True)
-        compact.add_setter(self.phone_card, "orientation", Gtk.Orientation.VERTICAL)
-        compact.add_setter(self.phone_card, "spacing", 6)
+        compact.add_setter(self.phone_card.row, "orientation", Gtk.Orientation.VERTICAL)
+        compact.add_setter(self.phone_card.row, "spacing", 6)
         compact.add_setter(self.extras_box, "orientation", Gtk.Orientation.VERTICAL)
         compact.add_setter(self.calls.columns, "orientation", Gtk.Orientation.VERTICAL)
         compact.add_setter(self.calls.separator, "orientation", Gtk.Orientation.HORIZONTAL)
