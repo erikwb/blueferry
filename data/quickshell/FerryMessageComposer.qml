@@ -25,6 +25,11 @@ ScrollView {
   ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
   ScrollBar.vertical.policy: ScrollBar.AsNeeded
 
+  function restoreDraft(value) {
+    editor.text = value
+    editor.cursorPosition = editor.length
+  }
+
   function clear() { editor.clear() }
   function forceActiveFocus() { editor.forceActiveFocus() }
   function submit(event) {
@@ -38,8 +43,8 @@ ScrollView {
 
   background: Rectangle {
     color: control.flat ? "transparent" : control.ferryTheme.control
-    border.color: editor.activeFocus ? control.ferryTheme.accent
-      : control.flat ? "transparent" : control.ferryTheme.divider
+    border.color: control.flat ? "transparent"
+      : editor.activeFocus ? control.ferryTheme.accent : control.ferryTheme.divider
     radius: control.ferryTheme.controlRadius
   }
 

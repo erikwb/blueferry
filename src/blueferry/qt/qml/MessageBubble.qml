@@ -11,23 +11,21 @@ Rectangle {
     required property var message
     required property real availableWidth
     required property bool showSender
-    readonly property color outgoingBackground: Qt.rgba(
-        Kirigami.Theme.backgroundColor.r * 0.78
-            + Kirigami.Theme.highlightColor.r * 0.22,
-        Kirigami.Theme.backgroundColor.g * 0.78
-            + Kirigami.Theme.highlightColor.g * 0.22,
-        Kirigami.Theme.backgroundColor.b * 0.78
-            + Kirigami.Theme.highlightColor.b * 0.22,
-        1
-    )
+    readonly property color ink: message.outgoing
+        ? "#ffffff" : Kirigami.Theme.textColor
+    readonly property color linkInk: message.outgoing ? ink : Kirigami.Theme.linkColor
+    readonly property real inset: Kirigami.Units.largeSpacing * 1.5
 
     readonly property bool richBody: message.body_markup !== undefined
     readonly property string bodyText: richBody
-        ? "<style>a { color: " + Kirigami.Theme.linkColor + "; }</style>"
+        ? "<style>a { color: " + root.linkInk + "; }</style>"
             + "<span style=\"white-space: pre-wrap;\">"
             + message.body_markup + "</span>"
         : message.body
-    readonly property real maximumWidth: availableWidth * 0.75
+    readonly property real maximumWidth: Math.min(
+        availableWidth * (availableWidth < Kirigami.Units.gridUnit * 24 ? 0.88 : 0.78),
+        Kirigami.Units.gridUnit * 32
+    )
     readonly property real naturalContentWidth: Math.max(
         naturalBody.implicitWidth + messageBody.leftPadding + messageBody.rightPadding,
         senderLabel.visible ? senderLabel.implicitWidth : 0,
@@ -44,17 +42,17 @@ Rectangle {
         font: messageBody.font
     }
 
-    width: Math.min(root.maximumWidth, root.naturalContentWidth + Kirigami.Units.largeSpacing * 2)
-    implicitHeight: bodyColumn.implicitHeight + Kirigami.Units.largeSpacing * 2
-    radius: Kirigami.Units.cornerRadius * 2
+    width: Math.min(root.maximumWidth, Math.ceil(root.naturalContentWidth) + root.inset * 2 + 2)
+    implicitHeight: bodyColumn.implicitHeight + root.inset * 2
+    radius: Kirigami.Units.cornerRadius * 4
     color: message.outgoing
-        ? outgoingBackground
+        ? "#245baf"
         : Kirigami.Theme.alternateBackgroundColor
 
     ColumnLayout {
         id: bodyColumn
         anchors.fill: parent
-        anchors.margins: Kirigami.Units.largeSpacing
+        anchors.margins: root.inset
         spacing: Kirigami.Units.smallSpacing / 2
 
         Controls.Label {
@@ -66,7 +64,7 @@ Rectangle {
             textFormat: Text.PlainText
             font.pixelSize: Kirigami.Theme.smallFont.pixelSize
             font.weight: Font.DemiBold
-            color: Kirigami.Theme.textColor
+            color: root.ink
         }
         Controls.TextArea {
             id: messageBody
@@ -78,11 +76,12 @@ Rectangle {
             bottomPadding: 0
             text: root.bodyText
             textFormat: root.richBody ? TextEdit.RichText : TextEdit.PlainText
+            font.pixelSize: Math.round(Kirigami.Theme.defaultFont.pixelSize * 1.1)
             readOnly: true
             selectByMouse: true
             wrapMode: Text.Wrap
             background: null
-            color: Kirigami.Theme.textColor
+            color: root.ink
             Accessible.name: qsTr("Message: ") + root.message.body
             onLinkActivated: link => {
                 if (/^https?:\/\//i.test(link)) Qt.openUrlExternally(link)
@@ -93,12 +92,12 @@ Rectangle {
         }
         Controls.Label {
             id: timestampLabel
-            Layout.alignment: root.message.outgoing ? Qt.AlignRight : Qt.AlignLeft
-            text: root.message.display_timestamp || ""
+            Layout.alignment: Qt.AlignRight
+            text: root.message.display_time || root.message.display_timestamp || ""
             visible: text !== ""
             textFormat: Text.PlainText
             font: Kirigami.Theme.smallFont
-            color: Kirigami.Theme.disabledTextColor
+            color: Qt.alpha(root.ink, 0.85)
         }
     }
 }

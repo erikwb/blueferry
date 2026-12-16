@@ -50,8 +50,27 @@ def _exercise(scenario):
                 _settle()
         _settle()
         assert page._state.selected_key == JORDAN["key"]
+        assert window.get_focus() is page._entry._view
         assert page._entry.get_text() == "on my way"
         assert not [name for name in client.names() if name[0] == "send"]
+        other = Thread.from_dict({
+            **JORDAN, "key": "other", "name": "Pat", "recipients": ["+15552222222"],
+            "messages": [{**JORDAN["messages"][0], "handle": "2"}],
+        })
+        page._apply_threads([Thread.from_dict(JORDAN), other])
+        page.open_thread("other")
+        assert page._entry.get_text() == ""
+        assert page._draft_labels[JORDAN["key"]].get_visible()
+        page._entry.set_text("Pat only")
+        page.open_thread(JORDAN["key"])
+        assert page._entry.get_text() == "on my way"
+        page._on_send(None)
+        page.open_thread("other")
+        client.take(("send", JORDAN["key"], "on my way", False))[1]("sent")
+        assert page._entry.get_text() == "Pat only"
+        assert not page._draft_labels[JORDAN["key"]].get_visible()
+        page.open_thread(JORDAN["key"])
+        assert page._entry.get_text() == ""
     finally:
         window.close()
         _settle()

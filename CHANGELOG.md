@@ -4,6 +4,38 @@
 
 ### Added
 
+- Clicking a Messages popup opens the conversation with the reply field
+  focused in Quickshell, Qt and GTK. Existing drafts stay in place.
+- Filter recent notifications to **Pinned** in all four clients. Click a
+  long entry in GTK or Qt to expand it. The photo grids mark videos and
+  downloaded originals, and the terminal keeps your selection when filtering.
+
+- Contact cards put calling and messaging within easy reach. Quickshell
+  remembers your place when you go back to search results.
+- Qt scrolls to incoming calls, GTK labels call controls when space allows,
+  and the terminal only shows actions available for the current call.
+  Empty inboxes and searches now offer a way to get started or try again.
+
+- GTK, Qt and Quickshell guide you through finding an iPhone and checking
+  the pairing code. Expand **Pairing Options** for adapter-specific choices.
+  Qt gives Settings the whole window. Quickshell keeps categories in reach
+  while you scroll.
+- When the service pauses automatic retries, all four clients show the
+  next attempt and a way to reconnect from the main screen. In the terminal,
+  press **b** outside a text field.
+
+- **Find a conversation** filters the GTK, Qt and Quickshell inbox by name,
+  recipient or latest message. Enter opens the first match. Chats group
+  messages by day, and Quickshell now shows long messages in full.
+- The Qt header opens the phone panel on demand. GTK puts setup hints in
+  Quick Settings, and the terminal hides routine status rows when connected
+  and ready.
+
+- Qt, GTK, Quickshell and the terminal keep a separate reply draft for each
+  conversation until you quit. A **Draft** label helps you find unfinished
+  replies. Conversation previews show who spoke last in a group and which
+  messages you sent.
+
 - GTK: **Quick Reply from Message Popups** (Settings › Notifications ›
   Content and Actions, off by default). Clicking a message popup opens a
   small box at the top center of the screen with the last four messages of

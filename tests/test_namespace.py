@@ -250,7 +250,7 @@ def test_remote_qml_text_is_rendered_as_plain_text() -> None:
     ) in "\n".join(line.strip() for line in qt_qml.splitlines())
     assert (
         "text: threadDelegate.modelData.name\n"
-        "                        textFormat: Text.PlainText"
+        "                          textFormat: Text.PlainText"
     ) in quickshell
     assert (
         "text: newContactDelegate.modelData.name\n"

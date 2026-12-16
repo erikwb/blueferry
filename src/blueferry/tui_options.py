@@ -621,9 +621,7 @@ class OptionsScreen(ModalScreen[None]):
         elif name == "doctor":
             with Horizontal(classes="options-action"):
                 yield Static(_(
-                    "Checks the Bluetooth controller, the BlueZ OBEX service, the "
-                    "configured iPhone and the notification link, like the command "
-                    "blueferry doctor."
+                    "Check Bluetooth, your iPhone connection and notification access."
                 ), classes="options-action-text")
                 yield Button(_("Run Diagnostics"), id="options-doctor")
         elif name == "sync-contacts":
@@ -812,7 +810,9 @@ class OptionsScreen(ModalScreen[None]):
             Text(_("Background Service: {state}").format(state=state))
         )
         view = reconnect_view(values)
-        self.query_one("#options-reconnect-row").display = view.available
+        row = self.query_one("#options-reconnect-row")
+        row.display = view.available
+        row.set_class(view.attention, "attention")
         self.query_one("#options-reconnect-hint", Static).update(Text(_one_line(view.hint)))
         self.query_one("#options-reconnect", Button).display = (
             view.offered and values.get("bluez_unresponsive") is not True

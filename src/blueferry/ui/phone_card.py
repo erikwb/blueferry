@@ -10,11 +10,6 @@ the daemon status for the Calls and Notifications tabs (see
 name, track titles, the operator) verbatim, never as Pango markup. The
 Quick Settings button holds the sound and away lock switches
 (``ui/quick_switches.py``).
-
-The parts sit in :attr:`PhoneCard.row`. In a window too narrow for one line
-the window moves now playing to a second line (:meth:`PhoneCard.set_stacked`)
-instead of cutting every label short; narrower still, it turns the row
-vertical.
 """
 
 from __future__ import annotations
@@ -84,23 +79,17 @@ def load_phone_name(done: Callable[[str], None]) -> None:
 
 def _hint_label() -> Gtk.Label:
     return Gtk.Label(
-        xalign=0, wrap=True, lines=2, ellipsize=_END,
-        max_width_chars=48, use_markup=False, css_classes=["dim-label", "caption"],
-        hexpand=True,
+        xalign=0, wrap=True, max_width_chars=40, use_markup=False,
+        css_classes=["dim-label", "caption"], hexpand=True,
     )
 
 
 class PhoneCard(Gtk.Box):
     def __init__(self, client, toast, *, name_loader: NameLoader = load_phone_name) -> None:
         super().__init__(
-            orientation=Gtk.Orientation.VERTICAL, spacing=6,
+            orientation=Gtk.Orientation.HORIZONTAL, spacing=18,
             margin_top=8, margin_bottom=8, margin_start=12, margin_end=12,
         )
-        # Identity, status, now playing and the buttons; the window turns it
-        # vertical when narrow.
-        self.row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=18)
-        self.append(self.row)
-        self._stacked = False
         self._client = client
         self._toast = toast
         self._name_loader = name_loader
@@ -122,7 +111,7 @@ class PhoneCard(Gtk.Box):
         # ---- identity: icon, name, connection ---------------------------
         identity = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         identity.append(Gtk.Image(
-            icon_name="phone-apple-iphone-symbolic", pixel_size=32, valign=Gtk.Align.CENTER,
+            icon_name="phone-apple-iphone-symbolic", pixel_size=26, valign=Gtk.Align.CENTER,
         ))
         names = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
         self.name_label = Gtk.Label(
@@ -136,7 +125,10 @@ class PhoneCard(Gtk.Box):
         names.append(self.name_label)
         names.append(self.connection_label)
         identity.append(names)
-        self.row.append(identity)
+        # Keep phone actions beside the name even when media wraps onto a second row.
+        self.summary = Gtk.Box(spacing=12, hexpand=True)
+        self.summary.append(identity)
+        self.append(self.summary)
 
         # ---- battery, signal and network, or why they are missing -------
         self.status_box = Gtk.Box(
@@ -146,8 +138,7 @@ class PhoneCard(Gtk.Box):
         self.status_chips = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         self.status_hint = _hint_label()
         self.status_box.append(self.status_chips)
-        self.status_box.append(self.status_hint)
-        self.row.append(self.status_box)
+        self.summary.append(self.status_box)
 
         # ---- now playing, or why it is not shown ------------------------
         self.media_box = Gtk.Box(
@@ -196,8 +187,7 @@ class PhoneCard(Gtk.Box):
         self.media_box.append(self.volume_level)
         self.media_box.append(self.volume_buttons["up"])
         self.media_hint = _hint_label()
-        self.media_box.append(self.media_hint)
-        self.row.append(self.media_box)
+        self.append(self.media_box)
 
         # ---- quick settings: the sound and the away lock ----------------
         switches = Gtk.ListBox(
@@ -208,15 +198,21 @@ class PhoneCard(Gtk.Box):
         self.away_lock = ProximitySwitch(away_lock_row(), client, toast)
         switches.append(self.sound.row)
         switches.append(self.away_lock.row)
+        options = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        options.append(switches)
+        options.append(self.status_hint)
+        options.append(self.media_hint)
         self.quick_settings = Gtk.MenuButton(
             icon_name="preferences-system-symbolic", tooltip_text=_("Quick Settings"),
             valign=Gtk.Align.CENTER, halign=Gtk.Align.END, css_classes=["flat"],
-            popover=Gtk.Popover(child=switches),
+            popover=Gtk.Popover(child=options),
         )
         self.quick_settings.update_property(
             [Gtk.AccessibleProperty.LABEL], [_("Quick Settings")],
         )
-        self.row.append(self.quick_settings)
+        self.actions = Gtk.Box(halign=Gtk.Align.END, hexpand=True)
+        self.actions.append(self.quick_settings)
+        self.summary.append(self.actions)
 
         client.connect("status-invalidated", lambda _c: self._status_read.refresh())
         client.connect("availability-changed", self._availability_changed)
@@ -229,27 +225,6 @@ class PhoneCard(Gtk.Box):
     @property
     def status(self) -> dict:
         return self._status
-
-    def add_trailing(self, widget: Gtk.Widget) -> None:
-        """Put ``widget`` at the end of the row, after Quick Settings."""
-        self.row.append(widget)
-
-    @property
-    def stacked(self) -> bool:
-        return self._stacked
-
-    def set_stacked(self, stacked: bool) -> None:
-        """Now playing on a line of its own under the row (``True``), or in
-        the row between the status and Quick Settings."""
-        if stacked == self._stacked:
-            return
-        self._stacked = stacked
-        if stacked:
-            self.row.remove(self.media_box)
-            self.append(self.media_box)
-        else:
-            self.remove(self.media_box)
-            self.row.insert_child_after(self.media_box, self.status_box)
 
     def add_status_listener(self, listener: Callable[[dict], None]) -> None:
         """Call ``listener(status)`` with every status read (``to_dict``)."""
@@ -316,6 +291,7 @@ class PhoneCard(Gtk.Box):
             item.append(Gtk.Image(icon_name=chip.icon))
             item.append(Gtk.Label(label=chip.text, use_markup=False, ellipsize=_END))
             self.status_chips.append(item)
+        self.status_box.set_visible(bool(state.chips))
         self.status_chips.set_visible(bool(state.chips))
         self.status_chips.set_tooltip_text(state.summary or None)
         self.status_chips.update_property([Gtk.AccessibleProperty.LABEL], [state.summary])
@@ -326,6 +302,7 @@ class PhoneCard(Gtk.Box):
 
     def _render_media(self) -> None:
         state = media(self._status, self._now_playing)
+        self.media_box.set_visible(state.available)
         self.media_title.set_visible(state.available)
         self.media_title.set_label(state.title)
         self.media_title.set_tooltip_text(state.title or None)

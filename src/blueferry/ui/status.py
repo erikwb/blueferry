@@ -117,18 +117,12 @@ class SettingsDialog(Adw.PreferencesDialog):
 
         self._hardware_group = Adw.PreferencesGroup()
         self._pairing_group = Adw.PreferencesGroup(
-            title=_("Pair an iPhone"),
-            description=_(
-                "Scan for and select your iPhone here, then choose Pair. When the "
-                "pairing request appears on the iPhone, approve it and confirm that "
-                "the codes match. Pairing may appear idle for up to 15 seconds. "
-                "After it completes, return to the Bluetooth device list and open "
-                "this computer's ⓘ page a "
-                "few times; turn on any new toggles that appear. System Notification "
-                "access is also how BlueFerry recognizes group text threads; "
-                "without it, a group text appears as a one-to-one conversation "
-                "with its sender."
-            ),
+            title=_("Connect an iPhone"),
+            description=_("Keep your iPhone unlocked with Settings → Bluetooth open."),
+        )
+        self._pairing_options = Adw.ExpanderRow(
+            title=_("Pairing Options"),
+            subtitle=_("Older iPhones and Bluetooth adapter settings"),
         )
         self._device_model = Gtk.StringList()
         self._devices: list[PairedDevice] = []
@@ -171,7 +165,7 @@ class SettingsDialog(Adw.PreferencesDialog):
 
         scan = Adw.ActionRow(
             title=_("1. Find Your iPhone"),
-            subtitle=_("Scanning finds nearby devices; it does not pair them"),
+            subtitle=_("Scan for nearby phones, then select yours"),
         )
         self._scan_button = Gtk.Button(
             label=_("Scan for iPhone"),
@@ -185,8 +179,8 @@ class SettingsDialog(Adw.PreferencesDialog):
         self._compatibility_row = Adw.ActionRow(
             title=_("Compatibility pairing"),
             subtitle=_(
-                "For iOS 18 or earlier: set up Messages and Contacts without "
-                "connecting ANCS"
+                "For iOS 18 or earlier. Connect messages and contacts without "
+                "iPhone notifications."
             ),
         )
         self._compatibility_switch = Gtk.Switch(valign=Gtk.Align.CENTER)
@@ -195,7 +189,7 @@ class SettingsDialog(Adw.PreferencesDialog):
         )
         self._compatibility_row.add_suffix(self._compatibility_switch)
         self._compatibility_row.set_activatable_widget(self._compatibility_switch)
-        self._pairing_group.add(self._compatibility_row)
+        self._pairing_options.add_row(self._compatibility_row)
 
         self._explicit_pairing_row = Adw.ActionRow(
             title=_("Use explicit Bluetooth pairing"),
@@ -212,11 +206,11 @@ class SettingsDialog(Adw.PreferencesDialog):
         self._explicit_pairing_row.set_activatable_widget(
             self._explicit_pairing_switch
         )
-        self._pairing_group.add(self._explicit_pairing_row)
+        self._pairing_options.add_row(self._explicit_pairing_row)
 
         pair = Adw.ActionRow(
-            title=_("2. Pair the Selected iPhone"),
-            subtitle=_("Confirm the code, then watch the iPhone for new toggles"),
+            title=_("2. Confirm the Pairing Code"),
+            subtitle=_("Check that the codes match on both devices. This can take 15 seconds."),
         )
         self._setup_spinner = Gtk.Spinner(valign=Gtk.Align.CENTER)
         pair.add_suffix(self._setup_spinner)
@@ -240,7 +234,9 @@ class SettingsDialog(Adw.PreferencesDialog):
         )
         self._forget_button.connect("clicked", self._confirm_forget)
         forget.add_suffix(self._forget_button)
-        self._pairing_group.add(forget)
+        self._forget_row = forget
+        self._pairing_options.add_row(forget)
+        self._pairing_group.add(self._pairing_options)
 
         self._issue_row = Adw.ActionRow(
             title=_("Pairing Report"),
@@ -267,19 +263,24 @@ class SettingsDialog(Adw.PreferencesDialog):
             css_classes=["destructive-action"],
         )
         self._unpair_button.connect("clicked", self._confirm_forget)
-        self._paired_row.add_suffix(self._unpair_button)
+        self._remove_group = Adw.PreferencesGroup()
+        remove = Adw.ActionRow(
+            title=_("Remove Pairing"), subtitle=_("Disconnect and forget this phone"),
+        )
+        remove.add_suffix(self._unpair_button)
+        self._remove_group.add(remove)
         self._paired_group.add(self._paired_row)
+        self._paired_row.add_prefix(
+            Gtk.Image(icon_name="phone-apple-iphone-symbolic", pixel_size=28)
+        )
         self._paired_group.set_visible(False)
 
         self._iphone_setup_group = Adw.PreferencesGroup(
             title=_("Finish Setup on the iPhone"),
             description=_(
-                "Linux pairing is only the first half. Even when BlueFerry "
-                "shows Connected, open Settings → Bluetooth, tap ⓘ next to "
-                "this computer, and check these options. After approving “Allow "
-                "System Notifications,” you may need to go back to the Bluetooth "
-                "device list and reopen this computer before the other settings "
-                "appear:"
+                "Open Settings → Bluetooth on the iPhone and tap ⓘ next to this computer. "
+                "If a switch is missing after you allow notifications, go back and "
+                "open this computer again."
             ),
         )
         self._iphone_setup_rows = {}
@@ -309,7 +310,7 @@ class SettingsDialog(Adw.PreferencesDialog):
             self._iphone_setup_group.add(row)
         self._iphone_setup_group.set_visible(False)
 
-        daemon_group = Adw.PreferencesGroup(title=_("Connection Health"))
+        self._connection_group = daemon_group = Adw.PreferencesGroup(title=_("Connection Health"))
         recheck = Gtk.Button(label=_("Recheck"), valign=Gtk.Align.CENTER)
         recheck.connect(
             "clicked",
@@ -354,17 +355,15 @@ class SettingsDialog(Adw.PreferencesDialog):
         # Manual reconnect: the automatic Classic backoff can wait up to ten
         # minutes, and a stuck profile needs a device reset.
         self._manual_reconnect = ManualReconnect()
-        self._reconnect_row = Adw.ActionRow(title=_("iPhone Link"), use_markup=False)
         self._reconnect_button = Gtk.Button(label=_("Reconnect"), valign=Gtk.Align.CENTER)
         self._reconnect_button.connect("clicked", self._reconnect_phone)
-        self._reconnect_row.add_suffix(self._reconnect_button)
-        self._reconnect_row.set_visible(False)
-        daemon_group.add(self._reconnect_row)
+        self._reconnect_button.set_visible(False)
+        self._paired_row.add_suffix(self._reconnect_button)
 
         self.doctor = DoctorSection(client, self, doctor_runner)
         self.doctor.group.add(self._issue_row)
 
-        contacts_group = Adw.PreferencesGroup(title=_("Contacts"))
+        self._contacts_group = contacts_group = Adw.PreferencesGroup(title=_("Contacts"))
         sync_row = Adw.ActionRow(
             title=_("Refresh Contacts"),
             subtitle=_("Pull the current contact list from the iPhone"),
@@ -773,7 +772,7 @@ class SettingsDialog(Adw.PreferencesDialog):
             ("phone", (
                 self._hardware_group, self._pairing_group, self._paired_group,
                 self._iphone_setup_group, daemon_group, self.doctor.group,
-                contacts_group, self._photos_group,
+                contacts_group, self._photos_group, self._remove_group,
             )),
             ("notifications", (
                 notification_group, self.muted_apps.group,
@@ -852,15 +851,26 @@ class SettingsDialog(Adw.PreferencesDialog):
 
     def _update_phone_controls(self) -> None:
         configured = bool(self._configuration and self._configuration.configured)
+        capabilities = self._compatibility
         self._hardware_group.set_visible(
-            not configured
-            or bool(self._compatibility and not self._compatibility.pairing_ready)
+            capabilities is None or not capabilities.available or not capabilities.pairing_ready
         )
+        self._connection_group.set_visible(configured)
+        self._contacts_group.set_visible(configured)
+        self._remove_group.set_visible(configured)
+        self._device_row.set_visible(bool(self._devices))
+        selected = self._selected_device()
+        self._forget_row.set_visible(bool(selected and selected.paired))
+        self._scan_button.set_label(_("Scan Again") if self._devices else _("Scan for iPhone"))
+        if self._devices:
+            self._scan_button.remove_css_class("suggested-action")
+        else:
+            self._scan_button.add_css_class("suggested-action")
         self._pairing_group.set_visible(not configured)
         self._paired_group.set_visible(configured)
         device = self._configured_device()
         self._paired_row.set_title(device.name if device else _("Paired iPhone"))
-        self._paired_row.set_subtitle(self._configuration.mac if self._configuration else "")
+        self._render_reconnect(self._last_status.to_dict())
         self._unpair_button.set_sensitive(configured and not self._setup_spinner.get_spinning())
         self._update_iphone_setup_tasks()
 
@@ -881,7 +891,10 @@ class SettingsDialog(Adw.PreferencesDialog):
         ) if configured and self._compatibility and self._compatibility.pairing_ready else set()
         for key, row in self._iphone_setup_rows.items():
             row.set_visible(key in remaining)
-        self._iphone_setup_group.set_visible(configured and bool(remaining))
+        self._iphone_setup_group.set_visible(
+            configured and bool(remaining)
+            and not reconnect_view(self._last_status.to_dict()).attention
+        )
 
     def _set_pairing_busy(self, busy: bool) -> None:
         self._setup_spinner.set_spinning(busy)
@@ -942,6 +955,7 @@ class SettingsDialog(Adw.PreferencesDialog):
             self._bluez_row.set_subtitle(
                 _("Active") if active else _("A one-time Bluetooth restart is required")
             )
+        self._bluez_row.set_visible(not active and not compatibility_mode)
         self._activate_button.set_visible(
             not compatibility_mode
             and compatibility.notifications_supported
@@ -1478,7 +1492,7 @@ class SettingsDialog(Adw.PreferencesDialog):
         elif healthy:
             map_subtitle = _("Connected")
         else:
-            map_subtitle = _("Unavailable — Check the iPhone Settings Below")
+            map_subtitle = _("Waiting for iPhone")
         self._map_row.set_subtitle(map_subtitle)
         self._map_icon.set_from_icon_name(
             "emblem-ok-symbolic" if healthy else "dialog-warning-symbolic"
@@ -1615,8 +1629,15 @@ class SettingsDialog(Adw.PreferencesDialog):
 
     def _render_reconnect(self, values: dict) -> None:
         view = reconnect_view(values)
-        self._reconnect_row.set_visible(view.available)
-        self._reconnect_row.set_subtitle(self._manual_reconnect.hint(view))
+        if view.available:
+            subtitle = self._manual_reconnect.hint(view)
+        else:
+            subtitle = _("Connected") if values.get("map") else _("Waiting for iPhone")
+        self._paired_row.set_subtitle(subtitle)
+        if view.attention:
+            self._reconnect_button.add_css_class("suggested-action")
+        else:
+            self._reconnect_button.remove_css_class("suggested-action")
         self._reconnect_button.set_visible(
             view.offered and values.get("bluez_unresponsive") is not True
         )
