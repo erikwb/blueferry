@@ -445,8 +445,8 @@ def _exercise_reconnect():
     from blueferry.reconnect_view import STARTED_TEXT, UNREACHABLE_TEXT
 
     dialog, window, client = _settings()
-    row, button = dialog._reconnect_row, dialog._reconnect_button
-    assert not row.get_visible()  # older daemons have no reconnect state
+    row, button = dialog._paired_row, dialog._reconnect_button
+    assert not button.get_visible()  # older daemons have no reconnect state
     toasts = []
     dialog._toast = toasts.append
     waiting = {"daemon": True, "phone_reconnect_state": "waiting"}

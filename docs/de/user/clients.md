@@ -6,6 +6,12 @@ Kontakte und Einstellungen sind überall dieselben.
 
 Die Clients selbst sind derzeit auf Englisch.
 
+In allen vier Clients kannst du eine Antwort beginnen, die Unterhaltung
+wechseln und später weiterschreiben. **Draft** markiert die Unterhaltung,
+ohne den Entwurf in der Liste anzuzeigen. Entwürfe bleiben nur im
+Arbeitsspeicher des jeweiligen Clients. Wenn du ihn beendest oder die
+Unterhaltung entfernst, gehen die Entwürfe verloren.
+
 ## GTK (GNOME und ähnliche)
 
 `blueferry-gtk` ist eine GTK4/libadwaita-App für GNOME, Cinnamon und ähnliche

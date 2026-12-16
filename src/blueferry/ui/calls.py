@@ -213,6 +213,11 @@ class CallsPage(Gtk.Box):
         self.recent_placeholder = Adw.StatusPage(
             icon_name="call-start-symbolic", css_classes=["compact"], vexpand=True,
         )
+        self.show_all = Gtk.Button(
+            label=_("Show All Calls"), halign=Gtk.Align.CENTER, css_classes=["pill"],
+        )
+        self.show_all.connect("clicked", lambda _b: self.all_filter.set_active(True))
+        self.recent_placeholder.set_child(self.show_all)
         self.recent_stack.add_named(self.recent_placeholder, "placeholder")
         self.recent_off = Adw.StatusPage(
             icon_name="call-start-symbolic", title=_("Recent Calls Are Off"),
@@ -508,6 +513,7 @@ class CallsPage(Gtk.Box):
         while child is not None:
             self.recent_list.remove(child)
             child = self.recent_list.get_first_child()
+        self.show_all.set_visible(False)
         if not enabled:
             self.recent_off.set_description(
                 GLib.markup_escape_text(overview.call_history_hint(self._status))
@@ -530,7 +536,9 @@ class CallsPage(Gtk.Box):
             elif not self._calls_received:
                 title, text = _("Loading…"), ""
             else:
-                title, text = (_("No missed calls") if missed_only else _("No recent calls")), ""
+                title = _("No missed calls") if missed_only else _("No recent calls")
+                text = "" if missed_only else _("Calls from your iPhone will appear here.")
+                self.show_all.set_visible(missed_only and bool(self._calls))
             self.recent_placeholder.set_title(title)
             self.recent_placeholder.set_description(GLib.markup_escape_text(text) or None)
             self.recent_stack.set_visible_child_name("placeholder")

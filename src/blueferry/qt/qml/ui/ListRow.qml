@@ -24,6 +24,8 @@ Controls.ItemDelegate {
     // here unescaped.
     property string escapedBody: ""
     property string meta: ""
+    property bool emphasizeMeta: false
+    readonly property color secondaryText: Qt.alpha(Kirigami.Theme.textColor, 0.72)
     property string iconName: ""
     // Replaces the icon, e.g. Component { ContactAvatar { … } }.
     property Component leading: null
@@ -120,7 +122,8 @@ Controls.ItemDelegate {
                     text: row.meta
                     textFormat: Text.PlainText
                     font: Kirigami.Theme.smallFont
-                    color: row.unread ? Kirigami.Theme.highlightColor : Kirigami.Theme.disabledTextColor
+                    color: row.emphasizeMeta ? Kirigami.Theme.linkColor
+                        : row.unread ? Kirigami.Theme.textColor : row.secondaryText
                 }
             }
             RowLayout {
@@ -136,7 +139,7 @@ Controls.ItemDelegate {
                     wrapMode: row.wrapSubtitle ? Text.Wrap : Text.NoWrap
                     maximumLineCount: row.wrapSubtitle ? 4 : 1
                     font: row.density === "compact" ? Kirigami.Theme.smallFont : Kirigami.Theme.defaultFont
-                    color: row.unread ? Kirigami.Theme.textColor : Kirigami.Theme.disabledTextColor
+                    color: row.unread ? Kirigami.Theme.textColor : row.secondaryText
                 }
                 Rectangle {
                     objectName: row.partPrefix + "UnreadDot"

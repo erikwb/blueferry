@@ -236,6 +236,7 @@ def photo_item(
     return {
         "id": photo.id,
         "label": label(photo),
+        "taken": taken_text(photo),
         "video": photo.type == "video",
         "thumbnail": (thumbnail_url or url)(photo.thumbnail),
         "original": url(photo.original),

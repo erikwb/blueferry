@@ -108,6 +108,53 @@ class ContactSearch:
     query: str
 
 
+class ReplyDrafts:
+    """Inactive replies live only in this window, keyed by the exact conversation.
+
+    The editor owns the live text. Leave it alone on refresh so it keeps its
+    selection, undo history and input method composition.
+    """
+
+    def __init__(self) -> None:
+        self.active = ""
+        self._saved: dict[str, str] = {}
+
+    def switch(self, key: str, text: str) -> str:
+        if self.active == key:
+            return text
+        if self.active and text.strip():
+            self._saved[self.active] = text
+        self.active = key
+        return self._saved.pop(key, "")
+
+    def retain(self, threads: list[Thread]) -> None:
+        if not self._saved:
+            return
+        keys = {thread.key for thread in threads}
+        self._saved = {key: text for key, text in self._saved.items() if key in keys}
+
+    def has(self, key: str) -> bool:
+        return key in self._saved
+
+    def sent(self, key: str, body: str, text: str) -> bool:
+        """Forget only the submitted draft. Return whether to clear the editor."""
+        if key == self.active:
+            return text.strip() == body
+        if self._saved.get(key, "").strip() == body:
+            del self._saved[key]
+        return False
+
+
+def thread_preview(thread: Thread) -> str:
+    """One line with enough context to tell who spoke last."""
+    if not thread.messages:
+        return _("No messages yet")
+    last = thread.messages[-1]
+    sender = _("You") if last.outgoing else (last.sender if thread.is_group else "")
+    line = f"{sender}: {last.body}" if sender else last.body
+    return " ".join(line.split())
+
+
 class ConversationState:
     """Shared transitions for native conversation presentations."""
 

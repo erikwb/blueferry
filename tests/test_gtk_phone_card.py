@@ -76,6 +76,9 @@ class FakeClient:
 
         self.calls.append(("status", loaded, failed))
 
+    def reconnect_phone_async(self, on_ok, on_err):
+        self.calls.append(("reconnect", on_ok, on_err))
+
     def now_playing_async(self, on_ok, on_err=None):
         self.calls.append(("media", on_ok, on_err))
 
@@ -328,6 +331,22 @@ def _exercise_layout():
     card = window.phone_card
     assert card.name_label.get_label() == "<b>Test</b> iPhone"  # verbatim, no markup
     assert card.connection_label.get_label() == "Connected"
+    assert not window._recovery.get_revealed()
+    waiting = dict(daemon=True, phone_reconnect_state="waiting",
+                   phone_reconnect_paused=True, phone_reconnect_next_in_sec=240)
+    _client.answer_status(waiting)
+    assert window._recovery.get_revealed()
+    assert "4 min" in window._recovery.get_title()
+    assert window._recovery.get_button_label() == "Reconnect"
+    window._recovery.emit("button-clicked")
+    window._recovery.emit("button-clicked")
+    assert _client.names().count("reconnect") == 1
+    _client.take("reconnect")[1]("started")
+    _client.answer_status({**waiting, "bluez_unresponsive": True})
+    assert not window._recovery.get_button_label()
+    _client.answer_status({**CALLS_READY, "phone_reconnect_state": "connected"})
+    assert not window._recovery.get_revealed()
+    assert not window.calls.running.props.compact
     assert card.get_orientation() == Gtk.Orientation.HORIZONTAL
     window.destroy()
 
@@ -337,7 +356,12 @@ def _exercise_layout():
     assert isinstance(window.header.get_title_widget(), Adw.WindowTitle)
     assert card is not window.phone_card
     assert window.phone_card.get_orientation() == Gtk.Orientation.VERTICAL
+    assert window.extras_button.is_ancestor(window.phone_card.summary)
+    assert window.phone_card.quick_settings.is_ancestor(window.phone_card.summary)
     assert window.calls.columns.get_orientation() == Gtk.Orientation.VERTICAL
+    assert window.calls.running.props.compact
+    window.messages._apply_threads([])
+    assert window.messages._no_threads.get_parent() is window.messages._thread_list
     assert window.messages.split_view.get_collapsed()
     window.destroy()
 
@@ -555,6 +579,12 @@ def _exercise_running_calls():
     [(row, _call, avatar, buttons)] = running.rows
     assert (row.get_title(), row.get_subtitle()) == ("<b>Kim</b>", "Incoming call…")
     assert [b.get_tooltip_text() for b in buttons] == ["Answer", "Decline"]
+    captions = [button.get_child().get_last_child() for button in buttons]
+    assert [caption.get_label() for caption in captions] == ["Answer", "Decline"]
+    running.props.compact = True
+    assert not any(caption.get_visible() for caption in captions)
+    running.props.compact = False
+    assert all(caption.get_visible() for caption in captions)
     assert avatar.get_text() == "<b>Kim</b>"
     assert running.sound.row.get_parent() is running  # the sound switch under the calls
     buttons[0].emit("clicked")
@@ -1050,6 +1080,12 @@ def _exercise_recent_calls():
     client.take("list-calls")[1](CallsSnapshot.from_dict({"state": "ready", "calls": []}))
     assert all(call_back_sensitive())
     assert rows[0].has_css_class("error")
+    calls._calls_loaded(_entries()[-1:])
+    calls.missed_filter.set_active(True)
+    assert calls.show_all.get_visible()
+    calls.show_all.emit("clicked")
+    assert calls.all_filter.get_active() and len(_rows(calls.recent_list)) == 1
+    calls._calls_loaded(_entries())
     calls.missed_filter.set_active(True)
     assert [row.get_title() for row in _rows(calls.recent_list)] == ["<b>Anna</b> (2)"]
 
@@ -1191,14 +1227,15 @@ def _exercise_volume():
     assert up.get_tooltip_text() == "Turn the iPhone volume up"
     assert down.get_tooltip_text() == (
         "The current iPhone player does not offer volume control")
-    # The buttons sit between the transport buttons and the hint.
+    # Keep the controls together and the setup hint in Quick Settings.
     order = []
     child = card.media_box.get_first_child()
     while child is not None:
         order.append(child)
         child = child.get_next_sibling()
     assert order.index(card.media_buttons["next"]) < order.index(down) < order.index(
-        level) < order.index(up) < order.index(card.media_hint)
+        level) < order.index(up)
+    assert card.media_hint.is_ancestor(card.quick_settings.get_popover())
     up.emit("clicked")
     client.take(("media-command", "volume-up"))[1](None)
     down.emit("clicked")  # not offered: nothing is sent
@@ -1267,9 +1304,14 @@ def _exercise_pins():
     client.take("notifications")[1]({
         "enabled": True, "content": True, "pins_max": 20, "notifications": _pin_records(),
     })
+    page.pinned_filter.set_active(True)
+    assert [row.get_title() for row in _rows(page.list)] == ["Mail"]
+    page.all_filter.set_active(True)
     mail, chat, old = _rows(page.list)
     # Pinned and removed on the iPhone: marked, dimmed, Unpin offered.
     assert mail.has_css_class("dim-label")
+    mail.emit("activated")
+    assert mail.get_subtitle_lines() == 0
     assert mail.get_subtitle() == "Invoice\nRemoved on iPhone"
     [unpin] = _pin_buttons(mail)
     assert unpin.get_tooltip_text() == pins.UNPIN_TOOLTIP and unpin.has_css_class("accent")
@@ -1466,7 +1508,9 @@ def _exercise_contacts():
                                         "query": "ad"})
     assert page.list_stack.get_visible_child_name() == "placeholder"
     assert page.list_placeholder.get_title() == "No Matching Contacts"
-    page.search_entry.set_text("")
+    assert page.clear_search.get_visible()
+    page.clear_search.emit("clicked")
+    assert page.search_entry.get_text() == ""
     runner.fire_timers()
     client.take(("cards", 0, ""))[1](_cards_page())
 
@@ -1748,6 +1792,32 @@ def _exercise_search():
     messages.open_thread("t2")
     _settle()
     assert messages._focused_handle == "" and messages._focus_pending is False
+
+    messages._entry.set_text("a reply for t2")
+    messages._filter.set_text("  T1  H9  4179 ")
+    messages._filter.emit("search-changed")
+    messages._refresh_avatars()
+    assert messages._state.selected_key == "t2"
+    assert messages._entry.get_text() == "a reply for t2"
+    messages._filter.emit("activate")
+    assert messages._state.selected_key == "t1"
+    assert not messages._entry.get_text()
+    messages._filter.set_text("no results")
+    messages._filter.emit("activate")
+    assert messages._state.selected_key == "t1"
+    messages._no_matches.get_child().emit("clicked")
+    assert not messages._filter.get_text()
+    messages._filter.set_text("t1")
+    messages._filter.emit("stop-search")
+    assert not messages._filter.get_text()
+    messages.open_thread("t2")
+    assert messages._entry.get_text() == "a reply for t2"
+
+    messages._filter.grab_focus()
+    window.open_message("h2")
+    _settle()
+    assert window.get_focus() is messages._entry._view
+    assert messages._entry.get_text() == "a reply for t2"
 
     window.open_search_target({"kind": "contact", "contact_id": "c1"})
     _settle()

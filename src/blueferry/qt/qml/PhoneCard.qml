@@ -6,7 +6,7 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import "ui"
 
-// Fixed overview of the paired iPhone on the left of the main window: name,
+// The header phone button opens the paired iPhone overview: name,
 // battery/signal with the plugins' glance chips, now playing and quick
 // switches. Opt-in features that are
 // off stay visible but disabled, with the setting that enables

@@ -93,6 +93,12 @@ def format_message_timestamp(
     return f"{day} at {_clock_time(local)}"
 
 
+def inbox_timestamp(value: str | None, *, now: datetime | None = None) -> str:
+    """Keep conversation names readable even in a narrow sidebar."""
+    day, clock = day_and_clock(value, now=now)
+    return clock if day == "Today" else day
+
+
 def day_and_clock(
     value: str | None,
     *,

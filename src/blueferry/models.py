@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
@@ -12,7 +12,7 @@ from blueferry.events import canonical_address
 from blueferry.i18n import _
 from blueferry.message_links import linkify_message
 from blueferry.recipients import group_confirmation_token
-from blueferry.time_display import format_message_timestamp
+from blueferry.time_display import day_and_clock, format_message_timestamp, inbox_timestamp
 
 
 def _bool(value: Any, default: bool = False) -> bool:
@@ -519,6 +519,7 @@ class ThreadMessage:
     def from_dict(cls, value: Mapping[str, Any]) -> ThreadMessage:
         known = {
             "handle", "body", "body_markup", "timestamp", "display_timestamp", "outgoing",
+            "display_day", "display_time",
             "sender", "read",
         }
         return cls(
@@ -574,6 +575,7 @@ class Thread:
             "reply_ready",
             "messages",
             "last_ts",
+            "inbox_timestamp",
             "group_origin",
             "participants_required",
             "roster_changed",
@@ -685,6 +687,14 @@ class Thread:
                 draft[identity] = (names.get(text, ""), text)
         return tuple(draft.values())
 
+    def timeline(self) -> Iterator[tuple[ThreadMessage, str, str]]:
+        """Show the local date once per run of messages, and a clock on each."""
+        previous = ""
+        for message in self.messages:
+            day, clock = day_and_clock(message.timestamp)
+            yield message, day if day != previous else "", clock
+            previous = day
+
     def to_dict(self) -> dict[str, Any]:
         return {
             **self.extra,
@@ -693,8 +703,12 @@ class Thread:
             "is_group": self.is_group,
             "recipients": list(self.recipients),
             "reply_ready": self.reply_ready,
-            "messages": [message.to_dict() for message in self.messages],
+            "messages": [
+                {**message.to_dict(), "display_day": day, "display_time": clock}
+                for message, day, clock in self.timeline()
+            ],
             "last_ts": self.last_ts,
+            "inbox_timestamp": inbox_timestamp(self.last_ts),
             "group_origin": self.group_origin,
             "participants_required": self.participants_required,
             "roster_changed": self.roster_changed,

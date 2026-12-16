@@ -1081,10 +1081,10 @@ def test_bridge_lists_the_newest_notifications_and_caps_them() -> None:
     reply = QuickshellBridge(client).dispatch("notifications", {})  # type: ignore[arg-type]
     assert client.calls[-1] == ("notifications", 30)
     assert len(reply["rows"]) == 30
-    # Verbatim, never markup: the shell shows it as plain text.
+    # Only app names and times, even if the backend included more.
     first = reply["rows"][0]
     assert {key: first[key] for key in ("app", "time", "summary", "body")} == {
-        "app": "<b>Mail</b>", "time": "", "summary": "T0 · S", "body": "line\nnext",
+        "app": "<b>Mail</b>", "time": "", "summary": "", "body": "",
     }
     # An older daemon without keys: no pin control, nothing dimmed.
     assert first["can_pin"] is False and first["dimmed"] is False
@@ -1471,8 +1471,8 @@ def test_bridge_keeps_pin_fields_with_their_row_when_a_record_is_skipped(monkeyp
     from blueferry import phone_link_view
 
     shared_rows = phone_link_view.notification_rows
-    monkeypatch.setattr(phone_link_view, "notification_rows", lambda records: [
-        row for record, row in zip(records, shared_rows(records), strict=True)
+    monkeypatch.setattr(phone_link_view, "notification_rows", lambda records, **kwargs: [
+        row for record, row in zip(records, shared_rows(records, **kwargs), strict=True)
         if record.get("key") != "skipped"
     ])
     client = NotificationAppsClient()

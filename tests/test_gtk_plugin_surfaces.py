@@ -533,6 +533,8 @@ def _photos_scenario(tmp, answers):
     assert page.cells["c"].get_tooltip_text() == \
         "Click to open, or drag the file into another app"
     assert page.cells["a"].get_tooltip_text() == "Click to download and open"
+    assert not page.downloaded["a"].get_visible()
+    assert page.downloaded["c"].get_visible()
     page.filter_buttons["videos"].set_active(True)
     assert list(page.cells) == ["b"]
     page.filter_buttons["all"].set_active(True)
@@ -544,6 +546,7 @@ def _photos_scenario(tmp, answers):
     open_work.run_tasks()
     assert not page.download_spinner.get_visible()
     assert opened == [tmp / "a.jpg"]
+    assert page.downloaded["a"].get_visible()
     assert page.cells["a"].get_tooltip_text() == \
         "Click to open, or drag the file into another app"
     assert page._drag("a") is not None and page._drag("b") is None

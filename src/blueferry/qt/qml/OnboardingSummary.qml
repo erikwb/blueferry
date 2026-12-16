@@ -47,16 +47,20 @@ Kirigami.InlineMessage {
     }
 
     function pendingTasksText(storagePolicy, storageState) {
-        let detail = qsTr("Open Settings → Bluetooth on the iPhone, tap ⓘ next to this computer, then finish the settings below. After approving “Allow System Notifications,” you may need to return to the Bluetooth device list and reopen this computer before the other settings appear:\n• ")
-            + pendingTasks(storagePolicy, storageState).join("\n• ")
+        const tasks = pendingTasks(storagePolicy, storageState)
+        if (!tasks.length) return qsTr("Your permissions are set. Waiting for the phone to reconnect.")
+        let detail = qsTr("On your iPhone, open Settings → Bluetooth and tap ⓘ next to this computer.")
+            + "\n• " + tasks.join("\n• ")
         const verified = status.verified_iphone_setup || []
         if (compatibility.notifications_supported
                 && verified.indexOf("notification-access") < 0)
-            detail += qsTr("\n\nWithout System Notification access, group texts appear as individual conversations with their sender.")
+            detail += qsTr("\n\nAfter allowing notifications, reopen this computer in the Bluetooth list if a switch is missing. Notification access keeps group texts together.")
         return detail
     }
 
     function titleForStage() {
+        if (stage === "iphone-settings" && !pendingTasks(storagePolicy, storageState).length)
+            return qsTr("Waiting for iPhone")
         const titles = {
             "checking": qsTr("Checking Bluetooth Support"),
             "incompatible": qsTr("Incompatible Bluetooth Adapter"),
@@ -77,7 +81,7 @@ Kirigami.InlineMessage {
             "incompatible": compatibility.issue || "",
             "le-disabled": compatibility.issue || "",
             "activate-bluetooth": qsTr("The packaged BlueZ bearer support needs one authorized Bluetooth restart."),
-            "select-device": qsTr("Scan for and select your iPhone here, then choose Pair. When the pairing request appears on the iPhone, approve it and confirm that the codes match. Pairing may appear idle for up to 15 seconds. After it completes, return to the Bluetooth device list and open this computer's ⓘ page a few times; turn on any new toggles that appear. System Notification access is also how BlueFerry recognizes group text threads; without it, a group text appears as a one-to-one conversation with its sender."),
+            "select-device": qsTr("Keep Settings → Bluetooth open on your unlocked iPhone while scanning."),
             "starting": qsTr("The configured backend is starting. This normally takes a few seconds."),
             "iphone-settings": pendingTasksText(storagePolicy, storageState),
             "ready": qsTr("Bluetooth services and iPhone permissions have been verified."),

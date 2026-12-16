@@ -23,6 +23,7 @@ from blueferry.client_tasks import TaskRunner
 from blueferry.gio_dbus import GioBus
 from blueferry.i18n import _
 from blueferry.plugin_surfaces_model import SendGate
+from blueferry.reconnect_view import reconnect_view, result_text
 from blueferry.setup_client import SetupClient
 from blueferry.tel_links import dial_request
 from blueferry.ui.calls import CallsPage
@@ -147,13 +148,15 @@ class MainWindow(Adw.ApplicationWindow):
             max_content_height=300, child=self.extras_box,
         ))
         self.extras_button = Gtk.ToggleButton(
-            child=Adw.ButtonContent(
-                label=_("Plugins & Tools"), icon_name="application-x-addon-symbolic"),
+            icon_name="application-x-addon-symbolic",
             valign=Gtk.Align.CENTER, css_classes=["flat"],
             tooltip_text=_("Show what plugins offer and the companion tools"),
         )
+        self.extras_button.update_property(
+            [Gtk.AccessibleProperty.LABEL], [_("Plugins & Tools")],
+        )
         self.extras_button.connect("toggled", self._extras_toggled)
-        self.phone_card.append(self.extras_button)
+        self.phone_card.actions.append(self.extras_button)
         # Levels plugins offer at a glance (AirPods, a watch): in the card
         # strip next to the battery, also while the panel is folded.
         self.phone_card.add_accessories(self.plugin_cards.glances)
@@ -200,6 +203,11 @@ class MainWindow(Adw.ApplicationWindow):
 
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         content.append(self._banner)
+        self._retrying = False
+        self._recovery = Adw.Banner(use_markup=False)
+        self._recovery.connect("button-clicked", self._retry_connection)
+        self.phone_card.add_status_listener(self._show_recovery)
+        content.append(self._recovery)
         content.append(self.phone_card)
         content.append(self.extras)
         content.append(Gtk.Separator())
@@ -233,6 +241,7 @@ class MainWindow(Adw.ApplicationWindow):
         compact.add_setter(self.phone_card, "orientation", Gtk.Orientation.VERTICAL)
         compact.add_setter(self.phone_card, "spacing", 6)
         compact.add_setter(self.extras_box, "orientation", Gtk.Orientation.VERTICAL)
+        compact.add_setter(self.calls.running, "compact", True)
         compact.add_setter(self.calls.columns, "orientation", Gtk.Orientation.VERTICAL)
         compact.add_setter(self.calls.separator, "orientation", Gtk.Orientation.HORIZONTAL)
         # One scrolled page: the recent calls follow the dial pad.
@@ -348,6 +357,30 @@ class MainWindow(Adw.ApplicationWindow):
         self.show_tab("messages")
         self.messages.open_or_compose(address)
 
+    def _show_recovery(self, status: dict) -> None:
+        view = reconnect_view(status)
+        actionable = view.offered and status.get("bluez_unresponsive") is not True
+        self._recovery.set_revealed(view.attention and self._configured)
+        self._recovery.set_title(view.hint)
+        self._recovery.set_button_label(
+            _("Reconnect") if actionable and not self._retrying else None
+        )
+
+    def _retry_connection(self, _banner) -> None:
+        if self._retrying or not self._recovery.get_button_label():
+            return
+        self._retrying = True
+        self._recovery.set_button_label(None)
+
+        def finished(text: str) -> None:
+            self._retrying = False
+            if not self._closed:
+                self.toast(text)
+                self._show_recovery(self.phone_card.status)
+                self.phone_card.refresh()
+
+        self._client.reconnect_phone_async(lambda result: finished(result_text(result)), finished)
+
     def _status_read(self, _client, status: dict) -> None:
         self.contacts.apply_status(status)
         self.search.apply_status(status)
@@ -452,3 +485,5 @@ class MainWindow(Adw.ApplicationWindow):
         if available:
             self._configured = True
         self._banner.set_revealed(self._configured and not available)
+        if not available:
+            self._recovery.set_revealed(False)
