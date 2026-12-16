@@ -277,6 +277,25 @@ def test_le_battery_wins_over_hfp_and_needs_a_connected_phone(make_daemon) -> No
     assert off["phone_battery_level"] == 87 and off["phone_signal_strength"] is None
 
 
+def test_usb_charging_is_off_by_default_and_joins_the_phone_status(make_daemon) -> None:
+    from blueferry.usb_charging import Reading
+
+    instance, seen, _now, _timers = _daemon_with_recorders(make_daemon)
+    fields = instance._phone_status()
+    assert fields["phone_usb_charging"] == "off"
+    assert fields["phone_battery_charging"] is None and fields["phone_battery_full"] is None
+    assert instance._missing_feature_tools() == frozenset()
+
+    # A change from the monitor publishes through the phone status path.
+    instance.usb_charging._reading = Reading("matched", charging=True, full=False)
+    instance._phone_status_changed()
+    assert seen == ["status"]
+    assert instance._published_phone["phone_battery_charging"] is True
+
+    instance.usb_charging._reading = Reading("unavailable")
+    assert instance._missing_feature_tools() == frozenset({"usb_charging_state"})
+
+
 def test_exact_le_battery_warns_without_the_step_note(make_daemon) -> None:
     from types import SimpleNamespace
 
@@ -487,6 +506,26 @@ def test_phone_status_fields_skip_unknown_registration_and_optional_network() ->
     assert phone_status_fields(exact) == [("Battery", "87 %")]
 
 
+@pytest.mark.parametrize(("extra", "battery"), [
+    ({"phone_battery_charging": True, "phone_battery_full": False}, "87 %, charging"),
+    ({"phone_battery_charging": False, "phone_battery_full": True}, "87 %, fully charged"),
+    ({"phone_battery_charging": True, "phone_battery_full": True}, "87 %, fully charged"),
+    ({"phone_battery_charging": False, "phone_battery_full": False}, "87 %"),
+    ({"phone_battery_charging": None, "phone_battery_full": None}, "87 %"),
+    ({"phone_battery_charging": "yes", "phone_battery_full": 1}, "87 %"),
+])
+def test_phone_status_fields_add_the_charging_state(extra, battery) -> None:
+    status = BackendStatus.from_dict({
+        "phone_battery_level": 87, "phone_battery_source": "gatt", **extra,
+    })
+    assert phone_status_fields(status) == [("Battery", battery)]
+
+
+def test_charging_without_a_battery_level_still_shows() -> None:
+    status = BackendStatus.from_dict({"phone_battery_charging": True})
+    assert phone_status_fields(status) == [("Battery", "charging")]
+
+
 def test_phone_status_labels_and_values_are_translatable(monkeypatch) -> None:
     from blueferry import models
     from blueferry.ui import status_presenter
@@ -559,7 +598,36 @@ def test_cli_phone_status_json_has_exactly_the_phone_keys(monkeypatch) -> None:
         "phone_battery_level": 100, "phone_battery_source": None,
         "phone_signal_strength": None, "phone_network_name": None,
         "phone_network_status": None,
+        "phone_battery_charging": None, "phone_battery_full": None,
     }
+
+
+def test_cli_phone_status_shows_charging_next_to_the_battery(monkeypatch) -> None:
+    charging = _invoke(monkeypatch, _StatusClient(
+        phone_battery_level=81, phone_battery_source="gatt",
+        phone_usb_charging="matched", phone_battery_charging=True, phone_battery_full=False,
+    ))
+    assert "Battery: 81 %, charging" in charging.output
+    full = _invoke(monkeypatch, _StatusClient(
+        phone_usb_charging="matched", phone_battery_charging=False, phone_battery_full=True,
+    ))
+    assert "Battery: fully charged" in full.output
+    assert "Phone status unknown" not in full.output
+    as_json = _invoke(monkeypatch, _StatusClient(
+        phone_usb_charging="matched", phone_battery_charging=True, phone_battery_full=False,
+    ), "--json")
+    assert json.loads(as_json.output)["phone_battery_charging"] is True
+    assert "phone_usb_charging" not in json.loads(as_json.output)
+
+
+def test_cli_phone_status_names_the_missing_usb_tools(monkeypatch) -> None:
+    result = _invoke(monkeypatch, _StatusClient(
+        phone_battery_level=81, phone_usb_charging="unavailable",
+    ))
+    assert "Battery: 81 %\n" in result.output
+    assert "Charging over USB:" in result.output and "libimobiledevice" in result.output
+    quiet = _invoke(monkeypatch, _StatusClient(phone_battery_level=81))
+    assert "Charging over USB" not in quiet.output
 
 
 def test_cli_phone_status_saves_the_warning(monkeypatch) -> None:
