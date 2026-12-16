@@ -45,6 +45,16 @@ Die Dokumente im Wurzelverzeichnis des Repositorys sind maßgeblich. Diese
 Seiten bieten einen Einstieg und verlinken darauf, statt sie zu kopieren.
 Issues, Pull Requests und Commit-Nachrichten bitte auf Englisch.
 
+## Verwandte Projekte
+
+Von anderen gepflegt, außerhalb dieses Repositorys.
+
+- [bluedinghy](https://github.com/vbonduro/bluedinghy) von vbonduro: eine
+  Rust-Bibliothek, die über die D-Bus-API eines laufenden BlueFerry
+  Nachrichten sendet und empfängt, für eigene Dienste und Bots. Kein
+  Plugin: Plugins ergänzen Karten, Fotos und „Send to“-Ziele und haben
+  keinen Zugriff auf Nachrichten.
+
 ## Aufbau des Repositorys
 
 | Pfad | Inhalt |

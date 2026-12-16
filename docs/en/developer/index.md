@@ -41,6 +41,16 @@ flowchart LR
 The documents in the repository root are authoritative. These pages give an
 entry point and link to them rather than copying them.
 
+## Related projects
+
+Maintained by others, outside this repository.
+
+- [bluedinghy](https://github.com/vbonduro/bluedinghy) by vbonduro: a Rust
+  library that sends and receives messages through a running BlueFerry over
+  its [D-Bus API](dbus-api.md), for building services and bots. Not a
+  plugin: [plugins](plugins.md) add cards, photos and "Send to" targets and
+  have no access to messages.
+
 ## Repository layout
 
 | Path | Content |
