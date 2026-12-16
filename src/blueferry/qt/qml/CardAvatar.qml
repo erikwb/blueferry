@@ -8,6 +8,7 @@ import org.kde.kirigami as Kirigami
 Item {
     id: avatar
     property string initials: ""
+    property string displayName: ""
     property string source: ""
     readonly property bool photoReady: photo.status === Image.Ready
 
@@ -18,7 +19,8 @@ Item {
         anchors.fill: parent
         radius: width / 2
         visible: !avatar.photoReady && avatar.initials !== ""
-        color: Qt.alpha(Kirigami.Theme.highlightColor, 0.25)
+        color: Qt.hsla((avatar.displayName.length * 0.17
+            + (avatar.displayName.charCodeAt(0) || 0) * 0.31) % 1, 0.68, 0.54, 0.22)
         Controls.Label {
             anchors.centerIn: parent
             text: avatar.initials

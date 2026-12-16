@@ -26,8 +26,8 @@ flowchart LR
   exact to 1 %. With calls on and no LE value, the hands-free value (20 %
   steps, shown as "about") is used instead.
 - **Signal and network**: only with calls on, from oFono.
-- **Qt**: a small battery (and signal) indicator next to "Conversations";
-  hover for the network name.
+- In **Qt**, click the phone button in the header to see battery and signal.
+  Hover over the indicator for the network name.
 - **GTK**: battery, signal and network on the phone card above the tabs;
   hover for all values.
 - **Terminal client, Quickshell header**: battery and signal are added to

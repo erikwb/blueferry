@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from blueferry.time_display import format_message_timestamp
+from blueferry.time_display import format_message_timestamp, inbox_timestamp
 
 NOW = datetime(2026, 8, 9, 14, 30, tzinfo=timezone.utc)
 
@@ -26,6 +26,13 @@ NOW = datetime(2026, 8, 9, 14, 30, tzinfo=timezone.utc)
 )
 def test_human_calendar_labels(value: str, expected: str) -> None:
     assert format_message_timestamp(value, now=NOW) == expected
+
+
+def test_inbox_shows_the_time_today_and_the_day_for_older_messages():
+    assert inbox_timestamp("2026-08-09T13:05:00Z", now=NOW) == "1:05 PM"
+    assert inbox_timestamp("2026-08-08T23:15:00Z", now=NOW) == "Yesterday"
+    assert inbox_timestamp("2025-01-01T00:00:00Z", now=NOW) == "Jan 1, 2025"
+    assert inbox_timestamp("", now=NOW) == ""
 
 
 def _strftime_names_are_english() -> bool:

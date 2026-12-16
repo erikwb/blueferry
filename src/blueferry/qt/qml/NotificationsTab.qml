@@ -16,12 +16,27 @@ ColumnLayout {
     readonly property var info: tab.bridge.notificationsInfo || ({})
     readonly property string optInHint: (tab.bridge.featureHints || {}).notifications || ""
     readonly property var rows: tab.bridge.notifications || []
+    property bool pinnedOnly: false
+    readonly property bool canPin: tab.rows.some(row => row.can_pin)
+    readonly property var pinned: tab.rows.filter(row => row.pinned)
+    onCanPinChanged: if (!canPin) pinnedOnly = false
     // Placeholder and content notice (phone_link_view.notifications_view).
     readonly property var view: tab.bridge.notificationsView(tab.info, tab.optInHint) || ({})
     spacing: 0
 
     SectionHeader {
         text: qsTr("Notifications")
+        hideText: tab.canPin && tab.width < Kirigami.Units.gridUnit * 20
+        FilterBar {
+            visible: tab.canPin
+            options: [
+                {key: "all", label: qsTr("All"), objectName: "allNotifications"},
+                {key: "pinned", label: qsTr("Pinned (%1)").arg(tab.pinned.length),
+                 objectName: "pinnedNotifications"}
+            ]
+            current: tab.pinnedOnly ? "pinned" : "all"
+            onPicked: key => tab.pinnedOnly = key === "pinned"
+        }
         Controls.ToolButton {
             objectName: "notificationsRefresh"
             icon.name: "view-refresh"
@@ -69,25 +84,42 @@ ColumnLayout {
     }
 
     Controls.ScrollView {
+        Layout.leftMargin: Kirigami.Units.smallSpacing
+        Layout.rightMargin: Kirigami.Units.smallSpacing
         Layout.fillWidth: true
         Layout.fillHeight: true
         Controls.ScrollBar.horizontal.policy: Controls.ScrollBar.AlwaysOff
 
         ListView {
             id: notificationList
-            model: tab.rows
+            objectName: "notificationList"
+            model: tab.pinnedOnly ? tab.pinned : tab.rows
             clip: true
+            spacing: Kirigami.Units.smallSpacing
+            topMargin: Kirigami.Units.smallSpacing
+            bottomMargin: topMargin
 
             delegate: ListRow {
                 id: row
                 required property var modelData
                 readonly property bool pinned: row.modelData.pinned === true
                 partPrefix: "notification"
-                iconName: "preferences-desktop-notification"
+                avatarSize: Kirigami.Units.gridUnit * 2
+                leading: Component {
+                    CardAvatar {
+                        displayName: row.title
+                        initials: (Array.from(row.title.trim())[0] || "").toUpperCase()
+                    }
+                }
+                highlighted: row.pinned
+                wrapSubtitle: true
+                bodyLines: row.expanded ? 1000 : 3
+                property bool expanded: false
+                onClicked: expanded = !expanded
                 // Pinned rows carry a pin badge; removed and muted ones are dimmed.
                 badgeIcon: row.pinned ? "pin" : ""
                 dimmed: row.modelData.removed === true || row.modelData.muted === true
-                pinActions: row.pinned
+                pinActions: true
                 title: row.modelData.app
                 bold: true
                 meta: row.modelData.time
@@ -119,9 +151,16 @@ ColumnLayout {
                 anchors.centerIn: parent
                 visible: notificationList.count === 0
                 dimmed: tab.optInHint !== ""
-                icon.name: "notifications"
-                text: tab.view.title || ""
-                explanation: tab.view.explanation || ""
+                icon.name: tab.pinnedOnly ? "pin" : "notifications"
+                text: tab.pinnedOnly ? qsTr("No pinned notifications") : tab.view.title || ""
+                explanation: tab.pinnedOnly ? qsTr("Pin a notification to keep it here.")
+                    : tab.view.explanation || ""
+                helpfulAction: tab.pinnedOnly ? showAll : null
+                Kirigami.Action {
+                    id: showAll
+                    text: qsTr("Show All Notifications")
+                    onTriggered: tab.pinnedOnly = false
+                }
             }
         }
     }

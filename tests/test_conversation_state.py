@@ -10,6 +10,8 @@ from blueferry.conversation_state import (
     ConversationState,
     ParticipantDraft,
     ReplyDisposition,
+    ReplyDrafts,
+    thread_preview,
 )
 from blueferry.models import BackendStatus, Thread, ThreadMessage
 
@@ -45,6 +47,29 @@ def _thread(
         unexpected_sender="Casey" if roster_changed else "",
         roster_warning_id="route:casey" if roster_changed else "",
     )
+
+
+def test_drafts_stay_with_the_exact_conversation_until_sent_or_removed() -> None:
+    drafts = ReplyDrafts()
+    assert drafts.switch("a", "") == ""
+    assert drafts.switch("b", "  hi\nthere ") == ""
+    assert drafts.has("a")
+    assert not drafts.sent("a", "an earlier version", "new")
+    assert drafts.switch("a", "new") == "  hi\nthere "
+    assert not drafts.sent("b", "new", "new")
+    assert not drafts.has("b")
+    assert drafts.switch("b", "another reply") == ""
+    drafts.retain([_thread("b")])
+    assert drafts.switch("a", "") == ""
+
+
+def test_inbox_preview_identifies_the_speaker_and_collapses_whitespace() -> None:
+    thread = _thread("a", handle="1", group=True)
+    last = replace(thread.messages[0], sender="Sam", body="yes\n  please")
+    assert thread_preview(replace(thread, messages=(last,))) == "Sam: yes please"
+    outgoing = replace(last, outgoing=True)
+    assert thread_preview(replace(thread, messages=(outgoing,))) == "You: yes please"
+    assert thread_preview(replace(thread, messages=(last,), is_group=False)) == "yes please"
 
 
 def test_partial_snapshot_preserves_successful_state_and_selection() -> None:

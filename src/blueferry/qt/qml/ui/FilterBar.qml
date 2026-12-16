@@ -9,6 +9,7 @@ import QtQuick.Controls as Controls
 Row {
     id: bar
     property var options: []
+    property real segmentWidth: 0
     property string current: ""
     signal picked(string key)
     spacing: 0
@@ -22,6 +23,8 @@ Row {
             required property int index
             objectName: segment.modelData.objectName || ("filter_" + segment.modelData.key)
             text: segment.modelData.label
+            width: bar.segmentWidth || implicitWidth
+            flat: bar.segmentWidth > 0
             checkable: true
             checked: bar.current === segment.modelData.key
             autoExclusive: true

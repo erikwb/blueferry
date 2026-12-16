@@ -204,7 +204,7 @@ def notifications_reply(
     for record in records:
         # One record at a time: the pin fields always belong to the row built
         # from the same record, even when the shared presenter skips one.
-        shown = phone_link_view.notification_rows([record])
+        shown = phone_link_view.notification_rows([record], content=info["content"] is True)
         if not shown:
             continue
         row = shown[0]
