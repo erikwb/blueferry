@@ -1657,6 +1657,9 @@ def test_plugin_glance_chips_sit_in_the_phone_card_header(qml_engine, settings_w
     window, bridge = settings_window
     card = window.findChild(QObject, "phoneCard")
     chips = card.findChild(QObject, "pluginGlanceChips")
+    # The chips live in the phone panel, which the header button opens.
+    _settings_object(window, "messagesPage").setProperty("cardOpen", True)
+    QGuiApplication.processEvents()
     assert chips is not None and chips.property("visible") is False
     rows = surfaces.glance_rows([surfaces.PluginCard("io.example.buds", "Buds", True, "", [
         CardItem("buds", "Buds Pro", icon="audio-headphones", glance="90 %")])])

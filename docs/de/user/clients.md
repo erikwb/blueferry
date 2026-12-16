@@ -405,7 +405,7 @@ kopiert seinen Pfad.
 | | Qt | GTK | TUI | Quickshell | CLI |
 |---|---|---|---|---|---|
 | Plugin-Karten mit ihren Knöpfen | ✓ | ✓ | ✓ iPhone-Übersicht | ✓ From Plugins, ohne Knöpfe, die Dateien senden | ✓ `blueferry cards` |
-| Plugin-Stände auf einen Blick (Symbol und Stand neben dem iPhone-Akku) | ✓ Telefon-Karte, unter dem Akku | ✓ Kartenstreifen, auch bei zugeklapptem Plugins & Tools | ✓ eine Textzeile in der iPhone-Übersicht; nicht in der Statuszeile des Hauptfensters, die dafür Plugins im Hintergrund starten müsste | ✓ eine Textzeile in der Kopfzeile, ohne Symbole (das Panel lädt kein Symbolthema) | ✓ `blueferry cards` hängt `[Stand]` an die Zeile des Eintrags |
+| Plugin-Stände auf einen Blick (Symbol und Stand neben dem iPhone-Akku) | ✓ Telefon-Bereich, unter dem Akku (sichtbar mit dem Bereich) | ✓ Kartenstreifen, auch bei zugeklapptem Plugins & Tools | ✓ eine Textzeile in der iPhone-Übersicht; nicht in der Statuszeile des Hauptfensters, die dafür Plugins im Hintergrund starten müsste | ✓ eine Textzeile in der Kopfzeile, ohne Symbole (das Panel lädt kein Symbolthema) | ✓ `blueferry cards` hängt `[Stand]` an die Zeile des Eintrags |
 | Plugins verwalten und einstellen | ✓ | ✓ | ✓ Settings › Plugins | — | ✓ `blueferry plugins` |
 | Send to… | ✓ | ✓ | ✓ Dateipfade | — | ✓ `blueferry send` |
 | Dateien auf das Fenster oder einen Karteneintrag ziehen | ✓ | ✓ | — ein Terminal bekommt keine Dateien gezogen | — | — |

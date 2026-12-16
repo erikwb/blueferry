@@ -397,7 +397,7 @@ enabled) lists the newest items of that plugin; Enter opens one in your image vi
 | | Qt | GTK | TUI | Quickshell | CLI |
 |---|---|---|---|---|---|
 | Plugin cards with their buttons | ✓ | ✓ | ✓ iPhone overview | ✓ From Plugins, without buttons that send files | ✓ `blueferry cards` |
-| Plugin levels at a glance (icon and level next to the iPhone's battery) | ✓ phone card, under the battery | ✓ card strip, also with Plugins & Tools folded | ✓ one text line in the iPhone overview; not in the main status line, which would have to start plugins in the background | ✓ one text line in the header, no icons (the panel loads no icon theme) | ✓ `blueferry cards` ends the item's line with `[level]` |
+| Plugin levels at a glance (icon and level next to the iPhone's battery) | ✓ phone panel, under the battery (shown with the panel) | ✓ card strip, also with Plugins & Tools folded | ✓ one text line in the iPhone overview; not in the main status line, which would have to start plugins in the background | ✓ one text line in the header, no icons (the panel loads no icon theme) | ✓ `blueferry cards` ends the item's line with `[level]` |
 | Plugin management and settings | ✓ | ✓ | ✓ Settings › Plugins | — | ✓ `blueferry plugins` |
 | Send to… | ✓ | ✓ | ✓ file paths | — | ✓ `blueferry send` |
 | Dropping files on the window or a card item | ✓ | ✓ | — a terminal gets no file drops | — | — |

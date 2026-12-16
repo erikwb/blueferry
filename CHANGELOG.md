@@ -9,7 +9,7 @@
   as "100 %" (at most 20 characters). The clients show the item's icon and
   that level next to the iPhone's battery, so an accessory plugin's
   AirPods or watch battery stays in sight while **Plugins & Tools** is
-  folded: GTK in the card strip, Qt under the battery on the phone card,
+  folded: GTK in the card strip, Qt under the battery in the phone panel,
   the terminal client as one line in the iPhone overview, Quickshell as
   one line in the header, and `blueferry cards` after the item. At most
   two per plugin and four in all, in card order; they come with the card

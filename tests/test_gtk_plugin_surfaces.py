@@ -655,6 +655,9 @@ def _exercise_glances():
     # Folded panel: the chips are still there.
     assert not window.extras.get_reveal_child()
     assert glances.get_visible() and glances.get_mapped()
+    # The phone reports no battery here (calls off): the strip shows anyway.
+    assert not window.phone_card.status_chips.get_visible()
+    assert window.phone_card.status_box.get_visible()
     assert [chip.get_tooltip_text() for chip in glances.chips] == [
         "<b>Buds Pro</b>\nLeft 90 % · Right 80 %", "Case", "Watch"]
     assert _labels(glances) == ["<i>90 %</i>", "55 %", "100 %"]
