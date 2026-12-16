@@ -860,7 +860,14 @@ A change to these rules has to be made in both places.
   main-loop iteration. The opt-in charging state over USB (`usb_charging.py`)
   joins the same keys as `phone_usb_charging` (a state word) and the
   booleans `phone_battery_charging`/`phone_battery_full`, independent of the
-  Bluetooth link. The unit's `RestrictAddressFamilies=AF_UNIX` rules out a
+  Bluetooth link. Its `BatteryCurrentCapacity` (0-100, read with each
+  probe, dropped when the state leaves `matched` or after three minutes
+  without a refresh) is the battery level with source `usb` when no LE
+  level is known, ahead of HFP; the daemon decides this in
+  `_phone_status`, so clients need no code of their own (any source but
+  `hfp` is exact). The low-battery warning stays quiet while the phone
+  charges on the cable, and the USB level does not mute the later HFP
+  steps the way a seen LE level does. The unit's `RestrictAddressFamilies=AF_UNIX` rules out a
   netlink uevent socket, so a plug-in is noticed by a 5 s sysfs check on the
   feature's worker, which runs only while the feature is on. The opt-in low-battery warning (saved in
   `settings.json`, `Messages1.SetPhoneBatteryWarning`) goes to sinks through

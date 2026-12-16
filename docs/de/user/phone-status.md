@@ -23,8 +23,10 @@ flowchart LR
   mit der Quelle „GATT Battery Service“), übernimmt BlueFerry diesen Wert und
   überlässt das Merkmal BlueZ; sonst liest BlueFerry es einmal und verfolgt
   danach selbst die Benachrichtigungen. Auf 1 %
-  genau. Sind
-  Anrufe an und es gibt keinen LE-Wert, wird der Freisprech-Wert verwendet
+  genau. Ohne LE-Wert springt der über USB gelesene Wert ein, solange das
+  iPhone an diesem Computer steckt (optional, siehe
+  [Laden über USB](#laden-uber-usb-optional); ebenfalls genau). Erst dann
+  wird bei eingeschalteten Anrufen der Freisprech-Wert verwendet
   (20-%-Schritte, als „etwa“ angezeigt).
 - **Empfang und Netz**: nur mit eingeschalteten Anrufen, von oFono.
 - **Qt**: eine kleine Akku- (und Empfangs-)Anzeige neben „Conversations“;
@@ -85,6 +87,16 @@ Quickshell-Kopfzeile und `blueferry phone-status` als Wort).
   libimobiledevice tut, wenn es nach einem Wert gefragt wird.
 - Lädt das iPhone woanders (Netzteil, MagSafe, anderer Computer) oder an
   einem reinen Ladekabel, sagt die Funktion nichts.
+- **Genauer Akkustand über das Kabel**: Dieselbe Antwort enthält den
+  Akkustand in Prozent. Hat Bluetooth keinen genauen Wert (die LE-Verbindung
+  ist gescheitert, oder es gibt nur die Freisprech-Stufen), zeigt jeder
+  Client stattdessen diesen, genau und ohne „etwa“ (`phone_battery_source`
+  `usb`). Ein genauer LE-Wert gewinnt immer. Er verschwindet mit dem Kabel
+  (bei der nächsten Prüfung, innerhalb von Sekunden) und wird etwa einmal
+  pro Minute neu gelesen; ein Wert, der drei Minuten lang nicht erneuert
+  wird, fällt weg.
+- Solange das iPhone am Kabel dieses Computers lädt (oder voll ist),
+  bleibt die Warnung bei niedrigem Akku stumm.
 
 ## Einstellungen
 
@@ -102,7 +114,8 @@ BLUEFERRY_PHONE_BATTERY_LOW_PERCENT=20      # 0-80, Standard 20
   (BlueZ 5.87 hatte einen Battery Level von 91 % zwischengespeichert).
   BlueFerrys Lesepfad ist nur gegen Attrappen getestet; melde dich bitte,
   wenn dein Telefon nichts anzeigt.
-- Der Akkustand erscheint nur, solange das iPhone verbunden ist.
+- Der Akkustand erscheint nur, solange das iPhone verbunden ist (oder, mit
+  Laden über USB, an diesem Computer steckt).
 - Über die Freisprech-Verbindung bewegen sich Akku und Empfang in
   20-%-Schritten. Bluetooth überträgt keinen Ladezustand; BlueFerry kann ihn
   nur zeigen, solange das iPhone an diesem Computer steckt (siehe
@@ -115,7 +128,9 @@ BLUEFERRY_PHONE_BATTERY_LOW_PERCENT=20      # 0-80, Standard 20
 - Sobald der genaue LE-Wert bekannt ist, lösen die 20-%-Stufen der
   Freisprechverbindung die Warnung nicht mehr aus, solange das Telefon
   verbunden bleibt. Ein Akku mit 23 % warnt also nie als „20 %“, wenn der
-  LE-Wert kurz wegfällt.
+  LE-Wert kurz wegfällt. Der über USB gelesene Wert zählt hier nicht: Nach
+  dem Abstecken warnen die Freisprech-Stufen wie bisher (einmal pro
+  Entladung, Ein- und Ausstecken wiederholt die Warnung also nicht).
 - Änderungen erreichen die Clients höchstens alle 10 Sekunden.
 
 ## Datenschutz
@@ -128,6 +143,7 @@ BLUEFERRY_PHONE_BATTERY_LOW_PERCENT=20      # 0-80, Standard 20
   oder liefert sie nie.
 - Logs enthalten nie die Werte oder den Netznamen.
 - Laden über USB: Die Clients bekommen nur den Zustand und zwei Ja/Nein-Werte
-  (`phone_usb_charging`, `phone_battery_charging`, `phone_battery_full`).
+  (`phone_usb_charging`, `phone_battery_charging`, `phone_battery_full`),
+  dazu den Akkustand als `phone_battery_level`, solange er einspringt.
   Seriennummer (UDID), Adressen und Name des iPhones, die die Werkzeuge
   ausgeben, werden nie gespeichert, geloggt oder weitergegeben.

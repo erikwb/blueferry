@@ -23,8 +23,10 @@ flowchart LR
   `Battery1` with the source "GATT Battery Service"), BlueFerry uses that
   value and leaves the characteristic to BlueZ; otherwise BlueFerry reads it
   once and follows its notifications itself. This is
-  exact to 1 %. With calls on and no LE value, the hands-free value (20 %
-  steps, shown as "about") is used instead.
+  exact to 1 %. Without an LE value, the level read over USB fills in while
+  the iPhone is plugged into this computer (opt-in, see
+  [Charging over USB](#charging-over-usb-optional); also exact). Only then,
+  with calls on, the hands-free value (20 % steps, shown as "about") is used.
 - **Signal and network**: only with calls on, from oFono.
 - In **Qt**, click the phone button in the header to see battery and signal.
   Hover over the indicator for the network name.
@@ -82,6 +84,15 @@ terminal client, Quickshell header and `blueferry phone-status` as words).
   `ideviceinfo` does when it is asked for a value.
 - It says nothing while the iPhone charges anywhere else (a wall charger,
   MagSafe, another computer), nor over a charge-only cable.
+- **Exact battery level over the cable**: the same answer carries the
+  battery level in percent. When Bluetooth has no exact level (the LE link
+  failed, or only the hands-free steps are there), every client shows this
+  one instead, exact and without "about" (`phone_battery_source` `usb`). An
+  exact LE level always wins. It disappears with the cable (on the next
+  check, within seconds) and is read again about once a minute; a value
+  that is not refreshed for three minutes is dropped.
+- While the iPhone charges (or is full) on this computer's cable, the
+  low-battery warning stays quiet.
 
 ## Settings
 
@@ -98,7 +109,8 @@ BLUEFERRY_PHONE_BATTERY_LOW_PERCENT=20      # 0-80, default 20
 - Verified so far: an iPhone on iOS 27 exposes the Battery Service over LE
   (BlueZ 5.87 cached a Battery Level of 91 %). BlueFerry's reading path is
   tested against fakes only; please report if your phone shows nothing.
-- The battery is shown only while the iPhone is connected.
+- The battery is shown only while the iPhone is connected (or, with
+  Charging over USB, plugged into this computer).
 - Over the hands-free link the battery moves in 20 % steps and the signal
   too. Bluetooth carries no charging state at all; BlueFerry can only show
   it while the iPhone is plugged into this computer (see
@@ -110,7 +122,9 @@ BLUEFERRY_PHONE_BATTERY_LOW_PERCENT=20      # 0-80, default 20
   phone is still low.
 - Once the exact LE level was seen, the 20 % hands-free steps no longer
   trigger the warning while the phone stays connected, so a battery at 23 %
-  never warns as "20 %" when the LE level briefly drops out.
+  never warns as "20 %" when the LE level briefly drops out. The level read
+  over USB does not count here: after unplugging, the hands-free steps warn
+  as before (once per discharge, so plugging in and out does not repeat it).
 - Changes reach the clients at most every 10 seconds.
 
 ## Privacy
@@ -123,6 +137,7 @@ BLUEFERRY_PHONE_BATTERY_LOW_PERCENT=20      # 0-80, default 20
   returns it.
 - Logs never contain the levels or the operator name.
 - Charging over USB: the clients get only the state and two yes/no values
-  (`phone_usb_charging`, `phone_battery_charging`, `phone_battery_full`).
+  (`phone_usb_charging`, `phone_battery_charging`, `phone_battery_full`),
+  plus the level as `phone_battery_level` while it is the fallback.
   The iPhone's serial (UDID), addresses and name, which the tools print, are
   never stored, logged or passed on.

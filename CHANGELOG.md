@@ -18,6 +18,11 @@
   another device never makes BlueFerry show it: only the paired iPhone,
   recognised by its Bluetooth address, counts. `GetStatus` gains
   `phone_usb_charging`, `phone_battery_charging` and `phone_battery_full`.
+  When Bluetooth has no exact battery level (the LE link failed, or only
+  the 20 % hands-free steps are there), every client shows the exact level
+  read over the cable instead (`phone_battery_source` `usb`, no "about");
+  an exact LE level still wins, and the value goes with the cable. No
+  low-battery warning while the phone charges on this computer's cable.
 
 - Clicking a Messages popup opens the conversation with the reply field
   focused in Quickshell, Qt and GTK. Existing drafts stay in place.

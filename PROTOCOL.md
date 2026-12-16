@@ -1232,7 +1232,11 @@ Verified on hardware (iPhone 15, iOS 27.3, libimobiledevice 1.3.0, usbmuxd
 The opt-in `usb_charging` follows from that: a device counts only when its
 lockdown `BluetoothAddress`, normalized, equals the configured phone's and
 exactly one device matches; `BatteryIsCharging` and `FullyCharged` become
-`phone_battery_charging` and `phone_battery_full`. Not verified on
+`phone_battery_charging` and `phone_battery_full`, and
+`BatteryCurrentCapacity` (only 0-100) becomes the battery level with source
+`usb` whenever no LE level is known. On the iPhone 15 it read 82 while the
+LE link failed repeatedly (`ReadValue` failed, the LE bearer did not
+connect) and the HFP indicator gave only the step "about 100 %". Not verified on
 hardware: the daemon running these tools inside the shipped systemd unit
 (`ProtectSystem=strict`, `PrivateDevices=true`, `RestrictAddressFamilies=AF_UNIX`;
 usbmuxd's socket under `/run` and sysfs should stay reachable), the
