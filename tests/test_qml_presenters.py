@@ -4201,6 +4201,33 @@ Item {
       wait(50);
       keyClick(Qt.Key_Down);
       compare(root.selectedThreadKey, "thread:0", "Down starts at the first thread");
+
+      // Omarchy launches the activation helper. The running bridge forwards
+      // its handle even if ListThreads has not caught up with the popup.
+      composer.text = "parked";
+      threadSearch.forceActiveFocus();
+      backendBridge.eventReceived("open-message", "new");
+      wait(20);
+      verify(!editor.activeFocus, "do not type into the previous conversation");
+      threads[3].messages = [{handle: "new", body: "Hello", sender: "Person 3"}];
+      backendBridge.response("threads", root.threadsRequestId, threads);
+      wait(50);
+      compare(root.selectedThreadKey, "thread:3");
+      verify(editor.activeFocus, "a delayed message must focus the text area");
+      keyClick(Qt.Key_A);
+      compare(composer.text, "a");
+      threadList.forceActiveFocus();
+      root.reload();
+      backendBridge.response("threads", root.threadsRequestId, threads);
+      wait(20);
+      verify(threadList.activeFocus, "a refresh must not steal focus");
+      backendBridge.eventReceived("open-message", "new");
+      wait(20);
+      keyClick(Qt.Key_B);
+      compare(composer.text, "ab", "repeat click preserves the draft and focuses it");
+      root.selectedThreadKey = "thread:0";
+      compare(composer.text, "parked");
+      threadList.forceActiveFocus();
       root.selectedThreadKey = "";
       keyClick(Qt.Key_Up);
       compare(root.selectedThreadKey, "thread:19", "Up starts at the last thread");
@@ -6044,6 +6071,21 @@ def test_notifications_tab_loads_while_shown_and_renders_plain_text(qml_engine, 
     assert _settings_object(window, "notificationContentHint").property("visible") is True
     source = (ROOT / "src/blueferry/qt/qml/NotificationsTab.qml").read_text()
     assert source.count("Controls.Label {") == source.count("textFormat: Text.PlainText")
+    records = [
+        dict(app="Mail", time="", body="", key="a", can_pin=True, pinned=True),
+        dict(app="Chat", time="", body="", key="b", can_pin=True, pinned=False),
+    ]
+    _bridge.setProperty("notifications", records)
+    QTest.qWait(30)
+    listing = _settings_object(window, "notificationList")
+    assert listing.property("count") == 2
+    _click_control(window, _visual_find(window.contentItem(), "pinnedNotifications", qml_engine))
+    assert listing.property("count") == 1
+    _bridge.setProperty("notifications", records[1:])
+    QGuiApplication.processEvents()
+    assert placeholder.property("text") == "No pinned notifications"
+    _click_control(window, _visual_find(window.contentItem(), "allNotifications", qml_engine))
+    assert listing.property("count") == 1
 
     _evaluate(qml_engine, "testWindow.currentTab = testWindow.messagesTab")
     QGuiApplication.processEvents()
@@ -6078,6 +6120,28 @@ def test_dial_field_preserves_invalid_input_and_never_offers_a_call(
     assert not [call for call in calls if call["method"] == "dialCall"]
     QMetaObject.invokeMethod(dialog, "close")
     _wait_closed(dialog)
+
+
+def test_notification_focuses_reply_after_loading_and_on_repeat(qml_engine, settings_window):
+    window, bridge = settings_window
+    window.requestActivate()
+    window.setProperty("currentTab", 3)
+    bridge.messageOpenRequested.emit("new")
+    bridge.setProperty("threads", [{
+        "key": "one", "name": "Alice", "recipients": ["alice@example.org"],
+        "messages": [{"handle": "new", "body": "Hello", "sender": "Alice"}],
+        "is_group": False, "reply_ready": True, "starred": False,
+    }])
+    QTest.qWait(40)
+    editor = _settings_object(window, "messageComposer")
+    assert window.property("selectedThreadKey") == "one"
+    QTest.keyClick(window, Qt.Key_A)
+    assert editor.property("text") == "a"
+    _settings_object(window, "sendButton").forceActiveFocus()
+    bridge.messageOpenRequested.emit("new")
+    QTest.qWait(20)
+    QTest.keyClick(window, Qt.Key_B)
+    assert editor.property("text") == "ab"
 
 
 @pytest.mark.parametrize("tab", [1, 2])
@@ -6825,6 +6889,20 @@ def test_photos_tab_loads_while_shown_and_hints_without_a_plugin(qml_engine, set
     assert _settings_object(window, "photosGrid").property("enabled") is True
     assert _settings_object(window, "photosRefresh").property("enabled") is True
     assert _settings_object(window, "photosBusyIndicator").property("running") is False
+    grid = _settings_object(window, "photosGrid")
+    window.resize(420, 680)
+    QTest.qWait(40)
+    assert grid.property("columns") == 2
+    assert 0 <= grid.width() - grid.property("cellWidth") * 2 < 2
+    tab = _settings_object(window, "photosTab")
+    tab.setProperty("filter", "videos")
+    assert grid.property("count") == 1
+    _evaluate(qml_engine, """testBridge.photos = Object.assign({}, testBridge.photos,
+        {items: [testBridge.photos.items[0]]})""")
+    assert placeholder.property("text") == "No videos"
+    action = _settings_object(window, "showAllPhotos")
+    QMetaObject.invokeMethod(action, "trigger")
+    assert tab.property("filter") == "all" and grid.property("count") == 1
 
     _evaluate(qml_engine, "testWindow.currentTab = testWindow.messagesTab")
     QGuiApplication.processEvents()
@@ -7788,6 +7866,14 @@ def test_quickshell_notification_list_pins_rows_and_dims_removed_and_muted_ones(
     assert error.property("visible") is True
     assert error.property("text") == "This notification is no longer in the list."
 
+    _quickshell_press(page.findChild(QObject, "pinnedNotifications"))
+    _settle()
+    assert len(_quickshell_items(page, "notificationPin0")) == 1
+    assert not _quickshell_items(page, "notificationPin1")
+    _quickshell_press(page.findChild(QObject, "allNotifications"))
+    _settle()
+    assert len(_quickshell_items(page, "notificationPin1")) == 1
+
     # An older daemon without keys: no pin control at all.
     page.setProperty("notificationList", notifications_reply({
         "enabled": True, "content": True, "notifications": [{"app_name": "Mail"}],
@@ -8092,12 +8178,66 @@ Item {
     assert "ReferenceError" not in log and "TypeError" not in log, log
 
 
+def test_hyprland_activation_waits_only_for_our_window(qml_engine, tmp_path):
+    # Model the two Quickshell singletons on an offscreen display. The window
+    # may already be known or arrive with the compositor's asynchronous reply.
+    (tmp_path / "qmldir").write_text(
+        "singleton Hyprland 1.0 Hyprland.qml\nsingleton Quickshell 1.0 Quickshell.qml\n"
+    )
+    (tmp_path / "Quickshell.qml").write_text(
+        "pragma Singleton\nimport QtQuick\nQtObject { property int processId: 65 }"
+    )
+    (tmp_path / "Hyprland.qml").write_text("""pragma Singleton
+import QtQuick
+QtObject {
+    property bool ready: false
+    property int calls: 0
+    property var toplevels: ({values: [
+        {lastIpcObject: {pid: 66}, wayland: {activate: () => calls += 100}},
+        {lastIpcObject: {pid: 65}, wayland: ready ? {activate: () => calls++} : null}
+    ]})
+    function refreshToplevels() {}
+}""")
+    source = (ROOT / "data/quickshell/HyprlandFocus.qml").read_text()
+    (tmp_path / "HyprlandFocus.qml").write_text(
+        source.replace("import Quickshell\nimport Quickshell.Hyprland", "")
+    )
+    component = QQmlComponent(qml_engine)
+    component.setData(b"""import QtQuick
+        HyprlandFocus {
+            property int calls: Hyprland.calls
+            property bool available: false
+            onAvailableChanged: Hyprland.ready = available
+        }""", QUrl.fromLocalFile(str(tmp_path / "Test.qml")))
+    assert not component.isError(), component.errorString()
+    focus = component.create()
+    try:
+        focus.activate()
+        _settle()
+        assert focus.property("calls") == 0
+        focus.setProperty("available", True)
+        _settle()
+        assert focus.property("calls") == 1
+        focus.activate()
+        _settle()
+        assert focus.property("calls") == 2
+        focus.setProperty("available", False)
+        focus.activate()
+        QTest.qWait(600)
+        focus.setProperty("available", True)
+        _settle()
+        assert focus.property("calls") == 2
+    finally:
+        focus.deleteLater()
+
+
 def test_quickshell_empty_activation_only_presents_the_window(qml_engine) -> None:
     source = (ROOT / "data/quickshell/shell.qml").read_text()
     functions = _qml_functions(source, ("openMessage",))
     script = '''(function() {
         var calls = [];
-        var pendingMessageHandle = "earlier";
+        var pendingMessageHandle = "earlier", pendingThreadKey = "";
+        var threadList = {forceActiveFocus: function() {}};
         function presentWindow() { calls.push("present"); }
         function selectMessage(handle) { calls.push("select:" + handle); return false; }
         function reload() { calls.push("reload"); }

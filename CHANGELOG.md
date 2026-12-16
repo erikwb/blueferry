@@ -4,6 +4,12 @@
 
 ### Added
 
+- Clicking a Messages popup opens the conversation with the reply field
+  focused in Quickshell, Qt and GTK. Existing drafts stay in place.
+- Filter recent notifications to **Pinned** in all four clients. Click a
+  long entry in GTK or Qt to expand it. The photo grids mark videos and
+  downloaded originals, and the terminal keeps your selection when filtering.
+
 - Contact cards put calling and messaging within easy reach. Quickshell
   remembers your place when you go back to search results.
 - Qt scrolls to incoming calls, GTK labels call controls when space allows,

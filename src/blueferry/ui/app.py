@@ -49,6 +49,12 @@ _CSS = """
 }
 .msg-out label link { color: @accent_fg_color; }
 .msg-focused { outline: 2px solid @accent_color; outline-offset: 2px; }
+.media-badge { background: rgba(0,0,0,0.7); color: white; border-radius: 50%; padding: 9px; }
+.media-badge.downloaded { padding: 5px; }
+row.notification-row { padding-top: 6px; padding-bottom: 6px; }
+row.notification-row .title { font-weight: bold; }
+row.notification-row .subtitle { font-weight: normal; opacity: 0.8; }
+row.notification-row.pinned { background-color: alpha(@accent_bg_color, 0.1); }
 row.running-call .title { font-size: 1.12em; font-weight: bold; }
 row.running-call { padding-top: 5px; padding-bottom: 5px; }
 button.call-control { border-radius: 22px; padding: 0 14px; }

@@ -43,8 +43,8 @@ ScrollView {
 
   background: Rectangle {
     color: control.flat ? "transparent" : control.ferryTheme.control
-    border.color: editor.activeFocus ? control.ferryTheme.accent
-      : control.flat ? "transparent" : control.ferryTheme.divider
+    border.color: control.flat ? "transparent"
+      : editor.activeFocus ? control.ferryTheme.accent : control.ferryTheme.divider
     radius: control.ferryTheme.controlRadius
   }
 

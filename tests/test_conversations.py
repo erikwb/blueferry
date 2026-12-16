@@ -85,6 +85,9 @@ class _FakeThreadList:
     def remove_all(self):
         self.rows.clear()
 
+    def set_placeholder(self, placeholder):
+        self.placeholder = placeholder
+
     def append(self, row):
         self.rows.append(row)
 
@@ -158,6 +161,7 @@ def test_sidebar_rebuild_does_not_fire_selection_callback(monkeypatch):
         _drafts=conversations.ReplyDrafts(),
         _draft_labels={},
         _thread_list=thread_list,
+        _update_list_placeholder=lambda: thread_list.set_placeholder("empty"),
         _thread_selected_handler=42,
         _set_avatar=lambda *_args: None,
         _show_thread_context_menu=lambda *_args: None,
@@ -169,6 +173,7 @@ def test_sidebar_rebuild_does_not_fire_selection_callback(monkeypatch):
 
     assert len(thread_list.rows) == 1
     assert len(thread_list.rows[0].controllers) == 1
+    assert thread_list.placeholder == "empty"
     assert thread_list.selection_callbacks == 0
     assert thread_list.blocked is False
     assert _name_label(thread_list.rows[0]).css_classes == []
@@ -198,6 +203,7 @@ def test_unread_thread_name_uses_heading_style(monkeypatch):
         _drafts=conversations.ReplyDrafts(),
         _draft_labels={},
         _thread_list=thread_list,
+        _update_list_placeholder=lambda: thread_list.set_placeholder("empty"),
         _thread_selected_handler=42,
         _set_avatar=lambda *_args: None,
         _show_thread_context_menu=lambda *_args: None,

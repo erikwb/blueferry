@@ -976,7 +976,7 @@ ModalScreen {
 
 .notifications-row {
     height: auto;
-    padding-bottom: 1;
+    padding: 0 2 1 2;
 }
 
 .notifications-row.-dimmed {

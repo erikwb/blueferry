@@ -1304,9 +1304,14 @@ def _exercise_pins():
     client.take("notifications")[1]({
         "enabled": True, "content": True, "pins_max": 20, "notifications": _pin_records(),
     })
+    page.pinned_filter.set_active(True)
+    assert [row.get_title() for row in _rows(page.list)] == ["Mail"]
+    page.all_filter.set_active(True)
     mail, chat, old = _rows(page.list)
     # Pinned and removed on the iPhone: marked, dimmed, Unpin offered.
     assert mail.has_css_class("dim-label")
+    mail.emit("activated")
+    assert mail.get_subtitle_lines() == 0
     assert mail.get_subtitle() == "Invoice\nRemoved on iPhone"
     [unpin] = _pin_buttons(mail)
     assert unpin.get_tooltip_text() == pins.UNPIN_TOOLTIP and unpin.has_css_class("accent")
@@ -1806,6 +1811,12 @@ def _exercise_search():
     messages._filter.emit("stop-search")
     assert not messages._filter.get_text()
     messages.open_thread("t2")
+    assert messages._entry.get_text() == "a reply for t2"
+
+    messages._filter.grab_focus()
+    window.open_message("h2")
+    _settle()
+    assert window.get_focus() is messages._entry._view
     assert messages._entry.get_text() == "a reply for t2"
 
     window.open_search_target({"kind": "contact", "contact_id": "c1"})

@@ -50,6 +50,7 @@ def _exercise(scenario):
                 _settle()
         _settle()
         assert page._state.selected_key == JORDAN["key"]
+        assert window.get_focus() is page._entry._view
         assert page._entry.get_text() == "on my way"
         assert not [name for name in client.names() if name[0] == "send"]
         other = Thread.from_dict({

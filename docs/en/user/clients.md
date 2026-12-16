@@ -53,8 +53,9 @@ Switch tabs in the header bar or at the bottom of a narrow window.
   [muted apps](notification-mute.md) are dimmed. When the list is off, the
   tab says why and opens the setting.
 - **Photos**: the newest photos and videos of a [photo plugin](plugins.md),
-  with All, Photos and Videos; a click downloads the original and opens it,
-  and an opened one can be dragged into other apps.
+  with All, Photos and Videos. A play symbol marks videos. Click to
+  download and open an original. A check mark means the original is
+  available to drag into other apps.
 
 **Plugins & Tools** on the card unfolds what the KDE client shows below
 its switches: **From Plugins** (the items [plugins](plugins.md) offer, with
@@ -487,7 +488,9 @@ from instead of guessing. Run `blueferry <command> --help` for all options.
 ## Which client opens from a notification
 
 Clicking a message notification opens its conversation in a running graphical
-client, preferring the one you used most recently. If none is running,
+client, preferring the one you used most recently. When the conversation
+allows replies, you can type straight away. Any draft you started in that
+conversation is still there. If none of the clients is running,
 BlueFerry opens the last client you used. Without a previous choice, it
 prefers GTK on GNOME, Qt on KDE, and Quickshell on Omarchy/Hyprland, falling
 back to whichever client is installed. In the GTK client, **Quick Reply from

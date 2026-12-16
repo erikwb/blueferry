@@ -127,6 +127,10 @@ class MessageComposer(Gtk.ScrolledWindow):
     def grab_focus(self) -> bool:
         return self._view.grab_focus()
 
+    def release_focus(self) -> None:
+        if self._view.has_focus():
+            self._view.get_root().set_focus(None)
+
 
 def _group_roster_banner_title(thread: Thread) -> str:
     """Describe why this named group currently needs roster review."""
@@ -645,9 +649,11 @@ class ConversationsPage(Gtk.Box):
 
         A non-empty ``draft`` replaces the composer's text once it is selected.
         """
+        self._pending_thread_key = ""
         self._pending_open_handle = handle
         self._pending_draft = draft
         if not self._select_pending_message():
+            self._entry.release_focus()
             self._reload_threads()
 
     def open_thread(self, thread_key: str) -> None:
@@ -715,6 +721,8 @@ class ConversationsPage(Gtk.Box):
         if self._pending_draft:
             self._entry.set_text(self._pending_draft)
             self._pending_draft = ""
+        if self._entry.get_sensitive():
+            self._entry.grab_focus()
         return True
 
     def _reload_threads(self) -> None:
@@ -1059,6 +1067,9 @@ class ConversationsPage(Gtk.Box):
     def _on_thread_selected(self, _list, row) -> None:
         if row is None:
             return
+        if self._pending_open_handle:
+            self._pending_open_handle = None
+            self._pending_draft = ""
         self._state.selected_key = row.thread_key
         self._switch_draft(self._state.selected)
         if self._focused_handle and row.thread_key != self._focused_thread:

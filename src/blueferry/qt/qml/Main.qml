@@ -70,9 +70,19 @@ Kirigami.ApplicationWindow {
     function selectMessage(handle) {
         const thread = conversationLogic.threadForMessage(bridge.threads, handle)
         if (!thread) return false
+        const notification = pendingMessageHandle === handle
         showTab(messagesTab)
         selectedThreadKey = thread.key
         pendingMessageHandle = ""
+        if (notification) {
+            focusedMessageHandle = ""
+            Qt.callLater(() => {
+                if (root.selectedThreadKey !== thread.key || root.pendingMessageHandle
+                        || !composer.visible || root.Controls.Overlay.overlay.activeFocus) return
+                messageList.positionViewAtEnd()
+                if (composer.enabled) composer.forceActiveFocus()
+            })
+        }
         return true
     }
 
@@ -310,9 +320,12 @@ Kirigami.ApplicationWindow {
         }
 
         function onMessageOpenRequested(handle) {
+            root.pendingThreadKey = ""
             root.pendingMessageHandle = handle
-            if (!root.selectMessage(handle))
+            if (!root.selectMessage(handle)) {
+                if (composer.activeFocus) root.contentItem.forceActiveFocus()
                 root.bridge.refresh()
+            }
         }
 
         function onStatusChanged() {
@@ -860,6 +873,7 @@ Kirigami.ApplicationWindow {
                                         Keys.onEscapePressed: clear()
                                         onAccepted: {
                                             if (!threadList.count) return
+                                            root.pendingMessageHandle = ""
                                             root.focusedMessageHandle = ""
                                             root.selectedThreadKey = threadList.model[0].key
                                             composer.forceActiveFocus()
@@ -934,6 +948,7 @@ Kirigami.ApplicationWindow {
                                                 }
                                             }
                                             onClicked: {
+                                                root.pendingMessageHandle = ""
                                                 root.focusedMessageHandle = ""
                                                 root.selectedThreadKey = modelData.key
                                             }
@@ -1322,8 +1337,13 @@ Kirigami.ApplicationWindow {
                                 }
                             }
 
-                            NotificationsTab {
-                                bridge: root.bridge
+                            Item {
+                                NotificationsTab {
+                                    anchors.centerIn: parent
+                                    width: Math.min(parent.width, Kirigami.Units.gridUnit * 41)
+                                    height: parent.height
+                                    bridge: root.bridge
+                                }
                             }
 
                             PhotosTab {

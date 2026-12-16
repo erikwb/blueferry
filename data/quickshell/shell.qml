@@ -353,18 +353,39 @@ ShellRoot {
   function selectMessage(handle) {
     const thread = conversationLogic.threadForMessage(threads, handle)
     if (!thread) return false
+    pendingThreadKey = ""
     selectedThreadKey = thread.key
     pendingMessageHandle = ""
     phoneSettingsVisible = false
+    // Wait for the pane and its draft to follow the selected key. This is
+    // a one-shot request, including a second click on the same conversation.
+    Qt.callLater(() => {
+      if (root.selectedThreadKey !== thread.key || root.pendingMessageHandle
+          || !composer.visible || applicationSurface.Overlay.overlay.activeFocus) return
+      messageList.stickToBottom = true
+      messageList.scrollToBottom()
+      if (composer.enabled) composer.forceActiveFocus()
+    })
     return true
   }
 
-  function presentWindow() {
+  // Keep the optional compositor module out of other desktops' imports.
+  Loader {
+    id: hyprlandFocus
+    active: !!Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")
+    source: "HyprlandFocus.qml"
+  }
+
+  function presentWindow(reply = false) {
     phoneSettingsVisible = false
     window.visible = true
     backendBridge.request("client_active", {})
     Qt.callLater(function() {
-      if (applicationSurface.Window.window) applicationSurface.Window.window.requestActivate()
+      const surface = applicationSurface.Window.window
+      if (!surface) return
+      surface.requestActivate()
+      if (reply && !surface.active && hyprlandFocus.item)
+        hyprlandFocus.item.activate()
     })
   }
 
@@ -381,9 +402,14 @@ ShellRoot {
       presentWindow()
       return
     }
+    pendingThreadKey = ""
     pendingMessageHandle = handle
-    presentWindow()
-    if (!selectMessage(handle)) reload()
+    presentWindow(true)
+    if (!selectMessage(handle)) {
+      // While waiting, a keystroke must not go to the previous recipient.
+      threadList.forceActiveFocus()
+      reload()
+    }
   }
 
   function groupSignature(thread) {
@@ -472,6 +498,8 @@ ShellRoot {
     onReloadRequested: root.reload()
     onHistoryReset: {
       root.threadsRequestId = 0
+      root.pendingMessageHandle = ""
+      root.pendingThreadKey = ""
       root.threads = []
       root.selectedThreadKey = ""
       conversationLogic.retainDrafts([])
@@ -1425,6 +1453,7 @@ ShellRoot {
                 Keys.onEscapePressed: clear()
                 onAccepted: {
                   if (threadList.count === 0) return
+                  root.pendingMessageHandle = ""
                   root.selectedThreadKey = threadList.model[0].key
                   composer.forceActiveFocus()
                 }
@@ -1465,6 +1494,7 @@ ShellRoot {
                   const selected = threadList.model.findIndex(thread => thread.key === root.selectedThreadKey)
                   const next = selected < 0 ? (step > 0 ? 0 : threadList.model.length - 1)
                     : Math.max(0, Math.min(threadList.model.length - 1, selected + step))
+                  root.pendingMessageHandle = ""
                   root.selectedThreadKey = threadList.model[next].key
                   positionViewAtIndex(next, ListView.Contain)
                 }
@@ -1478,6 +1508,7 @@ ShellRoot {
                   leftPadding: theme.scaled(8)
                   rightPadding: theme.scaled(8)
                   onClicked: {
+                    root.pendingMessageHandle = ""
                     root.selectedThreadKey = modelData.key
                     threadList.forceActiveFocus()
                   }

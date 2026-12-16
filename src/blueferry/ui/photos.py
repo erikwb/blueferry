@@ -31,7 +31,7 @@ THUMBNAIL_SIZE = 256
 # so a hostile cache file cannot make the client allocate gigabytes.
 MAX_THUMBNAIL_BYTES = photos_view.MAX_THUMBNAIL_BYTES
 MAX_THUMBNAIL_PIXELS = photos_view.MAX_THUMBNAIL_PIXELS
-CELL_SIZE = 132
+CELL_SIZE = 156
 FILTERS = ("all", "photos", "videos")
 # Enough of a file to tell WebP (RIFF....WEBP) and AVIF/HEIF (....ftypBRND).
 SNIFF_BYTES = 16
@@ -240,6 +240,7 @@ class PhotosPage(Gtk.Box):
         self.cells: dict[str, Gtk.FlowBoxChild] = {}
         self._order: list[str] = []
         self.pictures: dict[str, Gtk.Picture] = {}
+        self.downloaded: dict[str, Gtk.Image] = {}
         self.originals = CountingRunner(open_runner, self._downloads_changed)
         self.model = PhotosTabModel(
             runner=runner, open_runner=self.originals, url=file_url,
@@ -284,6 +285,7 @@ class PhotosPage(Gtk.Box):
             xalign=0, ellipsize=Pango.EllipsizeMode.END, use_markup=False,
             css_classes=["dim-label", "caption"], margin_start=18, margin_end=12,
         )
+        self.summary.set_margin_bottom(6)
         self.append(self.summary)
 
         self.stack = Gtk.Stack(vexpand=True)
@@ -303,13 +305,16 @@ class PhotosPage(Gtk.Box):
             use_markup=False, wrap=True, justify=Gtk.Justification.CENTER,
             max_width_chars=60, selectable=True, css_classes=["dim-label"],
         )
-        for widget in (self.empty_icon, self.empty_title, self.empty_hint):
+        self.show_all = Gtk.Button(label=_("Show All"), halign=Gtk.Align.CENTER,
+                                   css_classes=["pill"])
+        self.show_all.connect("clicked", lambda _b: self.filter_buttons["all"].set_active(True))
+        for widget in (self.empty_icon, self.empty_title, self.empty_hint, self.show_all):
             empty.append(widget)
         self.stack.add_named(empty, "empty")
         self.grid = Gtk.FlowBox(
             homogeneous=True, selection_mode=Gtk.SelectionMode.NONE,
             activate_on_single_click=True, valign=Gtk.Align.START,
-            min_children_per_line=2, max_children_per_line=16,
+            min_children_per_line=1, max_children_per_line=16,
             row_spacing=6, column_spacing=6, margin_start=12, margin_end=12, margin_bottom=12,
         )
         self.grid.connect("child-activated", self._activated)
@@ -359,8 +364,9 @@ class PhotosPage(Gtk.Box):
         ready = state.get("ready") is True
         items = shown_items(state.get("items") or [], self._filter)
         self.filters.set_visible(ready)
-        self.refresh_button.set_sensitive(state.get("present") is True)
-        self.summary.set_visible(ready)
+        self.refresh_button.set_sensitive(state.get("present") is True and not state.get("busy"))
+        self.show_all.set_visible(ready and not items and bool(state.get("items")))
+        self.summary.set_visible(ready and bool(state.get("hint")))
         self.summary.set_label(str(state.get("hint") or "") if ready else "")
         if state.get("loaded") is not True:
             self.stack.set_visible_child_name("loading")
@@ -376,7 +382,7 @@ class PhotosPage(Gtk.Box):
             self.stack.set_visible_child_name("empty")
         else:
             self.stack.set_visible_child_name("grid")
-        key = [(item["id"], item["thumbnail"]) for item in items]
+        key = [(item["id"], item["thumbnail"], item["label"], item["video"]) for item in items]
         if key != self._items_key:
             self._items_key = key
             self._build(items)
@@ -387,7 +393,7 @@ class PhotosPage(Gtk.Box):
     def _build(self, items: list[dict]) -> None:
         self._cancel_thumbnails()
         self.grid.remove_all()
-        self.cells, self.pictures = {}, {}
+        self.cells, self.pictures, self.downloaded = {}, {}, {}
         self._order = [str(item["id"]) for item in items]
         cancellable = self._cancellable
         for item in items:
@@ -407,11 +413,19 @@ class PhotosPage(Gtk.Box):
             badge = Gtk.Image(
                 icon_name="media-playback-start-symbolic" if item.get("video")
                 else "image-x-generic-symbolic",
-                pixel_size=32, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER,
+                pixel_size=20, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER,
+                css_classes=["media-badge"],
             )
             overlay.add_overlay(badge)
+            downloaded = Gtk.Image(
+                icon_name="object-select-symbolic", pixel_size=14,
+                halign=Gtk.Align.END, valign=Gtk.Align.END, margin_end=6, margin_bottom=6,
+                css_classes=["media-badge", "downloaded"], tooltip_text=_("Downloaded"),
+            )
+            overlay.add_overlay(downloaded)
+            self.downloaded[photo_id] = downloaded
             caption = Gtk.Label(
-                label=str(item.get("label") or ""), use_markup=False,
+                label=str(item.get("taken") or item.get("label") or ""), use_markup=False,
                 ellipsize=Pango.EllipsizeMode.END, max_width_chars=18,
                 css_classes=["caption"],
             )
@@ -419,6 +433,8 @@ class PhotosPage(Gtk.Box):
             box.append(overlay)
             box.append(caption)
             child = Gtk.FlowBoxChild(child=box)
+            child.set_cursor_from_name("pointer")
+            child.update_property([Gtk.AccessibleProperty.LABEL], [item["label"]])
             drag = Gtk.DragSource(actions=Gdk.DragAction.COPY)
             drag.connect("prepare", lambda _s, _x, _y, ident=photo_id: self._drag(ident))
             child.add_controller(drag)
@@ -449,6 +465,7 @@ class PhotosPage(Gtk.Box):
         child = self.cells.get(str(item["id"]))
         if child is None:
             return
+        self.downloaded[str(item["id"])].set_visible(bool(item.get("original")))
         child.set_tooltip_text(
             _("Click to open, or drag the file into another app") if item.get("original")
             else _("Click to download and open"))
