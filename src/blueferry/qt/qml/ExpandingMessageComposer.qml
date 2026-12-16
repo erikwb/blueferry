@@ -27,6 +27,11 @@ Controls.ScrollView {
     Controls.ScrollBar.horizontal.policy: Controls.ScrollBar.AlwaysOff
     Controls.ScrollBar.vertical.policy: Controls.ScrollBar.AsNeeded
 
+    function restoreDraft(value) {
+        editor.text = value
+        editor.cursorPosition = editor.length
+    }
+
     function clear() {
         editor.clear()
     }

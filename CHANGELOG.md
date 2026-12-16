@@ -4,6 +4,11 @@
 
 ### Added
 
+- Qt, GTK, Quickshell and the terminal keep a separate reply draft for each
+  conversation until you quit. A **Draft** label helps you find unfinished
+  replies. Conversation previews show who spoke last in a group and which
+  messages you sent.
+
 - GTK: **Quick Reply from Message Popups** (Settings › Notifications ›
   Content and Actions, off by default). Clicking a message popup opens a
   small box at the top center of the screen with the last four messages of

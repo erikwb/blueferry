@@ -43,6 +43,7 @@ ShellRoot {
   readonly property bool threadsBusy: threadsRequestId !== 0
   property bool contactsBusy: false
   property bool sendBusy: false
+  property var pendingReply: null
   property bool newMessageSendBusy: false
   property bool groupParticipantsBusy: false
   property bool deleteThreadsBusy: false
@@ -269,7 +270,10 @@ ShellRoot {
     backendBridge.request("mark_thread_read", {thread_key: String(thread.key)})
   }
 
-  onSelectedThreadKeyChanged: root.markSelectedThreadRead()
+  onSelectedThreadKeyChanged: {
+    conversationLogic.switchDraft(root.selectedThreadKey, composer)
+    root.markSelectedThreadRead()
+  }
   onPhoneSettingsVisibleChanged: root.markSelectedThreadRead()
   // Read the switches when Settings opens, or once setup finishes while it
   // is open; configurationUpdated repeats every refresh and would poll.
@@ -413,6 +417,7 @@ ShellRoot {
       senderConfirmPopup.open()
       return
     }
+    pendingReply = {key: thread.key, body: composer.text}
     sendBusy = true
     backendBridge.request("send_to_thread", {
       thread_key: thread.key,
@@ -430,6 +435,7 @@ ShellRoot {
     senderConfirmPopup.close()
     if (!thread || !selected || selected.key !== thread.key
         || composer.text !== senderConfirmDraft) return
+    pendingReply = {key: thread.key, body: composer.text}
     sendBusy = true
     backendBridge.request("send_to_thread", {
       thread_key: thread.key,
@@ -467,6 +473,8 @@ ShellRoot {
       root.threadsRequestId = 0
       root.threads = []
       root.selectedThreadKey = ""
+      conversationLogic.retainDrafts([])
+      root.pendingReply = null
       root.backendStatus = ({})
       root.phoneSettingsVisible = true
     }
@@ -646,6 +654,7 @@ ShellRoot {
         root.selectedThreadKey = selected ? selected.key : ""
         if (root.pendingMessageHandle !== "")
           root.selectMessage(root.pendingMessageHandle)
+        conversationLogic.retainDrafts(root.threads)
         root.warnAboutRosterChanges()
         root.markSelectedThreadRead()
         root.errorText = ""
@@ -654,8 +663,12 @@ ShellRoot {
         root.contactResults = Array.isArray(result) ? result : []
       } else if (method === "send_to_thread") {
         root.sendBusy = false
-        composer.text = ""
-        messageList.stickToBottom = true
+        const sent = root.pendingReply
+        root.pendingReply = null
+        if (sent) {
+          conversationLogic.replySent(sent.key, sent.body, composer)
+          if (sent.key === root.selectedThreadKey) messageList.stickToBottom = true
+        }
         root.reload()
       } else if (method === "send") {
         root.newMessageSendBusy = false
@@ -900,6 +913,7 @@ ShellRoot {
         root.errorText = message || "Contact search failed"
       } else if (method === "send_to_thread") {
         root.sendBusy = false
+        root.pendingReply = null
         root.errorText = message
       } else if (method === "send") {
         root.newMessageSendBusy = false
@@ -1063,6 +1077,7 @@ ShellRoot {
         root.threadsRequestId = 0
         root.contactsBusy = false
         root.sendBusy = false
+        root.pendingReply = null
         root.newMessageSendBusy = false
         root.groupParticipantsBusy = false
         root.deleteThreadsBusy = false
@@ -1399,7 +1414,7 @@ ShellRoot {
                   id: threadDelegate
                   required property var modelData
                   width: threadList.width
-                  implicitHeight: theme.scaled(54)
+                  implicitHeight: Math.max(theme.scaled(54), threadContent.implicitHeight + theme.scaled(14))
                   highlighted: modelData.key === root.selectedThreadKey
                   leftPadding: theme.scaled(8)
                   rightPadding: theme.scaled(8)
@@ -1426,18 +1441,36 @@ ShellRoot {
                       width: parent.width - x - theme.scaled(28)
                       anchors.verticalCenter: parent.verticalCenter
                       spacing: theme.scaled(3)
-                      Text {
+                      Item {
                         width: parent.width
-                        text: threadDelegate.modelData.name
-                        textFormat: Text.PlainText
-                        color: theme.windowText
-                        font.family: theme.fontFamily
-                        font.pixelSize: theme.baseFontSize
-                        font.bold: root.threadIsUnread(threadDelegate.modelData)
-                        wrapMode: Text.NoWrap
-                        maximumLineCount: 1
-                        elide: Text.ElideRight
-                        clip: true
+                        height: threadName.implicitHeight
+                        Text {
+                          id: inboxTime
+                          anchors.right: parent.right
+                          anchors.baseline: threadName.baseline
+                          readonly property bool draft: conversationLogic.hasDraft(threadDelegate.modelData.key)
+                          text: draft ? "Draft" : (threadDelegate.modelData.inbox_timestamp || "")
+                          textFormat: Text.PlainText
+                          color: draft || root.threadIsUnread(threadDelegate.modelData) ? theme.accent : theme.muted
+                          font.family: theme.fontFamily
+                          font.pixelSize: theme.captionSize
+                          width: Math.min(implicitWidth, parent.width * 0.45)
+                          elide: Text.ElideRight
+                        }
+                        Text {
+                          id: threadName
+                          width: Math.max(0, parent.width - inboxTime.width - theme.scaled(5))
+                          text: threadDelegate.modelData.name
+                          textFormat: Text.PlainText
+                          color: theme.windowText
+                          font.family: theme.fontFamily
+                          font.pixelSize: theme.baseFontSize
+                          font.bold: root.threadIsUnread(threadDelegate.modelData)
+                          wrapMode: Text.NoWrap
+                          maximumLineCount: 1
+                          elide: Text.ElideRight
+                          clip: true
+                        }
                       }
                       QuickshellThreadPreview {
                         width: parent.width
@@ -1508,7 +1541,7 @@ ShellRoot {
                   FerryLabel {
                     ferryTheme: theme
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: "New messages will dock here."
+                    text: "Use + to start a conversation."
                     color: theme.muted
                     font.pixelSize: theme.captionSize
                   }
@@ -1680,7 +1713,7 @@ ShellRoot {
                   FerryLabel {
                     ferryTheme: theme
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: "PICK A THREAD"
+                    text: "Choose a conversation"
                     color: theme.windowText
                     font.bold: true
                     font.letterSpacing: 1

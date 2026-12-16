@@ -11,6 +11,14 @@ Item {
 
     required property var bridge
     property string address: ""
+    property string displayName: ""
+    readonly property string initials: {
+        const words = displayName.trim().split(/\s+/)
+        if (!words[0]) return ""
+        const first = Array.from(words[0])[0]
+        const last = words.length > 1 ? Array.from(words[words.length - 1])[0] : ""
+        return String(first + last).toUpperCase()
+    }
     property bool group: false
     property bool photoReady: false
 
@@ -24,9 +32,29 @@ Item {
     implicitWidth: Kirigami.Units.iconSizes.smallMedium
     implicitHeight: implicitWidth
 
+    Rectangle {
+        anchors.fill: parent
+        visible: !avatar.photoReady && avatar.initials !== ""
+        radius: width / 2
+        color: Qt.alpha(Kirigami.Theme.highlightColor, avatar.group ? 0.24 : 0.14)
+        Text {
+            anchors.centerIn: parent
+            width: parent.width * 0.85
+            horizontalAlignment: Text.AlignHCenter
+            text: avatar.initials
+            textFormat: Text.PlainText
+            color: Kirigami.Theme.textColor
+            font.pixelSize: Math.round(avatar.width * 0.4)
+            font.weight: Font.DemiBold
+            fontSizeMode: Text.HorizontalFit
+            minimumPixelSize: 8
+            elide: Text.ElideRight
+            Accessible.ignored: true
+        }
+    }
     Kirigami.Icon {
         anchors.fill: parent
-        visible: !avatar.photoReady
+        visible: !avatar.photoReady && avatar.initials === ""
         source: avatar.group ? "system-users" : "user-identity"
     }
 

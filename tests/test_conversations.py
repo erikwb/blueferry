@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import gi
 import pytest
@@ -115,14 +116,14 @@ def _thread(**changes) -> Thread:
 
 
 def _name_label(row):
-    return row.child.children[1].children[0]
+    return row.child.children[1].children[0].children[0]
 
 
 @pytest.mark.parametrize("reply_ready, expected", [(True, "7467"), (False, "")])
 def test_service_conversation_does_not_request_a_persons_avatar(reply_ready, expected):
     requested = []
     page = SimpleNamespace(_avatars=SimpleNamespace(get=lambda address: requested.append(address)))
-    image = SimpleNamespace(set_visible=lambda _value: None, set_from_icon_name=lambda _name: None)
+    image = Mock()
     conversations.ConversationsPage._set_avatar(
         page, image, _thread(recipients=("7467",), reply_ready=reply_ready),
     )
@@ -130,8 +131,6 @@ def test_service_conversation_does_not_request_a_persons_avatar(reply_ready, exp
 
 
 def test_group_dialog_rejects_a_roster_changed_while_it_was_open(monkeypatch):
-    from unittest.mock import Mock
-
     dialog = Mock()
     monkeypatch.setattr(conversations.Adw, "AlertDialog", lambda **_kwargs: dialog)
     original = _thread(key="group:test", is_group=True, recipients=("alice@example.com", "bob@example.com"))
@@ -149,12 +148,15 @@ def test_group_dialog_rejects_a_roster_changed_while_it_was_open(monkeypatch):
 def test_sidebar_rebuild_does_not_fire_selection_callback(monkeypatch):
     """A live event redraw must not redraw the current thread a second time."""
     monkeypatch.setattr(conversations, "Gtk", _FakeGtk)
+    monkeypatch.setattr(conversations, "Adw", SimpleNamespace(Avatar=_FakeWidget))
     monkeypatch.setattr(conversations, "Gdk", _FakeGdk)
     thread_list = _FakeThreadList()
     state = ConversationState(select_first=False)
     state.apply_snapshot(ConversationSnapshot(None, (_thread(),)))
     state.selected_key = "Alice"
     page = SimpleNamespace(
+        _drafts=conversations.ReplyDrafts(),
+        _draft_labels={},
         _thread_list=thread_list,
         _thread_selected_handler=42,
         _set_avatar=lambda *_args: None,
@@ -174,6 +176,7 @@ def test_sidebar_rebuild_does_not_fire_selection_callback(monkeypatch):
 
 def test_unread_thread_name_uses_heading_style(monkeypatch):
     monkeypatch.setattr(conversations, "Gtk", _FakeGtk)
+    monkeypatch.setattr(conversations, "Adw", SimpleNamespace(Avatar=_FakeWidget))
     monkeypatch.setattr(conversations, "Gdk", _FakeGdk)
     thread_list = _FakeThreadList()
     unread = _thread(
@@ -192,6 +195,8 @@ def test_unread_thread_name_uses_heading_style(monkeypatch):
     state = ConversationState(select_first=False)
     state.apply_snapshot(ConversationSnapshot(None, (unread,)))
     page = SimpleNamespace(
+        _drafts=conversations.ReplyDrafts(),
+        _draft_labels={},
         _thread_list=thread_list,
         _thread_selected_handler=42,
         _set_avatar=lambda *_args: None,
@@ -318,8 +323,6 @@ def test_suspect_le_bond_reveals_its_banner_and_failures_hide_it() -> None:
 
 
 def test_backend_error_remains_visible_until_both_refreshes_recover():
-    from unittest.mock import Mock
-
     message = backend_compatibility_error({})
     page = Mock(_state=ConversationState())
     adjustment = page._msg_scroll.get_vadjustment.return_value
@@ -508,8 +511,6 @@ def test_roster_warning_fallback_id_is_stable_for_partial_payload() -> None:
     [(200, True, [200]), (780, True, [None]), (200, False, [])],
 )
 def test_refresh_preserves_reading_position_and_only_follows_from_bottom(position, changed, expected):
-    from unittest.mock import Mock
-
     before = _thread()
     state = ConversationState()
     state.apply_snapshot(ConversationSnapshot(None, (before,)))
@@ -528,8 +529,6 @@ def test_refresh_preserves_reading_position_and_only_follows_from_bottom(positio
 
 
 def test_delayed_scroll_does_not_move_a_different_conversation(monkeypatch):
-    from unittest.mock import Mock
-
     callbacks = []
     monkeypatch.setattr(conversations.GLib, "idle_add", lambda callback: callbacks.append(callback))
     page = Mock(_state=SimpleNamespace(selected_key="Alice"))

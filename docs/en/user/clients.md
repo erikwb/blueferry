@@ -3,6 +3,11 @@
 All clients talk to the same background service, so you can switch between
 them or run several at once. Messages, contacts, and settings are shared.
 
+In all four clients, you can start a reply, switch conversations and come
+back to finish it. **Draft** marks the conversation without showing your
+unsent text in the list. Drafts stay in memory in the client where you
+typed them. Quitting that client or removing the conversation clears them.
+
 ## GTK (GNOME and similar)
 
 `blueferry-gtk` is a GTK4/libadwaita app for GNOME, Cinnamon, and similar

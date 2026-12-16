@@ -9,9 +9,11 @@ Text {
   readonly property var latestMessage: thread.messages.length
     ? thread.messages[thread.messages.length - 1] : null
 
-  text: latestMessage
-    ? (latestMessage.outgoing ? "You: " : "") + latestMessage.body
-    : "No messages"
+  text: {
+    if (!latestMessage) return "No messages"
+    const sender = latestMessage.outgoing ? "You" : (thread.is_group ? latestMessage.sender : "")
+    return ((sender ? sender + ": " : "") + latestMessage.body).replace(/\s+/g, " ").trim()
+  }
   textFormat: Text.PlainText
   color: ferryTheme.muted
   font.family: ferryTheme.fontFamily

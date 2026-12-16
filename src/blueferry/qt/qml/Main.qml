@@ -13,7 +13,10 @@ Kirigami.ApplicationWindow {
 
     required property var bridge
     property string selectedThreadKey: ""
-    onSelectedThreadKeyChanged: root.markSelectedThreadRead()
+    onSelectedThreadKeyChanged: {
+        conversationLogic.switchDraft(root.selectedThreadKey, composer)
+        root.markSelectedThreadRead()
+    }
     onActiveChanged: root.markSelectedThreadRead()
     property bool firstRunRedirected: false
     property var iphoneSettingsPage: null
@@ -293,6 +296,7 @@ Kirigami.ApplicationWindow {
                 root.selectedThreadKey = root.pendingThreadKey
                 root.pendingThreadKey = ""
             }
+            conversationLogic.retainDrafts(root.bridge.threads || [])
             root.warnAboutRosterChanges()
             root.markSelectedThreadRead()
         }
@@ -844,19 +848,24 @@ Kirigami.ApplicationWindow {
                                                 ? modelData.messages[modelData.messages.length - 1] : null
                                             partPrefix: "thread"
                                             highlighted: root.selectedThreadKey === modelData.key
-                                            bold: true
+                                            readonly property bool hasDraft: conversationLogic.hasDraft(modelData.key)
+                                            bold: unread || highlighted
                                             unread: root.threadIsUnread(modelData)
                                             title: threadDelegate.modelData.name
-                                            meta: threadDelegate.lastMessage
-                                                ? threadDelegate.lastMessage.display_timestamp || "" : ""
-                                            subtitle: threadDelegate.lastMessage
-                                                ? root.previewLine(threadDelegate.lastMessage.body)
-                                                : qsTr("No Messages")
+                                            emphasizeMeta: hasDraft
+                                            meta: hasDraft ? qsTr("Draft") : modelData.inbox_timestamp
+                                                || (lastMessage ? lastMessage.display_timestamp || "" : "")
+                                            subtitle: {
+                                                if (!lastMessage) return qsTr("No Messages")
+                                                const sender = lastMessage.outgoing ? qsTr("You")
+                                                    : (modelData.is_group ? lastMessage.sender : "")
+                                                return root.previewLine((sender ? sender + ": " : "") + lastMessage.body)
+                                            }
                                             pinActions: threadDelegate.modelData.starred === true
-                                            Accessible.name: threadDelegate.modelData.name
                                             leading: Component {
                                                 ContactAvatar {
                                                     bridge: root.bridge
+                                                    displayName: threadDelegate.modelData.name
                                                     group: threadDelegate.modelData.is_group
                                                     address: !threadDelegate.modelData.is_group
                                                         && threadDelegate.modelData.reply_ready !== false
@@ -957,6 +966,7 @@ Kirigami.ApplicationWindow {
                                             Layout.preferredHeight: Kirigami.Units.iconSizes.medium
                                             visible: messagesPage.thread !== null
                                             bridge: root.bridge
+                                            displayName: messagesPage.thread ? messagesPage.thread.name : ""
                                             group: messagesPage.thread !== null && messagesPage.thread.is_group
                                             address: messagesPage.thread !== null && !messagesPage.thread.is_group
                                                 && messagesPage.thread.reply_ready !== false
@@ -982,7 +992,7 @@ Kirigami.ApplicationWindow {
                                                 textFormat: Text.PlainText
                                                 elide: Text.ElideRight
                                                 font: Kirigami.Theme.smallFont
-                                                color: Kirigami.Theme.disabledTextColor
+                                                color: Qt.alpha(Kirigami.Theme.textColor, 0.72)
                                             }
                                         }
                                         Controls.ToolButton {
@@ -1139,9 +1149,7 @@ Kirigami.ApplicationWindow {
                                             Connections {
                                                 target: root.bridge
                                                 function onThreadSendSucceeded(key: string, body: string): void {
-                                                    if (messagesPage.thread && messagesPage.thread.key === key
-                                                            && composer.text === body)
-                                                        composer.clear()
+                                                    conversationLogic.replySent(key, body, composer)
                                                 }
                                             }
                                             placeholderText: qsTr("Write a Message")
@@ -1149,7 +1157,7 @@ Kirigami.ApplicationWindow {
                                             enabled: conversationLogic.canCompose(messagesPage.thread)
                                                 && !root.bridge.busy
                                             Accessible.name: qsTr("Message Text")
-                                            onAccepted: sendButton.clicked()
+                                            onAccepted: if (sendButton.enabled) sendButton.clicked()
                                         }
                                         Controls.Button {
                                             id: sendButton

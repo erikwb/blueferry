@@ -135,8 +135,8 @@ Screen {
 }
 
 ConversationItem {
-    height: 6;
-    padding: 1;
+    height: 4;
+    padding: 1 1 0 1;
     border-left: solid transparent;
     background: #0f1729;
     color: #cbd5e1;
@@ -171,7 +171,7 @@ ConversationItem.-highlight .avatar {
 
 .thread-copy {
     width: 1fr;
-    height: 4;
+    height: 3;
 }
 
 .thread-heading {
@@ -187,9 +187,11 @@ ConversationItem.-highlight .avatar {
 }
 
 .thread-time {
-    width: 11;
+    width: auto;
+    max-width: 50%;
+    margin-left: 1;
     height: 1;
-    color: #64748b;
+    color: #94a3b8;
 }
 
 .thread-preview {
@@ -200,7 +202,7 @@ ConversationItem.-highlight .avatar {
 
 .thread-detail {
     height: 1;
-    color: #52627b;
+    color: #94a3b8;
     text-style: italic;
 }
 
@@ -270,6 +272,7 @@ ConversationItem.-highlight .avatar {
 
 #message-timeline {
     height: 1fr;
+    scrollbar-gutter: stable;
     padding: 1 2;
     background: #0a0f1d;
     scrollbar-color: #263c5b;
@@ -286,16 +289,15 @@ ConversationItem.-highlight .avatar {
 
 .date-separator {
     width: 1fr;
-    height: 3;
-    padding-top: 1;
-    color: #52627b;
+    height: 2;
+    color: #94a3b8;
     text-style: bold;
 }
 
 .message-row {
     width: 1fr;
     height: auto;
-    min-height: 4;
+    min-height: 2;
     margin-bottom: 1;
 }
 
@@ -309,9 +311,9 @@ ConversationItem.-highlight .avatar {
 
 .message-bubble {
     width: auto;
-    max-width: 80%;
+    max-width: 85%;
     height: auto;
-    padding: 1 2;
+    padding: 0 2;
 }
 
 .message-bubble.incoming {
@@ -325,9 +327,10 @@ ConversationItem.-highlight .avatar {
 }
 
 .message-meta {
+    max-width: 100%;
+    text-overflow: ellipsis;
     width: auto;
     height: 1;
-    margin-bottom: 1;
     color: #7dd3fc;
     text-style: bold;
 }
@@ -337,6 +340,7 @@ ConversationItem.-highlight .avatar {
 }
 
 .message-body {
+    max-width: 100%;
     width: auto;
     height: auto;
     color: #e5edf8;
@@ -344,9 +348,9 @@ ConversationItem.-highlight .avatar {
 
 #composer-wrap {
     height: auto;
-    min-height: 8;
+    min-height: 6;
     max-height: 12;
-    padding: 1 2 0 2;
+    padding: 0 2;
     background: #10192b;
     border-top: solid #233551;
 }
@@ -357,7 +361,7 @@ ConversationItem.-highlight .avatar {
 
 #composer {
     height: auto;
-    min-height: 4;
+    min-height: 3;
     max-height: 8;
     background: #151f35;
     border: tall #2a3d5c;
@@ -376,13 +380,13 @@ ConversationItem.-highlight .avatar {
 
 #send-hint {
     width: 1fr;
-    color: #64748b;
+    color: #94a3b8;
 }
 
 #character-count {
-    width: 13;
+    width: 12;
     text-align: right;
-    color: #64748b;
+    color: #94a3b8;
 }
 
 #character-count.over-limit {
@@ -692,12 +696,27 @@ ModalScreen {
 }
 
 #workspace.narrow #message-timeline {
-    padding: 1;
+    padding: 0 1;
 }
 
 #workspace.narrow #composer-wrap {
-    padding-left: 1;
-    padding-right: 1;
+    min-height: 5;
+    padding: 0 1;
+}
+
+#workspace.narrow #composer-meta {
+    height: 1;
+    padding: 0;
+}
+
+#workspace.narrow #send-reply {
+    height: 1;
+    margin-top: 0;
+}
+
+#workspace.narrow #send-hint {
+    height: 1;
+    text-overflow: ellipsis;
 }
 
 #workspace.narrow .message-bubble {

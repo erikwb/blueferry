@@ -608,6 +608,31 @@ def test_quickshell_thread_preview_stays_inside_one_line(qml_engine) -> None:
     preview.deleteLater()
 
 
+def test_qt_switching_threads_keeps_drafts_and_handles_late_send(settings_window):
+    window, bridge = settings_window
+    threads = [dict(key=key, name=key, is_group=False, recipients=[key], messages=[],
+                    reply_ready=True, starred=False) for key in ("Alice", "Bob")]
+    bridge.setProperty("threads", threads)
+    composer = window.findChild(QObject, "messageComposer")
+    window.setProperty("selectedThreadKey", "Alice")
+    composer.setProperty("text", "private\nreply")
+    window.setProperty("selectedThreadKey", "Bob")
+    assert composer.property("text") == ""
+    composer.setProperty("text", "for Bob")
+    bridge.setProperty("threads", list(reversed(threads)))
+    assert composer.property("text") == "for Bob"
+    window.setProperty("selectedThreadKey", "Alice")
+    assert composer.property("text") == "private\nreply"
+    bridge.threadSendSucceeded.emit("Bob", "for Bob")
+    assert composer.property("text") == "private\nreply"
+    window.setProperty("selectedThreadKey", "Bob")
+    assert composer.property("text") == ""
+    bridge.setProperty("threads", [])
+    bridge.setProperty("threads", threads)
+    window.setProperty("selectedThreadKey", "Alice")
+    assert composer.property("text") == ""
+
+
 def test_qt_thread_preview_stays_inside_one_line(qml_engine, settings_window) -> None:
     window, bridge = settings_window
     bridge.setProperty("threads", [{
@@ -4266,8 +4291,17 @@ Item {
           && sends()[0].args.expected_group_token === saved.confirmation_token,
           "reply was not bound to the displayed roster");
         check(!sendMessageButton.enabled, "duplicate send allowed");
+        root.threads = [saved, Object.assign({}, saved, {key: "other"})];
+        root.selectedThreadKey = "other";
+        check(composer.text === "" && conversationLogic.hasDraft("crew"), "draft leaked");
+        composer.text = "other conversation";
         backendBridge.response("send_to_thread", 1, "transfer");
+        check(composer.text === "other conversation", "late send cleared another reply");
+        root.selectedThreadKey = "crew";
         check(composer.text === "", "successful reply did not clear draft");
+        root.selectedThreadKey = "other";
+        check(composer.text === "other conversation", "lost draft");
+        root.selectedThreadKey = "crew";
 
         composer.text = "next reply";
         const oldRead = latestRead();

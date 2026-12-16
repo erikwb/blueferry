@@ -13,12 +13,15 @@ from blueferry.conversation_state import (
     ConversationState,
     ParticipantDraft,
     ReplyDisposition,
+    ReplyDrafts,
     ReplyPlan,
+    thread_preview,
 )
 from blueferry.i18n import _
 from blueferry.message_links import is_safe_web_url, linkify_message
 from blueferry.models import BackendStatus, Thread, ThreadMessage
 from blueferry.tel_links import known_contact_name
+from blueferry.time_display import inbox_timestamp
 from blueferry.ui.avatars import AvatarCache
 from blueferry.ui.status_presenter import (
     le_bond_suspect,
@@ -117,7 +120,9 @@ class MessageComposer(Gtk.ScrolledWindow):
         return buffer.get_text(buffer.get_start_iter(), buffer.get_end_iter(), False)
 
     def set_text(self, value: str) -> None:
-        self._view.get_buffer().set_text(value)
+        buffer = self._view.get_buffer()
+        buffer.set_text(value)
+        buffer.place_cursor(buffer.get_end_iter())
 
     def grab_focus(self) -> bool:
         return self._view.grab_focus()
@@ -323,6 +328,8 @@ class ConversationsPage(Gtk.Box):
         self._client = client
         self._toast = toast
         self._state = ConversationState(select_first=False)
+        self._drafts = ReplyDrafts()
+        self._draft_labels: dict[str, Gtk.Label] = {}
         self._avatars = AvatarCache(client.contact_photo_async, self._refresh_avatars)
         self._pending_open_handle: str | None = None
         # Text typed elsewhere (the quick reply box) for that message's composer.
@@ -456,7 +463,7 @@ class ConversationsPage(Gtk.Box):
             "clicked", self._open_group_roster_dialog
         )
         conversation_header.append(self.back_button)
-        self._conversation_avatar = Gtk.Image(pixel_size=28, visible=False)
+        self._conversation_avatar = Adw.Avatar(size=32, visible=False)
         conversation_header.append(self._conversation_avatar)
         titles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True)
         titles.append(self._conversation_title)
@@ -502,6 +509,7 @@ class ConversationsPage(Gtk.Box):
         )
         self._send_btn.update_property([Gtk.AccessibleProperty.LABEL], [_("Send Message")])
         self._send_btn.connect("clicked", self._on_send)
+        self._entry.add_css_class("reply-composer")
         compose.append(self._entry)
         compose.append(self._send_btn)
         right.append(Gtk.Separator())
@@ -510,8 +518,9 @@ class ConversationsPage(Gtk.Box):
         self.split_view = Adw.NavigationSplitView(
             sidebar=sidebar_page,
             content=content_page,
-            min_sidebar_width=220,
-            max_sidebar_width=320,
+            min_sidebar_width=240,
+            max_sidebar_width=360,
+            sidebar_width_fraction=0.34,
             hexpand=True,
             vexpand=True,
         )
@@ -834,8 +843,10 @@ class ConversationsPage(Gtk.Box):
         )
         self._state.apply_snapshot(ConversationSnapshot(None, threads))
         self._update_backend_error_banner()
-        self._rebuild_thread_list()
         current = self._state.selected
+        self._switch_draft(current)
+        self._drafts.retain(self._state.threads)
+        self._rebuild_thread_list()
         if current is not None:
             switched = previous is None or previous.key not in {
                 current.key, *current.extra.get("aliases", []),
@@ -866,6 +877,16 @@ class ConversationsPage(Gtk.Box):
 
     # ---- thread list ---------------------------------------------------
 
+    def _switch_draft(self, thread: Thread | None) -> None:
+        key = thread.key if thread else ""
+        old = self._drafts.active
+        if key == old:
+            return
+        self._entry.set_text(self._drafts.switch(key, self._entry.get_text()))
+        for changed in (old, key):
+            if changed in self._draft_labels:
+                self._draft_labels[changed].set_visible(self._drafts.has(changed))
+
     def _rebuild_thread_list(self) -> None:
         selected = self._state.selected_key
         # Removing/recreating rows changes the ListBox selection. Without
@@ -875,6 +896,7 @@ class ConversationsPage(Gtk.Box):
         self._thread_list.handler_block(self._thread_selected_handler)
         try:
             self._thread_list.remove_all()
+            self._draft_labels.clear()
             for thread in self._state.threads:
                 row = Gtk.ListBoxRow()
                 row.thread_key = thread.key
@@ -886,7 +908,7 @@ class ConversationsPage(Gtk.Box):
                     margin_start=10,
                     margin_end=10,
                 )
-                row.avatar = Gtk.Image(pixel_size=28)
+                row.avatar = Adw.Avatar(size=34)
                 heading.append(row.avatar)
                 self._set_avatar(row.avatar, thread)
                 copy = Gtk.Box(
@@ -894,7 +916,8 @@ class ConversationsPage(Gtk.Box):
                     spacing=2,
                     hexpand=True,
                 )
-                copy.append(
+                title = Gtk.Box(spacing=6)
+                title.append(
                     Gtk.Label(
                         label=thread.name,
                         xalign=0,
@@ -903,15 +926,27 @@ class ConversationsPage(Gtk.Box):
                         ellipsize=_ELLIPSIZE_END,
                     )
                 )
-                last = thread.messages[-1].body if thread.messages else ""
-                copy.append(
-                    Gtk.Label(
-                        label=last.replace("\n", " "),
-                        xalign=0,
-                        ellipsize=_ELLIPSIZE_END,
-                        css_classes=["dim-label"],
-                    )
+                stamp = inbox_timestamp(thread.last_ts)
+                if stamp:
+                    title.append(Gtk.Label(
+                        label=stamp,
+                        css_classes=["caption", "accent" if thread.unread else "dim-label"],
+                        tooltip_text=format_ts(thread.last_ts), ellipsize=_ELLIPSIZE_END,
+                        max_width_chars=11,
+                    ))
+                copy.append(title)
+                preview = Gtk.Box(spacing=5)
+                draft = Gtk.Label(
+                    label=_("Draft"), css_classes=["accent", "heading"],
+                    visible=self._drafts.has(thread.key),
                 )
+                self._draft_labels[thread.key] = draft
+                preview.append(draft)
+                preview.append(Gtk.Label(
+                    label=thread_preview(thread), xalign=0, hexpand=True,
+                    ellipsize=_ELLIPSIZE_END, css_classes=[] if thread.unread else ["dim-label"],
+                ))
+                copy.append(preview)
                 heading.append(copy)
                 star = Gtk.Button(
                     icon_name=(
@@ -948,6 +983,7 @@ class ConversationsPage(Gtk.Box):
         if row is None:
             return
         self._state.selected_key = row.thread_key
+        self._switch_draft(self._state.selected)
         if self._focused_handle and row.thread_key != self._focused_thread:
             self._forget_focused_message()
         thread = self._state.selected
@@ -990,19 +1026,19 @@ class ConversationsPage(Gtk.Box):
     def _set_avatar(self, image, thread: Thread | None) -> None:
         image.set_visible(thread is not None)
         if thread is None:
-            image.clear()
+            image.set_custom_image(None)
+            image.set_text("")
             return
         address = (
             thread.recipients[0]
             if thread.reply_ready and not thread.is_group and len(thread.recipients) == 1 else ""
         )
-        texture = self._avatars.get(address)
-        if texture is not None:
-            image.set_from_paintable(texture)
-        else:
-            image.set_from_icon_name(
-                "system-users-symbolic" if thread.is_group else "avatar-default-symbolic"
-            )
+        image.set_text(thread.name)
+        image.set_show_initials(not thread.is_group and bool(address))
+        image.set_icon_name(
+            "system-users-symbolic" if thread.is_group else "avatar-default-symbolic"
+        )
+        image.set_custom_image(self._avatars.get(address))
 
     def _refresh_avatars(self) -> None:
         self._set_avatar(self._conversation_avatar, self._state.selected)
@@ -1375,17 +1411,23 @@ class ConversationsPage(Gtk.Box):
             # The daemon persists the outgoing event before emitting its
             # content-free HistoryChanged invalidation. Avoid an optimistic
             # append so the same bubble cannot appear twice.
-            self._entry.set_text("")
+            if self._drafts.sent(thread.key, plan.body, self._entry.get_text()):
+                self._entry.set_text("")
+            if thread.key in self._draft_labels:
+                self._draft_labels[thread.key].set_visible(self._drafts.has(thread.key))
             self._state.reply_sent(plan, preserve_selection=True)
-            can_reply = thread.can_compose
+            if self._drafts.active == thread.key:
+                restore_controls()
+                self._entry.grab_focus()
+
+        def restore_controls() -> None:
+            current = self._state.selected
+            can_reply = current is not None and current.can_compose
             self._entry.set_sensitive(can_reply)
             self._send_btn.set_sensitive(can_reply)
-            self._entry.grab_focus()
 
         def failed(text: str) -> None:
-            can_reply = thread.can_compose
-            self._entry.set_sensitive(can_reply)
-            self._send_btn.set_sensitive(can_reply)
+            restore_controls()
             self._toast(_("Send failed: {error}").format(error=text))
 
         self._client.send_to_thread(

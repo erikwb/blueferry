@@ -12,7 +12,7 @@ from blueferry.events import canonical_address
 from blueferry.i18n import _
 from blueferry.message_links import linkify_message
 from blueferry.recipients import group_confirmation_token
-from blueferry.time_display import format_message_timestamp
+from blueferry.time_display import format_message_timestamp, inbox_timestamp
 
 
 def _bool(value: Any, default: bool = False) -> bool:
@@ -574,6 +574,7 @@ class Thread:
             "reply_ready",
             "messages",
             "last_ts",
+            "inbox_timestamp",
             "group_origin",
             "participants_required",
             "roster_changed",
@@ -695,6 +696,7 @@ class Thread:
             "reply_ready": self.reply_ready,
             "messages": [message.to_dict() for message in self.messages],
             "last_ts": self.last_ts,
+            "inbox_timestamp": inbox_timestamp(self.last_ts),
             "group_origin": self.group_origin,
             "participants_required": self.participants_required,
             "roster_changed": self.roster_changed,

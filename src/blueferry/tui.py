@@ -50,7 +50,9 @@ from blueferry.conversation_state import (
     ConversationState,
     ParticipantDraft,
     ReplyDisposition,
+    ReplyDrafts,
     fetch_conversation_snapshot,
+    thread_preview,
 )
 from blueferry.doctor_report import DoctorReport
 from blueferry.i18n import _
@@ -73,7 +75,7 @@ from blueferry.reconnect_view import (
 )
 from blueferry.tether_status import TetherStatus
 from blueferry.text_safety import terminal_text
-from blueferry.time_display import format_message_timestamp
+from blueferry.time_display import day_and_clock, format_message_timestamp, inbox_timestamp
 from blueferry.tui_calls import CallsScreen
 from blueferry.tui_contacts import ContactsResult, ContactsScreen
 from blueferry.tui_doctor import DoctorScreen
@@ -288,7 +290,7 @@ class TuiState(ConversationState):
         except BackendError as error:
             self.error = str(error)
             return False
-        self.reply_sent(plan)
+        self.reply_sent(plan, preserve_selection=True)
         self.error = ""
         self.notice = "Message sent"
         self.refresh()
@@ -463,10 +465,11 @@ class _EventMonitor:
 class ConversationItem(ListItem):
     def __init__(self, thread: Thread) -> None:
         self.thread_key = thread.key
-        latest = thread.messages[-1] if thread.messages else None
-        preview = _one_line(latest.body) if latest else "No messages yet"
+        preview = _one_line(thread_preview(thread))
         unread = thread.unread_count
-        detail = f"{unread} unread" if unread else ("group" if thread.is_group else "direct")
+        self.detail = f"{unread} unread" if unread else ("Group" if thread.is_group else "")
+        self.detail_label = Static(classes="thread-detail unread" if unread else "thread-detail")
+        self.set_draft(False)
         avatar = Static(Text(_initials(thread.name), justify="center"), classes="avatar")
         star = "★ " if thread.starred else ""
         title = Static(
@@ -477,17 +480,25 @@ class ConversationItem(ListItem):
             classes="thread-name",
         )
         timestamp = Static(
-            Text(_short_timestamp(thread.last_ts), justify="right"),
+            Text(inbox_timestamp(thread.last_ts), justify="right"),
             classes="thread-time",
         )
         heading = Horizontal(title, timestamp, classes="thread-heading")
         copy = Vertical(
             heading,
             Static(Text(preview), classes="thread-preview"),
-            Static(Text(detail), classes="thread-detail unread" if unread else "thread-detail"),
+            self.detail_label,
             classes="thread-copy",
         )
         super().__init__(Horizontal(avatar, copy), classes="conversation-item")
+
+    def set_draft(self, saved: bool) -> None:
+        detail = Text(self.detail)
+        if saved:
+            if self.detail:
+                detail.append("  ·  ")
+            detail.append("Draft", style="bold #fbbf24")
+        self.detail_label.update(detail)
 
 
 class MessageRow(Horizontal):
@@ -496,7 +507,8 @@ class MessageRow(Horizontal):
         sender = _one_line(
             "You" if message.outgoing else (message.sender or fallback_name)
         )
-        meta = f"{sender}  ·  {_short_timestamp(message.timestamp)}"
+        _, clock = day_and_clock(message.timestamp)
+        meta = f"{sender}  ·  {clock or _short_timestamp(message.timestamp)}"
         bubble = Vertical(
             Static(Text(meta), classes="message-meta"),
             Static(Text(terminal_text(message.body)), classes="message-body"),
@@ -1166,6 +1178,8 @@ class BlueFerryApp(App[None]):
         self._monitor: _Monitor | None = None
         self._pending_open_handle: str | None = None
         self._sending = False
+        self._drafts = ReplyDrafts()
+        self._thread_items: dict[str, ConversationItem] = {}
         self._deleting = False
         self._announced_calls: set[str] = set()
         self.now_playing = phone_overview.now_playing(None)
@@ -1218,7 +1232,7 @@ class BlueFerryApp(App[None]):
                         id="composer",
                     )
                     with Horizontal(id="composer-meta"):
-                        yield Static("Enter to send  ·  Shift+Enter for new line", id="send-hint")
+                        yield Static("Enter sends · Shift+Enter newline", id="send-hint")
                         yield Static(f"0 / {_MAX_INPUT}", id="character-count")
                         yield Button("Send  ↵", variant="primary", id="send-reply")
         yield Static("Ready", id="notice-bar")
@@ -1333,8 +1347,8 @@ class BlueFerryApp(App[None]):
 
     async def _show_selected_from_notification(self) -> None:
         await self._populate_threads()
-        await self._render_conversation()
         self.query_one("#workspace").add_class("chat-open")
+        await self._render_conversation()
         self._update_notice()
         self._maybe_mark_selected_read()
 
@@ -1438,8 +1452,12 @@ class BlueFerryApp(App[None]):
             return
         visible = self._filtered_threads()
         await thread_list.clear()
+        self._thread_items = {thread.key: ConversationItem(thread) for thread in visible}
         if visible:
-            await thread_list.extend(ConversationItem(thread) for thread in visible)
+            for key, item in self._thread_items.items():
+                if self._drafts.has(key):
+                    item.set_draft(True)
+            await thread_list.extend(self._thread_items.values())
             selected_index = next(
                 (
                     index
@@ -1464,6 +1482,19 @@ class BlueFerryApp(App[None]):
             badge_view = self.query_one("#conversation-badge", Static)
         except NoMatches:
             return
+        key = thread.key if thread else ""
+        position = timeline.scroll_y
+        old = self._drafts.active
+        follow = key != old or timeline.max_scroll_y - position <= 1
+        if key != old:
+            restored = self._drafts.switch(key, composer.text)
+            if restored or composer.text:
+                composer.load_text(restored)
+                composer.move_cursor(composer.document.end)
+            for changed in (old, key):
+                if changed in self._thread_items:
+                    self._thread_items[changed].set_draft(self._drafts.has(changed))
+        self._drafts.retain(self.state.threads)
         await timeline.remove_children()
         if thread is None:
             title_view.update("Select a conversation")
@@ -1514,7 +1545,15 @@ class BlueFerryApp(App[None]):
             "Write a reply…" if thread.can_compose else "This conversation is read-only"
         )
         send_button.disabled = composer.disabled
-        timeline.scroll_end(animate=False, immediate=True)
+
+        def restore_position() -> None:
+            if key == self._drafts.active:
+                timeline.scroll_to(
+                    y=timeline.max_scroll_y if follow else position, animate=False, immediate=True,
+                )
+
+        # Row sizes (and the scroll limit) are only known after layout.
+        self.call_after_refresh(restore_position)
 
     def _update_status(self) -> None:
         if not self.is_running:
@@ -1652,7 +1691,11 @@ class BlueFerryApp(App[None]):
     @on(TextArea.Changed, "#composer")
     def composer_changed(self, event: TextArea.Changed) -> None:
         length = len(event.text_area.text)
-        counter = self.query_one("#character-count", Static)
+        try:
+            counter = self.query_one("#character-count", Static)
+        except NoMatches:
+            # A queued edit can arrive after the conversation has unmounted.
+            return
         counter.update(f"{length} / {_MAX_INPUT}")
         counter.set_class(length > _MAX_INPUT, "over-limit")
 
@@ -1698,7 +1741,12 @@ class BlueFerryApp(App[None]):
     def action_open_thread(self) -> None:
         if self.state.selected is None:
             return
-        self.query_one("#workspace").add_class("chat-open")
+        workspace = self.query_one("#workspace")
+        if workspace.has_class("narrow") and not workspace.has_class("chat-open"):
+            # The hidden timeline had no viewport when its rows were mounted.
+            timeline = self.query_one("#message-timeline", VerticalScroll)
+            self.call_after_refresh(timeline.scroll_end, animate=False, immediate=True)
+        workspace.add_class("chat-open")
         composer = self.query_one("#composer", TextArea)
         if not composer.disabled:
             composer.focus()
@@ -2220,7 +2268,7 @@ class BlueFerryApp(App[None]):
             return
         thread = self.state.selected
         body = self.query_one("#composer", TextArea).text.strip()
-        if thread is None or not body:
+        if thread is None or self._drafts.active != thread.key or not body:
             self.notify("Write a message first", severity="warning")
             return
         if len(body) > _MAX_INPUT:
@@ -2286,7 +2334,7 @@ class BlueFerryApp(App[None]):
             thread_key=thread_key,
             expected_group_token=expected_group_token,
         )
-        self.call_from_thread(self._schedule_send_finished, succeeded, body)
+        self.call_from_thread(self._schedule_send_finished, succeeded, body, thread_key)
 
     @work(thread=True, group="send", exit_on_error=False)
     def _send_new_worker(self, recipient: str, body: str) -> None:
@@ -2360,19 +2408,19 @@ class BlueFerryApp(App[None]):
             # Continue the reply that asked for the members.
             self.action_send_reply()
 
-    def _schedule_send_finished(self, succeeded: bool, sent_body: str) -> None:
+    def _schedule_send_finished(self, succeeded: bool, sent_body: str, key: str = "") -> None:
         self.run_worker(
-            self._send_finished(succeeded, sent_body),
+            self._send_finished(succeeded, sent_body, key),
             name="render-send-result",
             group="render",
             exclusive=True,
         )
 
-    async def _send_finished(self, succeeded: bool, sent_body: str) -> None:
+    async def _send_finished(self, succeeded: bool, sent_body: str, key: str) -> None:
         self._sending = False
         composer = self.query_one("#composer", TextArea)
-        if succeeded and sent_body and composer.text.strip() == sent_body:
-            composer.text = ""
+        if succeeded and sent_body and self._drafts.sent(key, sent_body, composer.text):
+            composer.load_text("")
         await self._populate_threads()
         await self._render_conversation()
         self._update_status()

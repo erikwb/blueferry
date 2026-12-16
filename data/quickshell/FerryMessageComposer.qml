@@ -25,6 +25,11 @@ ScrollView {
   ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
   ScrollBar.vertical.policy: ScrollBar.AsNeeded
 
+  function restoreDraft(value) {
+    editor.text = value
+    editor.cursorPosition = editor.length
+  }
+
   function clear() { editor.clear() }
   function forceActiveFocus() { editor.forceActiveFocus() }
   function submit(event) {

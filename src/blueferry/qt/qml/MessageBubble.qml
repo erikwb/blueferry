@@ -27,7 +27,10 @@ Rectangle {
             + "<span style=\"white-space: pre-wrap;\">"
             + message.body_markup + "</span>"
         : message.body
-    readonly property real maximumWidth: availableWidth * 0.75
+    readonly property real maximumWidth: Math.min(
+        availableWidth * (availableWidth < Kirigami.Units.gridUnit * 24 ? 0.88 : 0.78),
+        Kirigami.Units.gridUnit * 32
+    )
     readonly property real naturalContentWidth: Math.max(
         naturalBody.implicitWidth + messageBody.leftPadding + messageBody.rightPadding,
         senderLabel.visible ? senderLabel.implicitWidth : 0,
@@ -44,9 +47,9 @@ Rectangle {
         font: messageBody.font
     }
 
-    width: Math.min(root.maximumWidth, root.naturalContentWidth + Kirigami.Units.largeSpacing * 2)
+    width: Math.min(root.maximumWidth, Math.ceil(root.naturalContentWidth) + Kirigami.Units.largeSpacing * 2 + 2)
     implicitHeight: bodyColumn.implicitHeight + Kirigami.Units.largeSpacing * 2
-    radius: Kirigami.Units.cornerRadius * 2
+    radius: Kirigami.Units.cornerRadius * 3
     color: message.outgoing
         ? outgoingBackground
         : Kirigami.Theme.alternateBackgroundColor
@@ -93,12 +96,12 @@ Rectangle {
         }
         Controls.Label {
             id: timestampLabel
-            Layout.alignment: root.message.outgoing ? Qt.AlignRight : Qt.AlignLeft
+            Layout.alignment: Qt.AlignRight
             text: root.message.display_timestamp || ""
             visible: text !== ""
             textFormat: Text.PlainText
             font: Kirigami.Theme.smallFont
-            color: Kirigami.Theme.disabledTextColor
+            color: Qt.alpha(Kirigami.Theme.textColor, 0.72)
         }
     }
 }
