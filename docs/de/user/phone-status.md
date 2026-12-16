@@ -72,6 +72,11 @@ Quickshell-Kopfzeile und `blueferry phone-status` als Wort).
   Apple-USB-Geräten (ein paar kleine Dateien in `/sys`) und startet die
   Werkzeuge nur, während eines angesteckt ist, etwa einmal pro Minute.
   Nach dem Abstecken verschwindet der Zustand innerhalb von Sekunden.
+- Die Frage nach der Bluetooth-Adresse kann auf einem Gerät, das diesem
+  Computer noch nicht vertraut, **Diesem Computer vertrauen?** anzeigen.
+  BlueFerry fragt ein Gerät, das nicht dein iPhone ist, höchstens zweimal pro
+  Einstecken; auf einem fremden Telefon **Nicht vertrauen** tippen. Hast du
+  auf deinem erst später **Vertrauen** getippt, steck es neu ein.
 - Lädt das iPhone woanders (Netzteil, MagSafe, anderer Computer) oder an
   einem reinen Ladekabel, sagt die Funktion nichts.
 

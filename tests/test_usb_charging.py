@@ -432,6 +432,52 @@ def test_a_failed_probe_is_doubt_and_clears_the_state() -> None:
     assert len(harness.timers) == 1
 
 
+def test_a_foreign_device_is_asked_at_most_twice_per_plug_in() -> None:
+    tools = FakeTools({OTHER_UDID: None})
+    harness = Harness(tools)
+    harness.present = frozenset({"1-4"})
+    harness.monitor.start()
+    harness.drain()
+    for _ in range(10):
+        harness.tick(usb_charging.REFRESH_INTERVAL_SEC)
+    asked = [call for call in tools.calls if OTHER_UDID in call]
+    assert len(asked) == usb_charging.MAX_UNMATCHED_PROBES
+    assert harness.monitor.state == STATE_UNMATCHED
+    # Plugged in anew (unplugged, then back): asked again.
+    harness.present = frozenset()
+    harness.tick()
+    harness.present = frozenset({"1-4"})
+    harness.tick()
+    assert len([call for call in tools.calls if OTHER_UDID in call]) == 3
+
+
+def test_trust_tapped_after_the_first_probe_is_picked_up() -> None:
+    tools = FakeTools({PHONE_UDID: None})
+    harness = Harness(tools)
+    harness.present = frozenset({"1-4"})
+    harness.monitor.start()
+    harness.drain()
+    assert harness.monitor.state == STATE_UNMATCHED
+    tools.devices[PHONE_UDID] = PHONE_ADDRESS  # the user tapped Trust
+    harness.tick(usb_charging.REFRESH_INTERVAL_SEC)
+    assert harness.monitor.state == STATE_MATCHED
+
+
+def test_the_matched_phone_keeps_refreshing_after_failures() -> None:
+    tools = FakeTools({PHONE_UDID: PHONE_ADDRESS})
+    harness = Harness(tools)
+    harness.present = frozenset({"1-4"})
+    harness.monitor.start()
+    harness.drain()
+    tools.listing = CommandError(("/usr/bin/idevice_id",), "timed out")
+    for _ in range(4):
+        harness.tick(usb_charging.REFRESH_INTERVAL_SEC)
+    assert harness.monitor.state == STATE_UNMATCHED
+    tools.listing = None
+    harness.tick(usb_charging.REFRESH_INTERVAL_SEC)
+    assert harness.monitor.state == STATE_MATCHED
+
+
 def test_stop_drops_late_results_and_timers() -> None:
     tools = FakeTools({PHONE_UDID: PHONE_ADDRESS})
     harness = Harness(tools)

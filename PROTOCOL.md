@@ -1234,9 +1234,12 @@ exactly one device matches; `BatteryIsCharging` and `FullyCharged` become
 hardware: the daemon running these tools inside the shipped systemd unit
 (`ProtectSystem=strict`, `PrivateDevices=true`, `RestrictAddressFamilies=AF_UNIX`;
 usbmuxd's socket under `/run` and sysfs should stay reachable), the
-`(USB)`/`(Network)` suffixes some `idevice_id` versions print, and how a
+`(USB)`/`(Network)` suffixes some `idevice_id` versions print, how a
 phone that holds its charge at 80 % (optimized charging) reports the two
-flags. The matching and parsing are tested against fakes only.
+flags, and whether `ideviceinfo` without `-s` shows the "Trust This
+Computer?" prompt on a device that has no pair record yet (libimobiledevice's
+lockdown handshake attempts to pair; assumed, so an unmatched device is
+asked at most twice per plug-in). The matching and parsing are tested against fakes only.
 
 ## Call audio devices
 

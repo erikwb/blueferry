@@ -70,6 +70,11 @@ terminal client, Quickshell header and `blueferry phone-status` as words).
   5 seconds (a few small files in `/sys`) and runs the tools only while one
   is plugged in, about once a minute. Unplugging clears the state within
   seconds.
+- Asking a device for its Bluetooth address may show **Trust This
+  Computer?** on a device that does not trust this computer yet. BlueFerry
+  asks a device that is not your iPhone at most twice per plug-in; tap
+  **Don't Trust** on someone else's phone. If you tapped **Trust** on yours
+  only later, plug it in again.
 - It says nothing while the iPhone charges anywhere else (a wall charger,
   MagSafe, another computer), nor over a charge-only cable.
 

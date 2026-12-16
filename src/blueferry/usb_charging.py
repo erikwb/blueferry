@@ -19,7 +19,8 @@ reads ``idVendor`` of the entries in ``/sys/bus/usb/devices`` (a handful of
 small in-memory sysfs files), only while the feature is on and a phone is
 configured, and only on the worker. The libimobiledevice tools run only
 when an Apple device is present: at once when the set of Apple devices
-changes, then every ``REFRESH_INTERVAL_SEC``. An unplug clears the state on
+changes, then every ``REFRESH_INTERVAL_SEC`` (a device that is not the
+phone at most ``MAX_UNMATCHED_PROBES`` times). An unplug clears the state on
 the next tick.
 
 Privacy: the UDIDs, addresses and names the tools print stay inside the
@@ -51,6 +52,12 @@ BATTERY_DOMAIN = "com.apple.mobile.battery"
 POLL_INTERVAL_SEC = 5
 # Seconds between tool runs while the same Apple devices stay plugged in.
 REFRESH_INTERVAL_SEC = 60
+# Probes of one unchanged set of devices that may end "unmatched" before any
+# matched. Asking an untrusted device for its address may show it the "Trust
+# This Computer?" prompt: the second probe picks up a Trust tapped after the
+# first, and a foreign device is not asked again until it is plugged in anew.
+# Once the phone matched, failures do not stop the refresh.
+MAX_UNMATCHED_PROBES = 2
 TOOL_TIMEOUT_SEC = 5.0
 MAX_LIST_OUTPUT_BYTES = 4096
 MAX_ADDRESS_OUTPUT_BYTES = 256
@@ -276,6 +283,8 @@ class UsbChargingMonitor:
         self._tools: Tools | None = None
         self._devices: frozenset[str] = frozenset()
         self._probed_at: float | None = None
+        self._unmatched = 0
+        self._matched_once = False
         self._reading = Reading(STATE_OFF)
 
     @property
@@ -315,6 +324,8 @@ class UsbChargingMonitor:
                 log.debug("could not cancel the USB charging timer", exc_info=True)
         self._devices = frozenset()
         self._probed_at = None
+        self._unmatched = 0
+        self._matched_once = False
         self._reading = Reading(STATE_OFF)
 
     # ---- loop side ---------------------------------------------------------
@@ -336,6 +347,7 @@ class UsbChargingMonitor:
         tools, known, mac = self._tools, self._devices, self._mac
         due = self._probed_at is None or (
             self._clock() - self._probed_at >= REFRESH_INTERVAL_SEC
+            and (self._matched_once or self._unmatched < MAX_UNMATCHED_PROBES)
         )
         which, present, run = self._which, self._present, self._run
 
@@ -348,7 +360,11 @@ class UsbChargingMonitor:
                 return _Result(resolved, devices, Reading(STATE_UNPLUGGED))
             if devices == known and not due:
                 return _Result(resolved, devices, None)
-            return _Result(resolved, devices, probe(resolved, mac, run))
+            try:
+                reading = probe(resolved, mac, run)
+            except Exception:  # a failed list: no device is provably the phone
+                reading = Reading(STATE_UNMATCHED)
+            return _Result(resolved, devices, reading)
 
         try:
             self._submit(
@@ -362,9 +378,12 @@ class UsbChargingMonitor:
             self._arm()
 
     def _checked(self, generation: int, result: object) -> None:
-        if generation != self._generation or not isinstance(result, _Result):
+        if generation != self._generation:
             return
         self._busy = False
+        if not isinstance(result, _Result):  # pragma: no cover - job contract
+            self._arm()
+            return
         if result.tools is None:
             # Nothing more runs; installing the tools needs a service restart.
             log.warning(
@@ -375,12 +394,17 @@ class UsbChargingMonitor:
             self._set(Reading(STATE_UNAVAILABLE))
             return
         self._tools = result.tools
+        if result.devices != self._devices:
+            self._unmatched, self._matched_once = 0, False
         self._devices = result.devices
-        if result.reading is not None:
-            self._probed_at = (
-                None if result.reading.state == STATE_UNPLUGGED else self._clock()
-            )
-            self._set(result.reading)
+        reading = result.reading
+        if reading is not None:
+            self._probed_at = None if reading.state == STATE_UNPLUGGED else self._clock()
+            if reading.state == STATE_UNMATCHED:
+                self._unmatched += 1
+            elif reading.state == STATE_MATCHED:
+                self._matched_once = True
+            self._set(reading)
         self._arm()
 
     def _failed(self, generation: int, error: Exception) -> None:
