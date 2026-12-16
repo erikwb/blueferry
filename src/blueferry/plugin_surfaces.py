@@ -11,7 +11,7 @@ plugin's section. Everything returned is plain text.
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from blueferry import __version__
@@ -29,6 +29,8 @@ MAX_CARD_PLUGINS = 8
 # Glance chips in the phone header across all plugins (ApiVersion 1.7); one
 # plugin gets at most plugin_api.surfaces.MAX_GLANCES_PER_PLUGIN of them.
 MAX_GLANCE_CHIPS = 4
+# Text-only clients name each glance by its item title, cut to this length.
+GLANCE_TITLE_CHARS = 24
 
 
 def surface_plugins(
@@ -186,6 +188,19 @@ def glance_rows(cards: Iterable[PluginCard]) -> list[dict[str, str]]:
                 "tooltip": control_text(tooltip), "tooltipPlain": tooltip,
             })
     return rows
+
+
+def glance_summary(glances: Iterable[Mapping[str, object]]) -> str:
+    """One plain line for clients without icons (terminal, Quickshell):
+    ``"<title> <glance>"`` per chip of :func:`glance_rows`, titles cut to
+    :data:`GLANCE_TITLE_CHARS`, joined by " · "."""
+    parts = []
+    for glance in glances:
+        title = str(glance.get("title") or "")
+        if len(title) > GLANCE_TITLE_CHARS:
+            title = title[:GLANCE_TITLE_CHARS - 1].rstrip() + "…"
+        parts.append(" ".join(part for part in (title, str(glance.get("text") or "")) if part))
+    return " · ".join(part for part in parts if part)
 
 
 @dataclass(frozen=True, slots=True)
