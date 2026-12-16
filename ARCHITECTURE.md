@@ -213,7 +213,7 @@ All paths are relative to `src/blueferry/` unless noted.
 | `plugin_manager.py` | Installs plugins from https Git URLs: pinned ref, clone, confirmation, own venv, manifest and D-Bus service file; update, remove, enable/disable under a `flock`; validates `installs.json` on every read. |
 | `plugin_stopper.py` | After an update, removal or disabling, SIGTERMs the owner of the plugin's bus name if it runs as the user from the plugin's old venv (pidfd, never SIGKILL, never BlueFerry itself); blocking, worker thread or CLI only. |
 | `plugin_index.py` | Plugin store: fetches (https on every redirect hop), validates and caches curated index files. |
-| `plugin_prefs.py` | Reads which plugins are disabled without the plugin manager. |
+| `plugin_prefs.py` | Reads which plugins are disabled without the plugin manager; `display_order` is the by-name order of every plugin list. |
 | `plugin_card_watch.py` | dbus-python `CardChangeWatcher`: one `CardChanged` match per enabled card plugin's bus name (matched against its owner), for the Quickshell bridge and the terminal client; GTK has the GDBus twin. |
 | `plugin_logs.py` | Finds a plugin's standard log file and reads its tail without following symlinks. |
 | `plugin_settings_view.py` | Toolkit-free plugin rows, store cards and settings forms, used by `plugin_settings_model.py`, the GTK page (`ui/plugin_settings.py`) and the Qt views (`qt/qml/SettingsPlugins.qml`, `qt/qml/PluginConfigForm.qml`, `qt/qml/PluginStoreCard.qml`). |
