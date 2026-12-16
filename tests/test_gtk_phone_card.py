@@ -683,6 +683,8 @@ def _exercise_call_audio():
     })
     assert speaker.values == ["", "alsa_output.a50"]
 
+    parent_changes = []
+    speaker.row.connect("notify::parent", lambda *_: parent_changes.append(True))
     ready = {"state": "ready", "output": {"stream": True, "description": "Built-in Audio"},
              "input": {"stream": True, "description": "Webcam"}}
     client.emit("calls-changed")
@@ -690,6 +692,7 @@ def _exercise_call_audio():
         "state": "ready", "calls": [active], "audio": ready,
     }))
     client.take("audio-devices")  # the call's audio changed: lists read again
+    assert not parent_changes, "refresh must keep the open dropdown attached"
     assert speaker.row.get_subtitle() == "In use: Built-in Audio"
     assert not running.audio_hint.get_visible()
     assert speaker.row.get_tooltip_text() == "Applies to this call only."

@@ -250,18 +250,24 @@ class RunningCalls(Gtk.ListBox):
         focus = root.get_focus() if root is not None else None
         typing = self.tones is not None and focus is not None and focus.is_ancestor(self.tones)
         cursor = self.tones.get_position() if typing and self.tones is not None else -1
-        self.remove_all()
+        # Rebuild the call cards above the sound controls. Unparenting a
+        # ComboRow closes its popup even if its choices haven't changed.
+        while (child := self.get_row_at_index(0)) is not None and child is not self.sound.row:
+            self.remove(child)
+        position = 0
         self.rows = []
         self.tones = self.tones_button = None
         self._tones_call = ""
         now = self._clock()
         for call in self.calls:
             card = phone_link_view.call_card(call, now)
-            self.append(self._row(call, card))
+            self.insert(self._row(call, card), position)
+            position += 1
             if card["active"] and self.tones is None:
                 self._tones_call = str(call.get("call_id") or "")
-                self.append(self._tones_row(card))
-                self.append(self.tones_sent)
+                self.insert(self._tones_row(card), position)
+                self.insert(self.tones_sent, position + 1)
+                position += 2
         self.keypad.follow(self._tones_call)
         self._render_tones_sent()
         if self.tones is None:
@@ -269,12 +275,15 @@ class RunningCalls(Gtk.ListBox):
         elif typing:
             self.tones.grab_focus()
             self.tones.set_position(cursor if 0 <= cursor <= len(self._tones_draft) else -1)
-        if self.calls:
+        if not self.calls:
+            self.remove_all()
+        elif self.sound.row.get_parent() is None:
             self.append(self.sound.row)
-            if self.audio is not None:
-                for row in self.audio_rows.values():
-                    self.append(row.row)
-                self.append(self.audio_hint)
+        for control in [*(item.row for item in self.audio_rows.values()), self.audio_hint]:
+            if self.audio is not None and control.get_parent() is None:
+                self.append(control)
+            elif self.audio is None and control.get_parent() is self:
+                self.remove(control)
         self._render_audio()
         self.set_visible(bool(self.calls))
         self._refresh_avatars()
