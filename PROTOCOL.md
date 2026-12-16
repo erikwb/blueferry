@@ -705,11 +705,10 @@ through. That record is cleared when the UID session ends, because a reused
 UID with the same text is then a new notification. Recovery can also
 re-deliver the Notification Center without the PreExisting flag, under new
 UIDs (observed after an LE reconnect on 2026-12-02). During the five minutes
-after a UID session ends, an event whose app and text were already delivered
-more than five minutes before that session ended is dropped as a replay;
-content repeated moments earlier is still a new notification. The content
-record is in memory only, so the first replay after a daemon restart is
-still delivered.
+after a UID session ends, BlueFerry treats matching app and text
+as a replay if delivered more than five minutes before reset.
+A genuine repeat can also match. The in-memory record holds at most 10,000
+fingerprints for up to seven days. Restarting the daemon clears it.
 
 Apple Messages also appears through ANCS. BlueFerry retains that copy for group
 correlation but suppresses its desktop popup because MAP already provides the

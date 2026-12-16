@@ -61,22 +61,14 @@ _ANCS_FINGERPRINT_FIELDS = (
 # desktop notifications again. After a UID session ends, an event whose
 # app and text were already delivered well before that point is a replay;
 # a notification repeated moments later is still a new event.
-_ANCS_CONTENT_FIELDS = ("app_id", "title", "subtitle", "body")
+_ANCS_CONTENT_FIELDS = _ANCS_FINGERPRINT_FIELDS[1:]  # omit the session-local UID
 _ANCS_REPLAY_WINDOW_SECONDS = 300
 _ANCS_REPLAY_MIN_AGE_SECONDS = 300
 _ANCS_CONTENT_TTL_SECONDS = 7 * 24 * 60 * 60
 
 
-def _ancs_fingerprint(event) -> bytes:
-    values = [getattr(event, field, None) for field in _ANCS_FINGERPRINT_FIELDS]
-    encoded = json.dumps(values, ensure_ascii=False, separators=(",", ":"), default=str).encode(
-        "utf-8"
-    )
-    return blake2b(encoded, digest_size=16).digest()
-
-
-def _ancs_content_fingerprint(event) -> bytes:
-    values = [getattr(event, field, None) for field in _ANCS_CONTENT_FIELDS]
+def _ancs_fingerprint(event, fields=_ANCS_FINGERPRINT_FIELDS) -> bytes:
+    values = [getattr(event, field, None) for field in fields]
     encoded = json.dumps(values, ensure_ascii=False, separators=(",", ":"), default=str).encode(
         "utf-8"
     )
@@ -143,9 +135,9 @@ class EventDispatcher:
         # older notifications are flagged PreExisting and never get here.
         self._seen_ancs: OrderedDict[bytes, None] = OrderedDict()
         # Content (without the session-local UID) of recently delivered events,
-        # and the end of the post-session-reset window that consults it.
+        # and the session boundary used to classify replays.
         self._ancs_content_seen: OrderedDict[bytes, float] = OrderedDict()
-        self._ancs_replay_until = 0.0
+        self._ancs_reset_at: float | None = None
 
     def setup(self) -> None:
         if self._setup_complete:
@@ -374,7 +366,7 @@ class EventDispatcher:
         self._seen_ancs.clear()
         # The next session may begin with an unflagged Notification Center
         # replay; content seen before this point is checked while it lasts.
-        self._ancs_replay_until = time.monotonic() + _ANCS_REPLAY_WINDOW_SECONDS
+        self._ancs_reset_at = time.monotonic()
         self._fan_out("forget_ancs_popups")
 
     def _fan_out(self, method: str, *args: int) -> None:
@@ -544,12 +536,14 @@ class EventDispatcher:
             )
             return
         now = time.monotonic()
-        content = _ancs_content_fingerprint(event)
-        if now < self._ancs_replay_until:
+        content = _ancs_fingerprint(event, _ANCS_CONTENT_FIELDS)
+        reset_at = self._ancs_reset_at
+        if reset_at is not None and now - reset_at < _ANCS_REPLAY_WINDOW_SECONDS:
             delivered_at = self._ancs_content_seen.get(content)
             if (
                 delivered_at is not None
-                and now - delivered_at > _ANCS_REPLAY_MIN_AGE_SECONDS
+                and reset_at - delivered_at > _ANCS_REPLAY_MIN_AGE_SECONDS
+                and now - delivered_at < _ANCS_CONTENT_TTL_SECONDS
             ):
                 log.info(
                     "suppressing replayed ANCS content app=%s uid=%d",
@@ -598,6 +592,6 @@ class EventDispatcher:
         cutoff = now - _ANCS_CONTENT_TTL_SECONDS
         while self._ancs_content_seen:
             oldest = next(iter(self._ancs_content_seen.values()))
-            if oldest >= cutoff:
+            if oldest > cutoff:
                 break
             self._ancs_content_seen.popitem(last=False)

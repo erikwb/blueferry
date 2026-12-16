@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
+
 from blueferry import event_dispatcher
 from blueferry.event_dispatcher import EventDispatcher
 from blueferry.events import sms_sent_event
@@ -148,6 +150,28 @@ def test_reused_uid_after_session_reset_is_delivered_again():
     dispatcher.ancs(second)
 
     assert sink.events == [first, second]
+
+
+@pytest.mark.parametrize(("age_at_reset", "delay"), [
+    (290, 20),  # recent at reset, older than five minutes on arrival
+    (300, 1),   # exactly five minutes at reset
+    (8 * 86400, 1),  # expired during an idle period without any inserts
+])
+def test_recent_or_expired_content_survives_reset(monkeypatch, age_at_reset, delay):
+    now = 1000.0
+    monkeypatch.setattr(event_dispatcher.time, "monotonic", lambda: now)
+    dispatcher = EventDispatcher(object(), defer_mark_read=lambda _path: None)
+    sink = _Sink()
+    dispatcher.sinks = [sink]
+    original = _event()
+    dispatcher.ancs(original)
+    now += age_at_reset
+    dispatcher.ancs_session_reset()
+    now += delay
+    repeat = _event()
+    repeat.notification_id = 7
+    dispatcher.ancs(repeat)
+    assert sink.events == [original, repeat]
 
 
 def test_unflagged_replay_after_session_reset_is_suppressed(monkeypatch):
