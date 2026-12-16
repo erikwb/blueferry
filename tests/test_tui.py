@@ -386,6 +386,13 @@ def test_textual_app_renders_status_threads_and_messages() -> None:
             )
             direct_meta = await _wait_for_message_meta(app, pilot, "Alice  ·  ")
             assert connection.render().plain == "iPhone connected"
+            assert app.query_one("#service-strip").display  # storage locked
+            state.status = replace(state.status, storage_state="ready")
+            app._update_status()
+            assert not app.query_one("#service-strip").display
+            state.status = replace(state.status, pbap=False)
+            app._update_status()
+            assert app.query_one("#service-strip").display
             assert title.render().plain == "Alice"
             assert direct_meta.render().plain.startswith("Alice  ·  ")
 

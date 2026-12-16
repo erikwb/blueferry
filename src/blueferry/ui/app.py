@@ -34,12 +34,14 @@ APP_ID = "io.weirdware.BlueFerry.Gtk"
 APP_ICON = "io.weirdware.BlueFerry"
 
 _CSS = """
+.reply-composer textview, .reply-composer textview text { background: transparent; }
 .reply-composer {
-  border-radius: 12px;
+  background: @view_bg_color;
+  border-radius: 18px;
   border: 1px solid alpha(currentColor, 0.18);
 }
 .reply-composer:focus-within { border-color: @accent_color; }
-.msg-bubble { padding: 8px 12px; border-radius: 14px; }
+.msg-bubble { padding: 9px 14px; border-radius: 17px; box-shadow: none; }
 .msg-bubble .caption { opacity: 0.82; }
 .msg-out {
   background: @accent_bg_color;

@@ -4,6 +4,13 @@
 
 ### Added
 
+- **Find a conversation** filters the GTK, Qt and Quickshell inbox by name,
+  recipient or latest message. Enter opens the first match. Chats group
+  messages by day, and Quickshell now shows long messages in full.
+- The Qt header opens the phone panel on demand. GTK puts setup hints in
+  Quick Settings, and the terminal hides routine status rows when connected
+  and ready.
+
 - Qt, GTK, Quickshell and the terminal keep a separate reply draft for each
   conversation until you quit. A **Draft** label helps you find unfinished
   replies. Conversation previews show who spoke last in a group and which

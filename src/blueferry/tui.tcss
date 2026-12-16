@@ -36,7 +36,7 @@ Screen {
 #release {
     width: 24;
     text-align: right;
-    color: #64748b;
+    color: #94a3b8;
 }
 
 #service-strip {
@@ -77,33 +77,36 @@ Screen {
 }
 
 #sidebar {
-    width: 35;
+    width: 39;
     min-width: 28;
     background: #0f1729;
     border-right: solid #243656;
 }
 
 #sidebar:focus-within {
-    border-right: heavy #38bdf8;
+    border-right: solid #38bdf8;
 }
 
 #sidebar-heading {
-    height: 4;
-    padding: 1 1 0 2;
+    height: 3;
+    padding: 0 1 0 2;
     align-vertical: middle;
 }
 
 #sidebar-title {
+    height: 3;
+    content-align: left middle;
     width: 1fr;
     color: #f8fafc;
     text-style: bold;
 }
 
 #new-message {
+    content-align: center middle;
     width: 5;
-    height: 3;
+    height: 1;
+    margin-top: 1;
     min-width: 5;
-    margin-top: -1;
     border: none;
     background: #1d4ed8;
     color: #eff6ff;
@@ -237,7 +240,7 @@ ConversationItem.-highlight .avatar {
 
 #conversation-title-wrap {
     width: 1fr;
-    height: 3;
+    height: 2;
 }
 
 #conversation-title {
@@ -248,8 +251,7 @@ ConversationItem.-highlight .avatar {
 
 #conversation-subtitle {
     height: 1;
-    margin-top: 1;
-    color: #64748b;
+    color: #94a3b8;
     text-overflow: ellipsis;
 }
 
@@ -288,6 +290,7 @@ ConversationItem.-highlight .avatar {
 }
 
 .date-separator {
+    text-align: center;
     width: 1fr;
     height: 2;
     color: #94a3b8;
@@ -318,12 +321,10 @@ ConversationItem.-highlight .avatar {
 
 .message-bubble.incoming {
     background: #18243a;
-    border-left: solid #334a6a;
 }
 
 .message-bubble.outgoing {
-    background: #123c66;
-    border-right: solid #38bdf8;
+    background: #194879;
 }
 
 .message-meta {
@@ -397,8 +398,8 @@ ConversationItem.-highlight .avatar {
 #send-reply {
     width: 13;
     min-width: 13;
-    height: 3;
-    margin: -1 0 0 2;
+    height: 1;
+    margin: 0 0 0 2;
     border: none;
     background: #1d4ed8;
     color: #eff6ff;

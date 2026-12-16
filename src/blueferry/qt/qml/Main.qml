@@ -50,7 +50,7 @@ Kirigami.ApplicationWindow {
     }
 
     function visibleThreads() {
-        const threads = bridge.threads || []
+        const threads = conversationLogic.filterThreads(bridge.threads || [], conversationFilter.text)
         if (root.threadFilter === "unread")
             return threads.filter(thread => root.threadIsUnread(thread))
         if (root.threadFilter === "starred")
@@ -209,8 +209,7 @@ Kirigami.ApplicationWindow {
 
     // Tabs of the main page. Opt-in data is fetched only while its tab is
     // shown and forgotten when it is left.
-    // Height shared by the conversation list header and the chat header.
-    readonly property real paneHeaderHeight: Kirigami.Units.gridUnit * 3
+    readonly property real paneHeaderHeight: Kirigami.Units.gridUnit * 3.5
     readonly property int messagesTab: 0
     readonly property int contactsTab: 1
     readonly property int callsTab: 2
@@ -573,13 +572,47 @@ Kirigami.ApplicationWindow {
         onPhoneSettingsRequested: root.openPhoneSettings()
     }
 
+    component WorkspaceTab: Controls.TabButton {
+        id: tab
+        implicitHeight: Kirigami.Units.gridUnit * 2.2
+        width: (mainTabs.availableWidth - mainTabs.spacing * (mainTabs.count - 1))
+            / Math.max(1, mainTabs.count)
+        contentItem: RowLayout {
+            Item { Layout.fillWidth: true }
+            Kirigami.Icon {
+                source: tab.icon.name
+                implicitWidth: Kirigami.Units.iconSizes.small
+                implicitHeight: implicitWidth
+            }
+            Controls.Label {
+                visible: tab.display !== Controls.AbstractButton.IconOnly
+                text: tab.text
+                font: tab.font
+                elide: Text.ElideRight
+            }
+            Item { Layout.fillWidth: true }
+        }
+        display: width < Kirigami.Units.gridUnit * 7.5
+            ? Controls.AbstractButton.IconOnly : Controls.AbstractButton.TextBesideIcon
+        Controls.ToolTip.visible: hovered && display === Controls.AbstractButton.IconOnly
+        Controls.ToolTip.text: text
+        font.weight: checked ? Font.DemiBold : Font.Normal
+        background: Rectangle {
+            radius: Kirigami.Units.cornerRadius * 2
+            color: Qt.alpha(Kirigami.Theme.highlightColor,
+                tab.checked ? 0.20 : tab.hovered ? 0.09 : 0)
+            border.width: tab.visualFocus ? 2 : 0
+            border.color: Kirigami.Theme.highlightColor
+        }
+    }
+
     Kirigami.Page {
         id: messagesPage
         objectName: "messagesPage"
         visible: false
         title: qsTr("BlueFerry")
         padding: 0
-        // The phone card collapses behind a header button on small windows.
+        // The phone panel shares space with the tabs on wide windows.
         property bool compact: width < Kirigami.Units.gridUnit * 56
         property bool cardOpen: false
         property bool narrow: messagesSplit.width < Kirigami.Units.gridUnit * 30
@@ -587,12 +620,14 @@ Kirigami.ApplicationWindow {
 
         actions: [
             Kirigami.Action {
-                text: qsTr("Phone")
+                objectName: "phonePanelAction"
+                text: root.bridge.phoneConnection || qsTr("Phone")
+                tooltip: qsTr("Phone controls")
                 icon.name: "smartphone"
-                visible: messagesPage.compact
                 checkable: true
                 checked: messagesPage.cardOpen
-                displayHint: Kirigami.DisplayHint.IconOnly
+                displayHint: messagesPage.compact ? Kirigami.DisplayHint.IconOnly
+                    : Kirigami.DisplayHint.KeepVisible
                 onToggled: messagesPage.cardOpen = checked
             },
             Kirigami.Action {
@@ -719,12 +754,12 @@ Kirigami.ApplicationWindow {
                         Layout.fillWidth: messagesPage.compact
                         Layout.preferredWidth: messagesPage.compact
                             ? messagesPage.width : Kirigami.Units.gridUnit * 17
-                        visible: !messagesPage.compact || messagesPage.cardOpen
+                        visible: messagesPage.cardOpen
                     }
 
                     Kirigami.Separator {
                         Layout.fillHeight: true
-                        visible: !messagesPage.compact
+                        visible: !messagesPage.compact && messagesPage.cardOpen
                     }
 
                     ColumnLayout {
@@ -736,32 +771,35 @@ Kirigami.ApplicationWindow {
 
                         Controls.TabBar {
                             id: mainTabs
+                            padding: Kirigami.Units.smallSpacing
+                            spacing: Kirigami.Units.smallSpacing
+                            background: Rectangle { color: Kirigami.Theme.alternateBackgroundColor }
                             objectName: "mainTabs"
                             Layout.fillWidth: true
                             currentIndex: root.currentTab
                             onCurrentIndexChanged: root.currentTab = currentIndex
 
-                            Controls.TabButton {
+                            WorkspaceTab {
                                 objectName: "messagesTabButton"
                                 text: qsTr("Messages")
                                 icon.name: "dialog-messages"
                             }
-                            Controls.TabButton {
+                            WorkspaceTab {
                                 objectName: "contactsTabButton"
                                 text: qsTr("Contacts")
                                 icon.name: "view-pim-contacts"
                             }
-                            Controls.TabButton {
+                            WorkspaceTab {
                                 objectName: "callsTabButton"
                                 text: qsTr("Calls")
                                 icon.name: "call-start"
                             }
-                            Controls.TabButton {
+                            WorkspaceTab {
                                 objectName: "notificationsTabButton"
                                 text: qsTr("Notifications")
                                 icon.name: "notifications"
                             }
-                            Controls.TabButton {
+                            WorkspaceTab {
                                 objectName: "photosTabButton"
                                 text: qsTr("Photos")
                                 icon.name: "folder-pictures"
@@ -795,32 +833,41 @@ Kirigami.ApplicationWindow {
                                     objectName: "threadPane"
                                     Controls.SplitView.fillWidth: messagesPage.narrow
                                     Controls.SplitView.preferredWidth: messagesPage.narrow
-                                        ? messagesSplit.width : messagesSplit.width * 0.35
+                                        ? messagesSplit.width : Math.min(messagesSplit.width * 0.38, Kirigami.Units.gridUnit * 19)
                                     Controls.SplitView.minimumWidth: messagesPage.narrow
                                         ? 0 : Kirigami.Units.gridUnit * 12
                                     visible: !messagesPage.narrow || root.selectedThreadKey === ""
                                     spacing: 0
 
-                                    // Both pane headers share one height so their lines meet.
+                                    Kirigami.SearchField {
+                                        id: conversationFilter
+                                        objectName: "conversationFilter"
+                                        Layout.fillWidth: true
+                                        Layout.margins: Kirigami.Units.largeSpacing
+                                        Layout.bottomMargin: 0
+                                        placeholderText: qsTr("Find a conversation")
+                                        Keys.onEscapePressed: clear()
+                                        onAccepted: {
+                                            if (!threadList.count) return
+                                            root.focusedMessageHandle = ""
+                                            root.selectedThreadKey = threadList.model[0].key
+                                            composer.forceActiveFocus()
+                                        }
+                                    }
                                     Item {
                                         Layout.fillWidth: true
-                                        Layout.preferredHeight: root.paneHeaderHeight
-                                        SectionHeader {
-                                            anchors.fill: parent
-                                            anchors.leftMargin: Kirigami.Units.largeSpacing
-                                            anchors.rightMargin: Kirigami.Units.smallSpacing
-                                            text: qsTr("Conversations")
-                                            hideText: width < Kirigami.Units.gridUnit * 22
-                                            FilterBar {
-                                                objectName: "threadFilter"
-                                                options: [
-                                                    { "key": "all", "label": qsTr("All") },
-                                                    { "key": "unread", "label": qsTr("Unread") },
-                                                    { "key": "starred", "label": qsTr("Starred") }
-                                                ]
-                                                current: root.threadFilter
-                                                onPicked: key => root.threadFilter = key
-                                            }
+                                        Layout.preferredHeight: Kirigami.Units.gridUnit * 2.5
+                                        FilterBar {
+                                            objectName: "threadFilter"
+                                            anchors.centerIn: parent
+                                            segmentWidth: Math.floor((parent.width - Kirigami.Units.largeSpacing * 2) / 3)
+                                            options: [
+                                                { "key": "all", "label": qsTr("All") },
+                                                { "key": "unread", "label": qsTr("Unread") },
+                                                { "key": "starred", "label": qsTr("Starred") }
+                                            ]
+                                            current: root.threadFilter
+                                            onPicked: key => root.threadFilter = key
                                         }
                                     }
                                     Kirigami.Separator { Layout.fillWidth: true }
@@ -847,6 +894,8 @@ Kirigami.ApplicationWindow {
                                             readonly property var lastMessage: modelData.messages.length
                                                 ? modelData.messages[modelData.messages.length - 1] : null
                                             partPrefix: "thread"
+                                            avatarSize: Kirigami.Units.gridUnit * 2.2
+                                            topPadding: Kirigami.Units.largeSpacing * 1.3
                                             highlighted: root.selectedThreadKey === modelData.key
                                             readonly property bool hasDraft: conversationLogic.hasDraft(modelData.key)
                                             bold: unread || highlighted
@@ -913,7 +962,8 @@ Kirigami.ApplicationWindow {
                                             anchors.centerIn: parent
                                             visible: threadList.count === 0
                                             icon.name: root.threadFilter !== "all" ? "view-filter" : "mail-message-new"
-                                            text: root.threadFilter === "unread" && (root.bridge.threads || []).length > 0
+                                            text: conversationFilter.text.trim() ? qsTr("No matching conversations")
+                                                : root.threadFilter === "unread" && (root.bridge.threads || []).length > 0
                                                 ? qsTr("No Unread Conversations")
                                                 : root.threadFilter === "starred" && (root.bridge.threads || []).length > 0
                                                 ? qsTr("No Starred Conversations")
@@ -922,7 +972,8 @@ Kirigami.ApplicationWindow {
                                                 : root.retainedStorageUnavailable()
                                                     ? qsTr("Conversation History Unavailable")
                                                     : qsTr("No Conversations Yet")
-                                            explanation: root.threadFilter !== "all" && (root.bridge.threads || []).length > 0
+                                            explanation: conversationFilter.text.trim() ? qsTr("Try another name or number.")
+                                                : root.threadFilter !== "all" && (root.bridge.threads || []).length > 0
                                                 ? qsTr("Choose All to see every conversation.")
                                                 : root.bridge.status.storage_policy === "none"
                                                 ? qsTr("Local messages are not being retained. Choose a storage option in Settings to keep conversation history.")
@@ -935,6 +986,8 @@ Kirigami.ApplicationWindow {
 
                                 ColumnLayout {
                                     objectName: "chatPane"
+                                    Kirigami.Theme.colorSet: Kirigami.Theme.View
+                                    Kirigami.Theme.inherit: false
                                     Controls.SplitView.fillWidth: true
                                     Controls.SplitView.minimumWidth: messagesPage.narrow
                                         ? 0 : Kirigami.Units.gridUnit * 18
@@ -947,7 +1000,7 @@ Kirigami.ApplicationWindow {
                                         Layout.fillWidth: true
                                         Layout.preferredHeight: root.paneHeaderHeight
                                         Layout.leftMargin: messagesPage.narrow ? Kirigami.Units.smallSpacing
-                                                                              : Kirigami.Units.largeSpacing
+                                                                              : Kirigami.Units.largeSpacing * 2
                                         Layout.rightMargin: Kirigami.Units.smallSpacing
                                         spacing: Kirigami.Units.largeSpacing
 
@@ -1071,7 +1124,18 @@ Kirigami.ApplicationWindow {
                                             id: messageDelegate
                                             required property var modelData
                                             width: messageList.width
-                                            implicitHeight: bubble.implicitHeight
+                                            implicitHeight: dayLabel.height + bubble.implicitHeight
+
+                                            Controls.Label {
+                                                id: dayLabel
+                                                anchors.horizontalCenter: parent.horizontalCenter
+                                                height: text ? implicitHeight + Kirigami.Units.largeSpacing * 2 : 0
+                                                verticalAlignment: Text.AlignVCenter
+                                                text: messageDelegate.modelData.display_day || ""
+                                                textFormat: Text.PlainText
+                                                font.weight: Font.DemiBold
+                                                color: Qt.alpha(Kirigami.Theme.textColor, 0.72)
+                                            }
 
                                             Rectangle {
                                                 objectName: "focusedMessageMark"
@@ -1084,13 +1148,14 @@ Kirigami.ApplicationWindow {
 
                                             MessageBubble {
                                                 id: bubble
+                                                y: dayLabel.height
                                                 message: messageDelegate.modelData
                                                 availableWidth: messageList.width - Kirigami.Units.largeSpacing * 2
                                                 showSender: messagesPage.thread !== null
                                                     && messagesPage.thread.is_group
                                                 anchors.right: messageDelegate.modelData.outgoing ? parent.right : undefined
                                                 anchors.left: messageDelegate.modelData.outgoing ? undefined : parent.left
-                                                anchors.leftMargin: Kirigami.Units.largeSpacing
+                                                anchors.leftMargin: Kirigami.Units.largeSpacing * 2
                                                 anchors.rightMargin: Kirigami.Units.largeSpacing * 2
                                             }
                                         }
@@ -1140,8 +1205,8 @@ Kirigami.ApplicationWindow {
                                     RowLayout {
                                         objectName: "composerRow"
                                         Layout.fillWidth: true
-                                        Layout.margins: Kirigami.Units.largeSpacing
-                                        spacing: Kirigami.Units.smallSpacing
+                                        Layout.margins: Kirigami.Units.largeSpacing * 1.5
+                                        spacing: Kirigami.Units.largeSpacing
 
                                         ExpandingMessageComposer {
                                             id: composer
@@ -1162,9 +1227,25 @@ Kirigami.ApplicationWindow {
                                         Controls.Button {
                                             id: sendButton
                                             objectName: "sendButton"
+                                            Layout.minimumHeight: composer.Layout.minimumHeight
+                                            Layout.minimumWidth: Kirigami.Units.gridUnit * 4
+                                            contentItem: Controls.Label {
+                                                text: sendButton.text
+                                                color: sendButton.enabled ? "white" : Kirigami.Theme.disabledTextColor
+                                                font.weight: Font.DemiBold
+                                                horizontalAlignment: Text.AlignHCenter
+                                                verticalAlignment: Text.AlignVCenter
+                                            }
+                                            background: Rectangle {
+                                                radius: Kirigami.Units.cornerRadius * 3
+                                                color: !sendButton.enabled ? Kirigami.Theme.alternateBackgroundColor
+                                                    : sendButton.down ? "#183f7c"
+                                                    : sendButton.hovered ? "#306ecb" : "#245baf"
+                                                border.width: sendButton.visualFocus ? 2 : 0
+                                                border.color: Kirigami.Theme.focusColor
+                                            }
                                             Layout.alignment: Qt.AlignBottom
                                             text: qsTr("Send")
-                                            icon.name: "document-send"
                                             enabled: composer.enabled && composer.text.trim() !== ""
                                             Accessible.name: qsTr("Send Message")
                                             onClicked: {

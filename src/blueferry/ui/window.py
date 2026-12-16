@@ -146,13 +146,15 @@ class MainWindow(Adw.ApplicationWindow):
             max_content_height=300, child=self.extras_box,
         ))
         self.extras_button = Gtk.ToggleButton(
-            child=Adw.ButtonContent(
-                label=_("Plugins & Tools"), icon_name="application-x-addon-symbolic"),
+            icon_name="application-x-addon-symbolic",
             valign=Gtk.Align.CENTER, css_classes=["flat"],
             tooltip_text=_("Show what plugins offer and the companion tools"),
         )
+        self.extras_button.update_property(
+            [Gtk.AccessibleProperty.LABEL], [_("Plugins & Tools")],
+        )
         self.extras_button.connect("toggled", self._extras_toggled)
-        self.phone_card.append(self.extras_button)
+        self.phone_card.actions.append(self.extras_button)
         # The unfolded state is remembered; new card items unfold it too.
         self._ui_state.load(self._ui_state_loaded)
         self._plugin_set: tuple | None = None

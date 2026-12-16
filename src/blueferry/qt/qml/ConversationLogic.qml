@@ -45,6 +45,20 @@ QtObject {
         }
     }
 
+    // Match the fields already in the inbox. Full history search stays separate.
+    function filterThreads(threads, query) {
+        const trimmed = query.trim().toLowerCase()
+        if (!trimmed) return threads
+        const words = trimmed.split(/\s+/)
+        return threads.filter(thread => {
+            const messages = thread.messages || []
+            const last = messages[messages.length - 1] || {}
+            const fields = [thread.name, ...(thread.recipients || []), last.sender, last.body]
+            const text = fields.join(" ").toLowerCase()
+            return words.every(word => text.includes(word))
+        })
+    }
+
     function threadByKey(threads, key) {
         for (let index = 0; index < threads.length; ++index) {
             if (threads[index].key === key

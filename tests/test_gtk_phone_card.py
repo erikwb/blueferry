@@ -337,6 +337,8 @@ def _exercise_layout():
     assert isinstance(window.header.get_title_widget(), Adw.WindowTitle)
     assert card is not window.phone_card
     assert window.phone_card.get_orientation() == Gtk.Orientation.VERTICAL
+    assert window.extras_button.is_ancestor(window.phone_card.summary)
+    assert window.phone_card.quick_settings.is_ancestor(window.phone_card.summary)
     assert window.calls.columns.get_orientation() == Gtk.Orientation.VERTICAL
     assert window.messages.split_view.get_collapsed()
     window.destroy()
@@ -1191,14 +1193,15 @@ def _exercise_volume():
     assert up.get_tooltip_text() == "Turn the iPhone volume up"
     assert down.get_tooltip_text() == (
         "The current iPhone player does not offer volume control")
-    # The buttons sit between the transport buttons and the hint.
+    # Keep the controls together and the setup hint in Quick Settings.
     order = []
     child = card.media_box.get_first_child()
     while child is not None:
         order.append(child)
         child = child.get_next_sibling()
     assert order.index(card.media_buttons["next"]) < order.index(down) < order.index(
-        level) < order.index(up) < order.index(card.media_hint)
+        level) < order.index(up)
+    assert card.media_hint.is_ancestor(card.quick_settings.get_popover())
     up.emit("clicked")
     client.take(("media-command", "volume-up"))[1](None)
     down.emit("clicked")  # not offered: nothing is sent
@@ -1748,6 +1751,23 @@ def _exercise_search():
     messages.open_thread("t2")
     _settle()
     assert messages._focused_handle == "" and messages._focus_pending is False
+
+    messages._entry.set_text("a reply for t2")
+    messages._filter.set_text("  T1  H9  4179 ")
+    messages._filter.emit("search-changed")
+    messages._refresh_avatars()
+    assert messages._state.selected_key == "t2"
+    assert messages._entry.get_text() == "a reply for t2"
+    messages._filter.emit("activate")
+    assert messages._state.selected_key == "t1"
+    assert not messages._entry.get_text()
+    messages._filter.set_text("no results")
+    messages._filter.emit("activate")
+    assert messages._state.selected_key == "t1"
+    messages._filter.emit("stop-search")
+    assert not messages._filter.get_text()
+    messages.open_thread("t2")
+    assert messages._entry.get_text() == "a reply for t2"
 
     window.open_search_target({"kind": "contact", "contact_id": "c1"})
     _settle()

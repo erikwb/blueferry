@@ -75,7 +75,7 @@ from blueferry.reconnect_view import (
 )
 from blueferry.tether_status import TetherStatus
 from blueferry.text_safety import terminal_text
-from blueferry.time_display import day_and_clock, format_message_timestamp, inbox_timestamp
+from blueferry.time_display import format_message_timestamp, inbox_timestamp
 from blueferry.tui_calls import CallsScreen
 from blueferry.tui_contacts import ContactsResult, ContactsScreen
 from blueferry.tui_doctor import DoctorScreen
@@ -502,12 +502,11 @@ class ConversationItem(ListItem):
 
 
 class MessageRow(Horizontal):
-    def __init__(self, message: ThreadMessage, fallback_name: str) -> None:
+    def __init__(self, message: ThreadMessage, fallback_name: str, clock: str) -> None:
         direction = "outgoing" if message.outgoing else "incoming"
         sender = _one_line(
             "You" if message.outgoing else (message.sender or fallback_name)
         )
-        _, clock = day_and_clock(message.timestamp)
         meta = f"{sender}  ·  {clock or _short_timestamp(message.timestamp)}"
         bubble = Vertical(
             Static(Text(meta), classes="message-meta"),
@@ -1499,6 +1498,7 @@ class BlueFerryApp(App[None]):
         if thread is None:
             title_view.update("Select a conversation")
             subtitle_view.update("")
+            badge_view.display = False
             badge_view.update("")
             await timeline.mount(
                 Static("Choose a conversation to start", id="empty-conversation")
@@ -1515,9 +1515,8 @@ class BlueFerryApp(App[None]):
             recipients if thread.is_group else f"Reply to: {recipients}"
         )))
         unread = thread.unread_count
-        badge_view.update(
-            Text(f"{unread} unread" if unread else "up to date")
-        )
+        badge_view.display = bool(unread)
+        badge_view.update(Text(f"{unread} unread"))
         roster_button.display = bool(
             thread.group_origin in _EDITABLE_GROUP_ORIGINS
             or thread.key.startswith("group:named:")
@@ -1528,14 +1527,10 @@ class BlueFerryApp(App[None]):
             widgets.append(Static(
                 "Showing recent messages. Older messages remain in local history."
             ))
-        previous_day = ""
-        for message in thread.messages:
-            timestamp = format_message_timestamp(message.timestamp)
-            day = timestamp.partition(" at ")[0]
-            if day and day != previous_day:
+        for message, day, clock in thread.timeline():
+            if day:
                 widgets.append(Static(Text(day, justify="center"), classes="date-separator"))
-                previous_day = day
-            widgets.append(MessageRow(message, thread.name))
+            widgets.append(MessageRow(message, thread.name, clock))
         if widgets:
             await timeline.mount(*widgets)
         else:
@@ -1589,6 +1584,10 @@ class BlueFerryApp(App[None]):
         self._set_pill("#pbap-status", "CONTACTS", status.pbap)
         self._set_pill("#ancs-status", "NOTIFICATIONS", status.ancs)
         storage_ok = status.storage_state in {"ready", "unlocked", "plaintext"}
+        self.query_one("#service-strip").display = not (
+            status.map and status.pbap and status.ancs
+            and status.storage_state in {"ready", "unlocked"}
+        )
         storage = self.query_one("#storage-status", Static)
         storage.update(Text(_one_line(f"STORAGE  {status.storage_state.upper()}")))
         storage.set_classes(f"status-pill {'ok' if storage_ok else 'warn'}")
@@ -1616,6 +1615,7 @@ class BlueFerryApp(App[None]):
             notice = self.query_one("#notice-bar", Static)
         except NoMatches:
             return
+        notice.display = True
         if self.state.error:
             # Backend errors may quote phone or contact text: never markup.
             notice.update(Text(_one_line(f"!  {self.state.error}")))
@@ -1646,7 +1646,7 @@ class BlueFerryApp(App[None]):
             )))
             notice.set_classes("success" if limited else "warn")
         else:
-            notice.update("Ready  ·  Ctrl+P: Help")
+            notice.display = False
             notice.set_classes("")
 
     def _maybe_mark_selected_read(self) -> None:

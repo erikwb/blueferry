@@ -15,9 +15,9 @@ Text {
     return ((sender ? sender + ": " : "") + latestMessage.body).replace(/\s+/g, " ").trim()
   }
   textFormat: Text.PlainText
-  color: ferryTheme.muted
+  color: Qt.alpha(ferryTheme.windowText, 0.76)
   font.family: ferryTheme.fontFamily
-  font.pixelSize: ferryTheme.captionSize
+  font.pixelSize: ferryTheme.bodySmallSize
   wrapMode: Text.NoWrap
   maximumLineCount: 1
   elide: Text.ElideRight

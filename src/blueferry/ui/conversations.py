@@ -51,7 +51,7 @@ class MessageComposer(Gtk.ScrolledWindow):
         super().__init__(
             hscrollbar_policy=Gtk.PolicyType.NEVER,
             vscrollbar_policy=Gtk.PolicyType.AUTOMATIC,
-            min_content_height=44,
+            min_content_height=36,
             max_content_height=150,
             propagate_natural_height=True,
             hexpand=True,
@@ -59,8 +59,8 @@ class MessageComposer(Gtk.ScrolledWindow):
         self._view = Gtk.TextView(
             accepts_tab=False,
             wrap_mode=Gtk.WrapMode.WORD_CHAR,
-            top_margin=8,
-            bottom_margin=8,
+            top_margin=12,
+            bottom_margin=12,
             left_margin=10,
             right_margin=10,
         )
@@ -69,7 +69,7 @@ class MessageComposer(Gtk.ScrolledWindow):
             css_classes=["dim-label"],
             halign=Gtk.Align.START,
             valign=Gtk.Align.START,
-            margin_top=8,
+            margin_top=12,
             margin_start=10,
         )
         self._placeholder.set_can_target(False)
@@ -396,7 +396,19 @@ class ConversationsPage(Gtk.Box):
         sidebar_header.append(self._new_message_button)
         sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         sidebar.append(sidebar_header)
-        sidebar.append(Gtk.Separator())
+        self._filter = Gtk.SearchEntry(
+            placeholder_text=_("Find a conversation"), margin_start=10, margin_end=10,
+            margin_bottom=8, hexpand=True,
+        )
+        self._filter_words: list[str] = []
+        self._filter.connect("search-changed", self._filter_changed)
+        self._filter.connect("activate", self._activate_match)
+        self._filter.connect("stop-search", lambda entry: entry.set_text(""))
+        self._thread_list.set_filter_func(self._matches_filter)
+        self._no_matches = Gtk.Label(
+            label=_("No matching conversations"), css_classes=["dim-label"], margin_top=24,
+        )
+        sidebar.append(self._filter)
         sidebar.append(sidebar_scroll)
         sidebar_page = Adw.NavigationPage(
             child=sidebar,
@@ -428,11 +440,11 @@ class ConversationsPage(Gtk.Box):
         self._stack.add_named(self._msg_scroll, "messages")
         conversation_header = Gtk.Box(
             orientation=Gtk.Orientation.HORIZONTAL,
-            spacing=6,
-            margin_top=6,
-            margin_bottom=6,
-            margin_start=6,
-            margin_end=6,
+            spacing=10,
+            margin_top=9,
+            margin_bottom=9,
+            margin_start=16,
+            margin_end=14,
         )
         self.back_button = Gtk.Button(
             icon_name="go-previous-symbolic",
@@ -463,12 +475,12 @@ class ConversationsPage(Gtk.Box):
             "clicked", self._open_group_roster_dialog
         )
         conversation_header.append(self.back_button)
-        self._conversation_avatar = Adw.Avatar(size=32, visible=False)
+        self._conversation_avatar = Adw.Avatar(size=38, visible=False)
         conversation_header.append(self._conversation_avatar)
         titles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True)
         titles.append(self._conversation_title)
         self._reply_destination = Gtk.Label(
-            xalign=0, ellipsize=_ELLIPSIZE_END, css_classes=["dim-label"], visible=False,
+            xalign=0, ellipsize=_ELLIPSIZE_END, css_classes=["dim-label", "caption"], visible=False,
         )
         titles.append(self._reply_destination)
         conversation_header.append(titles)
@@ -490,11 +502,11 @@ class ConversationsPage(Gtk.Box):
 
         compose = Gtk.Box(
             orientation=Gtk.Orientation.HORIZONTAL,
-            spacing=6,
-            margin_top=6,
-            margin_bottom=6,
-            margin_start=6,
-            margin_end=6,
+            spacing=10,
+            margin_top=9,
+            margin_bottom=9,
+            margin_start=16,
+            margin_end=14,
         )
         self._entry = MessageComposer(
             _("Write a Message"), self._on_send
@@ -503,8 +515,9 @@ class ConversationsPage(Gtk.Box):
         self._send_btn = Gtk.Button(
             icon_name="document-send-symbolic",
             sensitive=False,
-            valign=Gtk.Align.END,
-            css_classes=["suggested-action"],
+            valign=Gtk.Align.CENTER,
+            css_classes=["suggested-action", "circular"],
+            width_request=44, height_request=44,
             tooltip_text=_("Send Message"),
         )
         self._send_btn.update_property([Gtk.AccessibleProperty.LABEL], [_("Send Message")])
@@ -853,8 +866,8 @@ class ConversationsPage(Gtk.Box):
             }
             if switched or previous.messages != current.messages:
                 self._msg_list.remove_all()
-                for message in current.messages:
-                    self._append_bubble(message, is_group=current.is_group)
+                for message, day, clock in current.timeline():
+                    self._append_bubble(message, is_group=current.is_group, day=day, clock=clock)
                 self._scroll_to(None if switched or following else position)
             self._update_conversation_title(current)
             can_reply = current.can_compose
@@ -887,6 +900,25 @@ class ConversationsPage(Gtk.Box):
             if changed in self._draft_labels:
                 self._draft_labels[changed].set_visible(self._drafts.has(changed))
 
+    def _filter_changed(self, entry: Gtk.SearchEntry) -> None:
+        self._filter_words = entry.get_text().casefold().split()
+        self._thread_list.set_placeholder(self._no_matches if self._filter_words else None)
+        self._thread_list.invalidate_filter()
+
+    def _matches_filter(self, row: Gtk.ListBoxRow) -> bool:
+        return all(word in row.search_text for word in self._filter_words)
+
+    def _activate_match(self, entry: Gtk.SearchEntry) -> None:
+        # Enter can precede the delayed search-changed signal.
+        self._filter_changed(entry)
+        row = self._thread_list.get_first_child()
+        while row is not None:
+            if isinstance(row, Gtk.ListBoxRow) and row.get_child_visible():
+                self.open_thread(row.thread_key)
+                self._entry.grab_focus()
+                return
+            row = row.get_next_sibling()
+
     def _rebuild_thread_list(self) -> None:
         selected = self._state.selected_key
         # Removing/recreating rows changes the ListBox selection. Without
@@ -900,6 +932,11 @@ class ConversationsPage(Gtk.Box):
             for thread in self._state.threads:
                 row = Gtk.ListBoxRow()
                 row.thread_key = thread.key
+                last = thread.messages[-1] if thread.messages else None
+                row.search_text = " ".join((
+                    thread.name, *thread.recipients, last.sender if last else "",
+                    last.body if last else "",
+                )).casefold()
                 heading = Gtk.Box(
                     orientation=Gtk.Orientation.HORIZONTAL,
                     spacing=8,
@@ -908,7 +945,7 @@ class ConversationsPage(Gtk.Box):
                     margin_start=10,
                     margin_end=10,
                 )
-                row.avatar = Adw.Avatar(size=34)
+                row.avatar = Adw.Avatar(size=40)
                 heading.append(row.avatar)
                 self._set_avatar(row.avatar, thread)
                 copy = Gtk.Box(
@@ -998,9 +1035,11 @@ class ConversationsPage(Gtk.Box):
         self.split_view.set_show_content(True)
         self._msg_list.remove_all()
         focused = None
-        for message in thread.messages:
+        for message, day, clock in thread.timeline():
             marked = bool(self._focused_handle) and message.handle == self._focused_handle
-            row = self._append_bubble(message, is_group=thread.is_group, focused=marked)
+            row = self._append_bubble(
+                message, is_group=thread.is_group, focused=marked, day=day, clock=clock,
+            )
             if marked:
                 focused = row
         # The hit is centred once; a later re-render (a new message) shows
@@ -1044,7 +1083,8 @@ class ConversationsPage(Gtk.Box):
         self._set_avatar(self._conversation_avatar, self._state.selected)
         row = self._thread_list.get_first_child()
         while row is not None:
-            self._set_avatar(row.avatar, self._state.thread(row.thread_key))
+            if isinstance(row, Gtk.ListBoxRow):
+                self._set_avatar(row.avatar, self._state.thread(row.thread_key))
             row = row.get_next_sibling()
 
     def _mark_selected_read(self) -> None:
@@ -1235,15 +1275,21 @@ class ConversationsPage(Gtk.Box):
 
     def _append_bubble(
         self, message: ThreadMessage, *, is_group: bool, focused: bool = False,
+        day: str = "", clock: str = "",
     ) -> Gtk.ListBoxRow:
         row = Gtk.ListBoxRow(activatable=False, selectable=False)
         outer = Gtk.Box(
             orientation=Gtk.Orientation.VERTICAL,
             margin_top=3,
             margin_bottom=3,
-            margin_start=8,
-            margin_end=8,
+            margin_start=16,
+            margin_end=16,
         )
+        if day:
+            outer.append(Gtk.Label(
+                label=day, css_classes=["caption", "heading", "dim-label"],
+                margin_top=10, margin_bottom=12,
+            ))
         bubble = Gtk.Box(
             orientation=Gtk.Orientation.VERTICAL, spacing=2, css_classes=["card", "msg-bubble"]
         )
@@ -1277,7 +1323,7 @@ class ConversationsPage(Gtk.Box):
         # Returning True consumes a rejected link before GTK's URI launcher.
         body.connect("activate-link", lambda _label, url: not is_safe_web_url(url))
         bubble.append(body)
-        ts = format_ts(message.timestamp)
+        ts = clock or format_ts(message.timestamp)
         if ts:
             bubble.append(Gtk.Label(label=ts, xalign=1, css_classes=["dim-label", "caption"]))
         outer.append(bubble)

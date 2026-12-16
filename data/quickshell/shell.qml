@@ -1172,8 +1172,8 @@ ShellRoot {
   FloatingWindow {
     id: window
     title: "BlueFerry"
-    implicitWidth: 900
-    implicitHeight: 660
+    implicitWidth: 1000
+    implicitHeight: 700
     color: theme.windowSurface
 
     Pane {
@@ -1215,9 +1215,9 @@ ShellRoot {
           spacing: theme.scaled(8)
           FerryLabel {
             ferryTheme: theme
-            text: "BLUEFERRY"
+            text: "BlueFerry"
+            font.pixelSize: theme.displaySize
             font.bold: true
-            font.letterSpacing: 1
             color: theme.accent
           }
           Item { Layout.fillWidth: true }
@@ -1226,16 +1226,16 @@ ShellRoot {
             status: root.backendStatus
           }
           Rectangle {
-            implicitWidth: theme.scaled(5)
+            implicitWidth: theme.scaled(8)
             implicitHeight: implicitWidth
+            radius: width / 2
             color: root.backendStatus.map ? theme.accent : theme.muted
           }
           FerryLabel {
             ferryTheme: theme
-            text: root.backendStatus.map ? "IPHONE CONNECTED"
-              : setupController.configured ? "CONNECTING" : "SETUP"
-            color: theme.muted
-            font.pixelSize: theme.captionSize
+            text: root.backendStatus.map ? "iPhone connected"
+              : setupController.configured ? "Connecting" : "Set up iPhone"
+            color: theme.windowText
           }
         }
 
@@ -1325,17 +1325,16 @@ ShellRoot {
           visible: !root.phoneSettingsVisible
           Layout.fillWidth: true
           Layout.fillHeight: true
-          // Leave the gap draggable without adding a third line between the borders.
+          // Keep the space between the panes draggable.
           handle: Item {
             implicitWidth: theme.scaled(10)
           }
 
           Rectangle {
-            SplitView.preferredWidth: theme.scaled(250)
-            SplitView.minimumWidth: theme.scaled(190)
-            color: theme.windowSurface
+            SplitView.preferredWidth: theme.scaled(312)
+            SplitView.minimumWidth: theme.scaled(200)
+            color: theme.control
             radius: theme.panelRadius
-            border.color: theme.divider
 
             ColumnLayout {
               anchors.fill: parent
@@ -1347,12 +1346,11 @@ ShellRoot {
                 FerryLabel {
                   ferryTheme: theme
                   Layout.fillWidth: true
-                  text: "CONVERSATIONS"
-                  color: theme.muted
-                  font.family: theme.fontFamily
-                  font.pixelSize: theme.captionSize
+                  text: "Conversations"
+                  elide: Text.ElideRight
+                  color: theme.windowText
+                  font.pixelSize: theme.headingSize
                   font.bold: true
-                  font.letterSpacing: 1
                   leftPadding: theme.scaled(4)
                 }
                 FerryButton {
@@ -1379,28 +1377,60 @@ ShellRoot {
                 }
               }
 
+              FerryTextField {
+                id: threadSearch
+                objectName: "conversationFilter"
+                ferryTheme: theme
+                Layout.fillWidth: true
+                Layout.bottomMargin: theme.scaled(4)
+                implicitHeight: theme.scaled(34)
+                placeholderText: "Find a conversation"
+                Accessible.name: placeholderText
+                rightPadding: clearFilter.width
+                Keys.onEscapePressed: clear()
+                onAccepted: {
+                  if (threadList.count === 0) return
+                  root.selectedThreadKey = threadList.model[0].key
+                  composer.forceActiveFocus()
+                }
+                FerryButton {
+                  id: clearFilter
+                  ferryTheme: theme
+                  anchors.right: parent.right
+                  anchors.verticalCenter: parent.verticalCenter
+                  visible: threadSearch.text.length > 0
+                  text: "×"
+                  bare: true
+                  Accessible.name: "Clear filter"
+                  onClicked: {
+                    threadSearch.clear()
+                    threadSearch.forceActiveFocus()
+                  }
+                }
+              }
+
               ListView {
                 id: threadList
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 clip: true
                 spacing: theme.scaled(5)
-                model: root.threads
+                model: conversationLogic.filterThreads(root.threads, threadSearch.text)
                 activeFocusOnTab: true
                 Component.onCompleted: forceActiveFocus()
                 // Selection is keyed so a refresh/reorder cannot open another
                 // conversation just because ListView resets its current index.
-                currentIndex: root.threads.findIndex(thread => thread.key === root.selectedThreadKey)
+                currentIndex: threadList.model.findIndex(thread => thread.key === root.selectedThreadKey)
                 keyNavigationEnabled: false
                 Keys.onUpPressed: moveSelection(-1)
                 Keys.onDownPressed: moveSelection(1)
 
                 function moveSelection(step) {
-                  if (root.threads.length === 0) return
-                  const selected = root.threads.findIndex(thread => thread.key === root.selectedThreadKey)
-                  const next = selected < 0 ? (step > 0 ? 0 : root.threads.length - 1)
-                    : Math.max(0, Math.min(root.threads.length - 1, selected + step))
-                  root.selectedThreadKey = root.threads[next].key
+                  if (threadList.model.length === 0) return
+                  const selected = threadList.model.findIndex(thread => thread.key === root.selectedThreadKey)
+                  const next = selected < 0 ? (step > 0 ? 0 : threadList.model.length - 1)
+                    : Math.max(0, Math.min(threadList.model.length - 1, selected + step))
+                  root.selectedThreadKey = threadList.model[next].key
                   positionViewAtIndex(next, ListView.Contain)
                 }
 
@@ -1408,7 +1438,7 @@ ShellRoot {
                   id: threadDelegate
                   required property var modelData
                   width: threadList.width
-                  implicitHeight: Math.max(theme.scaled(54), threadContent.implicitHeight + theme.scaled(14))
+                  implicitHeight: Math.max(theme.scaled(60), threadContent.implicitHeight + theme.scaled(14))
                   highlighted: modelData.key === root.selectedThreadKey
                   leftPadding: theme.scaled(8)
                   rightPadding: theme.scaled(8)
@@ -1424,7 +1454,6 @@ ShellRoot {
                       ferryTheme: theme
                       photos: avatars
                       thread: threadDelegate.modelData
-                      highlighted: threadDelegate.highlighted
                       width: implicitWidth
                       height: implicitHeight
                       anchors.verticalCenter: parent.verticalCenter
@@ -1458,8 +1487,8 @@ ShellRoot {
                           textFormat: Text.PlainText
                           color: theme.windowText
                           font.family: theme.fontFamily
-                          font.pixelSize: theme.baseFontSize
-                          font.bold: root.threadIsUnread(threadDelegate.modelData)
+                          font.pixelSize: Math.round(theme.baseFontSize * 1.08)
+                          font.bold: threadDelegate.highlighted || root.threadIsUnread(threadDelegate.modelData)
                           wrapMode: Text.NoWrap
                           maximumLineCount: 1
                           elide: Text.ElideRight
@@ -1475,11 +1504,12 @@ ShellRoot {
                     Text {
                       anchors.verticalCenter: parent.verticalCenter
                       text: threadDelegate.modelData.starred ? "★" : "☆"
+                      opacity: threadDelegate.modelData.starred || threadDelegate.hovered ? 1 : 0.68
                       textFormat: Text.PlainText
                       color: threadDelegate.modelData.starred
                         ? theme.accent : theme.muted
                       font.family: theme.fontFamily
-                      font.pixelSize: theme.baseFontSize
+                      font.pixelSize: theme.headingSize
                       Accessible.name: threadDelegate.modelData.starred
                         ? "Unstar conversation" : "Star conversation"
                       MouseArea {
@@ -1527,7 +1557,7 @@ ShellRoot {
                   FerryLabel {
                     ferryTheme: theme
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: "NO CONVERSATIONS"
+                    text: threadSearch.text.trim() ? "No matches" : "No conversations"
                     color: theme.windowText
                     font.bold: true
                     font.letterSpacing: 1
@@ -1535,7 +1565,7 @@ ShellRoot {
                   FerryLabel {
                     ferryTheme: theme
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: "Use + to start a conversation."
+                    text: threadSearch.text.trim() ? "Try another name." : "Use + to start a conversation."
                     color: theme.muted
                     font.pixelSize: theme.captionSize
                   }
@@ -1546,10 +1576,9 @@ ShellRoot {
                 Layout.fillWidth: true
                 FerryButton {
                   ferryTheme: theme
-                  text: "SETTINGS"
-                  labelSize: theme.captionSize
+                  text: "iPhone settings"
+                  labelSize: theme.baseFontSize
                   labelBold: true
-                  labelLetterSpacing: 1
                   bare: true
                   subtle: true
                   leftPadding: theme.scaled(4)
@@ -1569,8 +1598,6 @@ ShellRoot {
             SplitView.minimumWidth: theme.scaled(320)
             property var thread: root.selectedThread()
             color: theme.windowSurface
-            radius: theme.panelRadius
-            border.color: theme.divider
 
             ColumnLayout {
               anchors.fill: parent
@@ -1587,16 +1614,35 @@ ShellRoot {
                   thread: conversationPane.thread
                   visible: conversationPane.thread !== null
                 }
-                FerryLabel {
-                  ferryTheme: theme
+                ColumnLayout {
                   Layout.fillWidth: true
-                  text: conversationPane.thread
-                    ? conversationPane.thread.name : "SELECT A CONVERSATION"
-                  textFormat: Text.PlainText
-                  color: conversationPane.thread ? theme.windowText : theme.muted
-                  font.bold: true
-                  font.pixelSize: theme.baseFontSize
-                  elide: Text.ElideRight
+                  spacing: theme.scaled(2)
+                  FerryLabel {
+                    ferryTheme: theme
+                    Layout.fillWidth: true
+                    text: conversationPane.thread ? conversationPane.thread.name : "Messages"
+                    textFormat: Text.PlainText
+                    color: theme.windowText
+                    font.bold: true
+                    font.pixelSize: theme.headingSize
+                    elide: Text.ElideRight
+                  }
+                  FerryLabel {
+                    ferryTheme: theme
+                    Layout.fillWidth: true
+                    visible: conversationPane.thread !== null
+                    text: visible
+                      ? (conversationPane.thread.is_group ? "To: " : "Reply to: ")
+                        + conversationPane.thread.recipients.join(", ")
+                      : ""
+                    textFormat: Text.PlainText
+                    color: theme.muted
+                    font.pixelSize: theme.bodySmallSize
+                    elide: Text.ElideRight
+                    ToolTip.visible: recipientHover.hovered
+                    ToolTip.text: text
+                    HoverHandler { id: recipientHover }
+                  }
                 }
                 FerryButton {
                   ferryTheme: theme
@@ -1607,32 +1653,6 @@ ShellRoot {
                   bare: true
                   onClicked: root.openGroupParticipants(conversationPane.thread, "")
                 }
-                FerryLabel {
-                  ferryTheme: theme
-                  visible: conversationPane.thread !== null
-                  text: conversationPane.thread && conversationPane.thread.is_group
-                    ? "GROUP" : "DIRECT"
-                  color: theme.muted
-                  font.pixelSize: theme.captionSize
-                  font.bold: true
-                  font.letterSpacing: 1
-                }
-              }
-
-              FerryLabel {
-                ferryTheme: theme
-                Layout.fillWidth: true
-                visible: conversationPane.thread !== null
-                text: visible
-                  ? (conversationPane.thread.is_group ? "To: " : "Reply to: ")
-                    + conversationPane.thread.recipients.join(", ")
-                  : ""
-                textFormat: Text.PlainText
-                color: theme.muted
-                elide: Text.ElideRight
-                ToolTip.visible: recipientHover.hovered
-                ToolTip.text: text
-                HoverHandler { id: recipientHover }
               }
 
               Rectangle {
@@ -1657,6 +1677,9 @@ ShellRoot {
                   ? conversationPane.thread.key : ""
 
                 function scrollToBottom() {
+                  // ListView estimates contentHeight while incubating delegates.
+                  // Settle the inset after layout to avoid a binding loop.
+                  topMargin = Math.max(0, height - contentHeight)
                   if (stickToBottom && count > 0) positionViewAtEnd()
                 }
 
@@ -1671,20 +1694,35 @@ ShellRoot {
                 }
                 onCountChanged: Qt.callLater(scrollToBottom)
                 onContentHeightChanged: Qt.callLater(scrollToBottom)
+                onHeightChanged: Qt.callLater(scrollToBottom)
                 onMovementStarted: stickToBottom = false
                 onMovementEnded: stickToBottom = atYEnd
                 delegate: Item {
                   id: messageRow
                   required property var modelData
                   width: messageList.width
-                  height: bubble.height > 0
-                    ? bubble.height + theme.scaled(3) : 0
+                  height: dayLabel.height + bubble.height
+
+                  FerryLabel {
+                    id: dayLabel
+                    ferryTheme: theme
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    height: text ? implicitHeight + theme.scaled(14) : 0
+                    text: messageRow.modelData.display_day || ""
+                    textFormat: Text.PlainText
+                    verticalAlignment: Text.AlignVCenter
+                    color: theme.muted
+                    font.bold: true
+                    font.pixelSize: theme.bodySmallSize
+                  }
 
                   QuickshellMessageBubble {
                     id: bubble
+                    y: dayLabel.height
                     message: messageRow.modelData
                     availableWidth: messageList.width
                     availableHeight: messageList.height
+                    expandBody: true
                     showSender: conversationPane.thread
                       && conversationPane.thread.is_group
                     ferryTheme: theme
@@ -1766,9 +1804,9 @@ ShellRoot {
 
               Rectangle {
                 Layout.fillWidth: true
-                implicitHeight: composerRow.implicitHeight + theme.scaled(12)
+                implicitHeight: composerRow.implicitHeight + theme.scaled(16)
                 color: theme.control
-                border.color: theme.divider
+                border.color: composer.activeFocus ? theme.accent : theme.divider
                 radius: theme.controlRadius
 
                 RowLayout {
@@ -1791,7 +1829,24 @@ ShellRoot {
                     ferryTheme: theme
                     id: sendMessageButton
                     Layout.alignment: composer.multiline ? Qt.AlignBottom : Qt.AlignVCenter
-                    text: root.sendBusy ? "SENDING" : "SEND"
+                    text: root.sendBusy ? "Sending…" : "Send ↵"
+                    implicitHeight: theme.scaled(34)
+                    background: Rectangle {
+                      radius: theme.controlRadius
+                      color: !sendMessageButton.enabled ? theme.control
+                        : sendMessageButton.down ? "#183f7c"
+                        : sendMessageButton.hovered ? "#306ecb" : theme.outgoingBubble
+                      border.width: sendMessageButton.activeFocus ? 2 : 0
+                      border.color: theme.accent
+                    }
+                    contentItem: FerryLabel {
+                      ferryTheme: theme
+                      text: sendMessageButton.text
+                      color: sendMessageButton.enabled ? theme.outgoingText : theme.muted
+                      font.bold: true
+                      horizontalAlignment: Text.AlignHCenter
+                      verticalAlignment: Text.AlignVCenter
+                    }
                     highlighted: true
                     enabled: composer.enabled && composer.text.trim() !== "" &&
                              !root.groupParticipantsBusy && !root.sendBusy

@@ -36,7 +36,8 @@ Item {
         anchors.fill: parent
         visible: !avatar.photoReady && avatar.initials !== ""
         radius: width / 2
-        color: Qt.alpha(Kirigami.Theme.highlightColor, avatar.group ? 0.24 : 0.14)
+        color: Qt.hsla((avatar.displayName.length * 0.17
+            + (avatar.displayName.charCodeAt(0) || 0) * 0.31) % 1, 0.68, 0.54, 0.22)
         Text {
             anchors.centerIn: parent
             width: parent.width * 0.85

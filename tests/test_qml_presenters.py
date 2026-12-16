@@ -84,6 +84,10 @@ class _BubbleTheme(QObject):
         return QColor("#222222")
 
     @Property(QColor, constant=True)
+    def alternate(self) -> QColor:
+        return QColor("#292929")
+
+    @Property(QColor, constant=True)
     def raisedSurface(self) -> QColor:
         return QColor("#222222")
 
@@ -106,6 +110,10 @@ class _BubbleTheme(QObject):
     @Property(str, constant=True)
     def fontFamily(self) -> str:
         return "Sans Serif"
+
+    @Property(int, constant=True)
+    def bodySmallSize(self) -> int:
+        return 11
 
     @Property(int, constant=True)
     def captionSize(self) -> int:
@@ -286,6 +294,12 @@ def test_quickshell_long_message_is_truncated_to_the_timeline_height(
     assert bubble.property("bodyTruncated") is True
     assert bubble.property("showSenderChrome") is True
     assert bubble.property("showTimestampChrome") is True
+
+    assert bubble.setProperty("expandBody", True)
+    QGuiApplication.processEvents()
+    assert bubble.property("height") > 220
+    assert body.property("height") >= body.property("contentHeight")
+    assert not overflow.property("visible")
     bubble.deleteLater()
 
 
@@ -631,6 +645,40 @@ def test_qt_switching_threads_keeps_drafts_and_handles_late_send(settings_window
     bridge.setProperty("threads", threads)
     window.setProperty("selectedThreadKey", "Alice")
     assert composer.property("text") == ""
+
+
+def test_qt_inbox_filter_keeps_current_draft_and_combines_with_starred(settings_window):
+    window, bridge = settings_window
+    bridge.setProperty("threads", [
+        dict(key="one", name="Alex", recipients=["111"], messages=[],
+             starred=False, is_group=False, reply_ready=True),
+        dict(key="two", name="Sam Lee", recipients=["222"], starred=True, is_group=False,
+             reply_ready=True, messages=[dict(body="Lunch at noon", outgoing=False)]),
+    ])
+    window.setProperty("selectedThreadKey", "one")
+    composer = _settings_object(window, "messageComposer")
+    composer.setProperty("text", "Alex's draft")
+    search = _settings_object(window, "conversationFilter")
+    inbox = _settings_object(window, "threadList")
+    search.setProperty("text", " LEE   noon 22 ")
+    assert inbox.property("count") == 1
+    assert window.property("selectedThreadKey") == "one"
+    assert composer.property("text") == "Alex's draft"
+    search.accepted.emit()
+    assert window.property("selectedThreadKey") == "two"
+    assert composer.property("text") == ""
+    window.setProperty("threadFilter", "starred")
+    search.setProperty("text", "alex")
+    assert inbox.property("count") == 0
+    search.accepted.emit()
+    assert window.property("selectedThreadKey") == "two"
+    window.setProperty("threadFilter", "all")
+    search.accepted.emit()
+    assert composer.property("text") == "Alex's draft"
+    search.forceActiveFocus()
+    QTest.keyClick(window, Qt.Key_Escape)
+    assert search.property("text") == ""
+    assert inbox.property("count") == 2
 
 
 def test_qt_thread_preview_stays_inside_one_line(qml_engine, settings_window) -> None:
@@ -4064,6 +4112,21 @@ Item {
       keyClick(Qt.Key_Down);
       expect(root.selectedThreadKey, "thread:4", "Down follows the refreshed order");
 
+      threadSearch.forceActiveFocus();
+      threadSearch.text = "  PERSON1@  ";
+      compare(threadList.count, 1);
+      compare(root.selectedThreadKey, "thread:4", "typing keeps the current conversation");
+      keyClick(Qt.Key_Return);
+      compare(root.selectedThreadKey, "thread:1");
+      threadSearch.text = "Person 1";
+      threadList.forceActiveFocus();
+      keyClick(Qt.Key_Up);
+      compare(root.selectedThreadKey, "thread:10", "navigate only matching rows");
+      threadSearch.forceActiveFocus();
+      keyClick(Qt.Key_Escape);
+      compare(threadList.count, threads.length);
+      root.selectedThreadKey = "thread:4";
+
       // Arrow keys remain text-editing keys while the composer has focus,
       // including when a history refresh rebuilds the delegates.
       composer.text = "first line\nsecond line";
@@ -4669,6 +4732,7 @@ def test_now_playing_bar_is_absent_until_media_is_available(
     qml_engine, settings_window,
 ) -> None:
     window, _bridge = settings_window
+    _open_phone_panel(window)
     assert window.findChild(QObject, "nowPlayingBar") is None
 
     _evaluate(qml_engine, """testBridge.nowPlaying = {
@@ -5675,6 +5739,7 @@ def test_settings_run_the_doctor_and_show_its_report_as_plain_text(qml_engine, s
 
 def test_active_calls_do_not_offer_media_routing_as_call_audio(qml_engine, settings_window):
     window, bridge = settings_window
+    _open_phone_panel(window)
     _evaluate(qml_engine, "testWindow.currentTab = testWindow.callsTab")
     bridge.setProperty("status", {"calls_enabled": True})
     bridge.setProperty("callsState", "ready")
@@ -6054,8 +6119,16 @@ def test_covered_conversation_waits_to_mark_new_messages_read(qml_engine, settin
     assert {"method": "markThreadRead", "args": ["one"]} in _evaluate(qml_engine, "testBridge.calls")
 
 
+def _open_phone_panel(window):
+    assert not _settings_object(window, "phoneCard").property("visible")
+    _settings_object(window, "phonePanelAction").trigger(None)
+    QGuiApplication.processEvents()
+    assert _settings_object(window, "phoneCard").property("visible")
+
+
 def test_phone_card_greys_out_opt_ins_and_switches_audio_explicitly(qml_engine, settings_window):
     window, bridge = settings_window
+    _open_phone_panel(window)
     card = _settings_object(window, "phoneCard")
     assert card.property("visible") is True
     assert _settings_object(window, "phoneCardName").property("text") == "Test iPhone"
@@ -6580,6 +6653,7 @@ def _delegate_value(engine, window, list_name, child, expression):
 
 def test_phone_card_tools_grey_out_missing_tools_and_run_actions(qml_engine, settings_window):
     window, bridge = settings_window
+    _open_phone_panel(window)
     assert bridge.property("companionRefreshes") >= 1  # probed when the card appears
     bridge.setProperty("companionTools", _COMPANION_TOOLS)
     QGuiApplication.processEvents()
@@ -6624,6 +6698,7 @@ def test_phone_card_tools_grey_out_missing_tools_and_run_actions(qml_engine, set
 def test_phone_card_tools_poll_only_while_the_window_is_active(qml_engine,
                                                                settings_window):
     window, bridge = settings_window
+    _open_phone_panel(window)
     bridge.setProperty("companionTools", _COMPANION_TOOLS)
     QGuiApplication.processEvents()
     section = _settings_object(window, "companionTools")
@@ -7952,6 +8027,7 @@ def test_now_playing_bar_shows_the_cover_art(qml_engine, settings_window, tmp_pa
     from PySide6.QtGui import QColor, QImage
 
     window, _bridge = settings_window
+    _open_phone_panel(window)
     image = QImage(200, 200, QImage.Format.Format_RGB32)
     image.fill(QColor("darkred"))
     path = tmp_path / "cover-abc-1000001.jpg"

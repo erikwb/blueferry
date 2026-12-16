@@ -8,6 +8,11 @@ back to finish it. **Draft** marks the conversation without showing your
 unsent text in the list. Drafts stay in memory in the client where you
 typed them. Quitting that client or removing the conversation clears them.
 
+In GTK, Qt and Quickshell, use **Find a conversation** to filter by name,
+recipient, or the latest message and its sender. Press Enter to open the
+first match. Typing in the filter leaves the current reply intact. Use
+[global search](search.md) to find an older message.
+
 ## GTK (GNOME and similar)
 
 `blueferry-gtk` is a GTK4/libadwaita app for GNOME, Cinnamon, and similar
@@ -15,14 +20,14 @@ desktops.
 
 ![GTK client](../../images/gtk.png)
 
-The window is a phone overview. A card above the tabs shows the iPhone's
+A strip above the conversation list shows the iPhone's
 name and connection, battery, signal and network, and what is playing (with
 previous, play/pause and next, and [volume down and up](media-control.md#volume)
 around the level the iPhone last reported). Its **Quick Settings** button holds the
 switches for [the sound](phone-audio.md) and the
-[away lock](proximity-lock.md). When something is off, the card says which
-setting turns it on. The tabs are switched in the header bar, or at the
-bottom in a narrow window:
+[away lock](proximity-lock.md), along with setup hints for missing phone
+status or media controls. The puzzle button opens **Plugins & Tools**.
+Switch tabs in the header bar or at the bottom of a narrow window.
 
 - **Messages**: conversations and the chat.
 - **Contacts**: the [contact cards](contacts.md) with a search field; a
@@ -100,12 +105,11 @@ Ubuntu 24.04, Linux Mint 22.3, or Pop!_OS 24.04.
 
 ![KDE client](../../images/qt.png)
 
-The window is a phone overview. On the left, a card shows the iPhone's name,
-connection, battery and signal, what is playing (with previous, play/pause
-and next), and quick switches for [the sound](phone-audio.md) and the
-[away lock](proximity-lock.md). Features that are off stay visible but
-greyed out, with the setting that turns them on. On the right are the
-tabs:
+Click the phone button in the header to see the iPhone's name, connection,
+battery, signal, playback controls and quick switches for
+[the sound](phone-audio.md) and the [away lock](proximity-lock.md).
+The panel shows which setting enables each unavailable feature. Click the
+button again to give the conversation the full window.
 
 - **Messages**: conversations with All, Unread and Starred filters, and the
   chat.
@@ -122,7 +126,6 @@ tabs:
 - **Notifications**: the [recent iPhone notifications](notification-history.md)
   of other apps.
 
-In a narrow window the card folds behind the phone button in the header.
 Messages are marked read only while their conversation is visible and the
 window has focus. The phone card's sound switch controls media playback;
 it does not switch the audio of a phone call.
@@ -195,7 +198,7 @@ the tray icon; BlueFerry and its open windows keep running.
 ## Quickshell
 
 `blueferry-quickshell` follows Omarchy's active palette and system monospace
-font, with compact controls and thin frames. Sent message bubbles stay blue
+font, with a tinted conversation list and compact controls. Sent message bubbles stay blue
 across themes. Outside Omarchy, it uses the desktop palette. It's packaged
 for Arch-based distributions and Fedora 44 or newer.
 
@@ -321,6 +324,9 @@ blueferry tui
 Press `?` for the keyboard map or `Ctrl+P` for the command palette. It has
 conversation search, a multiline composer, mouse support, themes, and a layout
 that adapts to narrow terminals.
+
+The service strip hides when messaging, contacts, notifications and
+storage are ready. Connection status stays in the header.
 
 ![Terminal client](../../images/terminal.png)
 
