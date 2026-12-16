@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 from collections.abc import Callable
 from typing import Optional, TypeVar
 
@@ -11,6 +12,8 @@ import typer
 from blueferry.calls.phone_status import PHONE_STATUS_KEYS
 from blueferry.client import BackendClient, BackendError
 from blueferry.models import CALLS_STATE_TEXT, CallInfo, CallsSnapshot, phone_status_fields
+from blueferry.phone_link_view import call_duration
+from blueferry.quick_reply_view import custom_text_error
 from blueferry.text_safety import terminal_text
 
 T = TypeVar("T")
@@ -38,11 +41,15 @@ def _run(action: Callable[[], T], failure: str = "Call failed") -> T:
         raise typer.Exit(code=3) from None
 
 
-def _describe(call: CallInfo) -> str:
+def _describe(call: CallInfo, now: float | None = None) -> str:
     peer = terminal_text(call.display_peer).replace("\n", " ")
     number = terminal_text(call.number)
     suffix = f" ({number})" if number and number != peer else ""
     flags = " [conference]" if call.multiparty else ""
+    # How long an answered call has run; daemons without active_since: none.
+    duration = call_duration(call.active_since, time.time() if now is None else now)
+    if duration and call.state in {"active", "held"}:
+        flags += f" {duration}"
     return f"{call.call_id:<14} {call.state:<10} {call.direction:<9} {peer}{suffix}{flags}"
 
 
@@ -157,6 +164,98 @@ def calls_hangup(
     )
     _run(lambda: _client().hangup_call(selected))
     typer.echo("Hung up.")
+
+
+@calls_app.command("decline-with-message")
+def calls_decline_with_message(
+    call_id: str = typer.Argument("", help="Call ID; defaults to the ringing call"),
+    text: Optional[str] = typer.Option(None, "--text", "-t", help="Your own message"),  # noqa: UP045
+    reply: Optional[int] = typer.Option(  # noqa: UP045 - typer needs Optional here
+        None, "--reply", "-r", min=1, help="Number of a saved reply ('blueferry calls replies')",
+    ),
+) -> None:
+    """Decline the ringing call and text the caller (needs the caller's number).
+
+    Without --text or --reply the first saved reply is sent.
+    """
+    if text is not None and reply is not None:
+        typer.echo(
+            typer.style("Pass either --text or --reply, not both.", fg=typer.colors.RED),
+            err=True,
+        )
+        raise typer.Exit(code=2)
+    if text is not None:
+        if error := custom_text_error(text):
+            typer.echo(typer.style(error, fg=typer.colors.RED), err=True)
+            raise typer.Exit(code=2)
+        body = text.strip()
+    else:
+        saved = _saved_replies()
+        index = (reply or 1) - 1
+        if not 0 <= index < len(saved):
+            typer.echo(typer.style(
+                "No such saved reply; pass --text or see 'blueferry calls replies'.",
+                fg=typer.colors.RED,
+            ), err=True)
+            raise typer.Exit(code=2)
+        body = saved[index]
+    selected = call_id or _only(_snapshot(), {"incoming", "waiting"}, "ringing")
+    _run(lambda: _client().decline_call_with_message(selected, body),
+         "Could not decline with a message")
+    typer.echo(typer.style("Declined and sent the message.", fg=typer.colors.GREEN))
+
+
+def _saved_replies() -> list[str]:
+    status = _run(lambda: _client().status(), "Could not read the status")
+    value = status.extra.get("calls_quick_replies")
+    if not isinstance(value, list):
+        typer.echo(typer.style(
+            "Declining with a message needs calls on and an updated daemon.",
+            fg=typer.colors.RED,
+        ), err=True)
+        raise typer.Exit(code=3)
+    return [str(item) for item in value]
+
+
+replies_app = typer.Typer(
+    help="Saved replies for declining a call with a message (at most 5).",
+    invoke_without_command=True,
+    no_args_is_help=False,
+)
+calls_app.add_typer(replies_app, name="replies")
+
+
+@replies_app.callback()
+def calls_replies(ctx: typer.Context) -> None:
+    """List the saved replies."""
+    if ctx.invoked_subcommand is not None:
+        return
+    saved = _saved_replies()
+    if not saved:
+        typer.echo("No saved replies; 'decline-with-message --text' still works.")
+        return
+    for number, item in enumerate(saved, start=1):
+        typer.echo(f"{number}. {terminal_text(item)}")
+
+
+@replies_app.command("set")
+def calls_replies_set(
+    replies: list[str] = typer.Argument(  # noqa: B008 - Typer's declaration style
+        ..., help="Up to 5 one-line replies",
+    ),
+) -> None:
+    """Replace the saved replies."""
+    status = _run(lambda: _client().set_call_quick_replies(list(replies)),
+                  "Could not save the replies")
+    count = len(status.get("calls_quick_replies") or [])
+    typer.echo(typer.style(f"Saved {count} replies.", fg=typer.colors.GREEN))
+
+
+@replies_app.command("clear")
+def calls_replies_clear() -> None:
+    """Remove every saved reply (declining then needs --text)."""
+    _run(lambda: _client().set_call_quick_replies([]), "Could not save the replies")
+    typer.echo(typer.style("Removed the saved replies.", fg=typer.colors.GREEN))
 
 
 @calls_app.command("dtmf")

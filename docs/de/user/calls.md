@@ -45,7 +45,15 @@ flowchart LR
   „Sent: …“; ein Feld für Tastentöne mit **Send Tones** nimmt ganze Folgen
   wie eine PIN), der
   Terminal-Client ein Anruf-Panel (`c`: annehmen, halten/fortsetzen, auflegen, Tastentöne,
-  Kontaktvorschläge) und die CLI die Befehlsgruppe `calls`:
+  Kontaktvorschläge) und die CLI die Befehlsgruppe `calls`. Läuft ein
+  angenommener Anruf, zeigen die Karten, das Panel und `blueferry calls`
+  seine Dauer (`2:05`, ab einer Stunde `1:02:05`), gezählt ab dem Annehmen
+  hier oder am iPhone (oder sobald die Gegenseite abnimmt), nicht ab dem
+  ersten Klingeln. Die Desktop-Mitteilung nennt nur die Startzeit: Würde sie
+  jede Sekunde erneuert, zeigten manche Mitteilungsdienste sie jedes Mal neu
+  an oder legten jede Änderung im Verlauf ab. Startet das Backend während
+  eines Anrufs neu und meldet oFono keine Startzeit, beginnt die Dauer wieder
+  bei 0:00.
 
   ```bash
   blueferry calls                 # Zustand und laufende Anrufe
@@ -216,6 +224,37 @@ Auch die gedruckte Schreibweise `+41 (0)79 …` wird abgelehnt: Ob die
 eingeklammerte Null gewählt wird, hängt vom Nummerierungsplan ab. Verwende
 stattdessen eine eindeutige internationale Nummer, etwa `+4179…` für die
 Schweiz oder `+3906…` für Rom.
+
+## Ablehnen mit Nachricht
+
+Einen klingelnden Anruf kannst du mit einer Nachricht an den Anrufer
+ablehnen, etwa „Can't talk now. I'll call you back.“: Zuerst wird der Anruf
+am iPhone abgelehnt, dann geht der Text über die Nachrichten-Verbindung des
+iPhones (MAP) hinaus, genau wie eine in BlueFerry geschriebene Nachricht,
+und erscheint in der Unterhaltung.
+
+- Nur Anrufe mit Nummer bekommen diese Wahl; unterdrückte oder unbekannte
+  Anrufer lassen sich nur ablehnen.
+- Ohne Nachrichten-Verbindung wird der Anruf nicht abgelehnt, und BlueFerry
+  sagt warum. Scheitert das Senden erst nach dem Ablehnen, meldet BlueFerry
+  das; der Anruf bleibt abgelehnt. Ein eigener Text darf bis zu 1000 Zeichen
+  haben.
+- Mit `blueferry calls replies set` speicherst du bis zu fünf Antworten
+  mit je höchstens 160 Zeichen. Bis du sie
+  änderst, stehen drei englische Antworten bereit (übersetzt, wo es eine
+  Übersetzung gibt); mit einer leeren Liste bleibt nur der eigene Text.
+
+```bash
+blueferry calls decline-with-message            # die erste gespeicherte Antwort
+blueferry calls decline-with-message --reply 2  # eine andere gespeicherte Antwort
+blueferry calls decline-with-message --text "Bin in einer Sitzung, rufe um 15 Uhr an"
+blueferry calls replies                         # gespeicherte Antworten zeigen
+blueferry calls replies set "Bin unterwegs" "Rufe später zurück"
+blueferry calls replies clear                   # nur eigener Text
+```
+
+Die Funktion gibt es nur, solange Anrufe eingeschaltet sind; einen eigenen
+Schalter braucht sie nicht.
 
 ## Grenzen
 

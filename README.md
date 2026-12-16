@@ -761,7 +761,10 @@ call once connected), BlueFerry keeps a notification **Call with** the caller,
 with its start time and **Hang up**; on hold it says **On hold**. Closing that
 notification never ends the call, and it stays closed until the call is held
 or resumed. It follows the same content rule as the ringing popup, and
-switching to **No notifications** closes open call popups at once.
+switching to **No notifications** closes open call popups at once. The
+notification keeps the start time instead of a running timer, so it is not
+sent again every second; the clients and `blueferry calls` show the duration
+since the call was answered (`2:05`, `1:02:05`).
 
 Toggling rewrites the phone-audio fragment. BlueFerry restarts
 `wireplumber.service` only through systemd; on hosts where WirePlumber is not
@@ -806,6 +809,10 @@ What happens then:
 - `blueferry calls mute on` mutes this computer's microphone for the running
   call only. Use `blueferry calls mute off` to unmute. Other applications
   keep access to the microphone.
+- Use `blueferry calls decline-with-message` to decline a ringing call and
+  text the caller. Manage saved replies with `blueferry calls replies`.
+  If sending fails after the call is declined, the call stays declined.
+  See [Declining with a message](docs/en/user/calls.md#declining-with-a-message).
 - `dial` accepts plain numbers only (an optional leading `+` and digits;
   spaces, dashes, dots, parentheses, and slashes are ignored). `*` and `#`
   are refused: dialed, they form service codes such as `**21*…#` that
