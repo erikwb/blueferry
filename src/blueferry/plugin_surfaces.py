@@ -2,11 +2,12 @@
 
 The Qt card, ``blueferry cards`` and ``blueferry send`` build the same
 things from these helpers: the "From Plugins" card section (capability
-``card``), the "Send to…" targets (capability ``share``) and the outcome of
-an action. Functions marked *blocking* call plugins over D-Bus with
-timeouts and belong on a worker thread or in the CLI. They never raise for a
-misbehaving plugin: a crash, a timeout or broken JSON becomes a dimmed hint
-on that plugin's section. Everything returned is plain text.
+``card``), the glance chips in the phone header (ApiVersion 1.7), the
+"Send to…" targets (capability ``share``) and the outcome of an action.
+Functions marked *blocking* call plugins over D-Bus with timeouts and
+belong on a worker thread or in the CLI. They never raise for a misbehaving
+plugin: a crash, a timeout or broken JSON becomes a dimmed hint on that
+plugin's section. Everything returned is plain text.
 """
 from __future__ import annotations
 
@@ -18,13 +19,16 @@ from blueferry.i18n import _
 from blueferry.plugin_api import CAPABILITY_CARD, CAPABILITY_SHARE
 from blueferry.plugin_api.client import PluginClient, PluginError, plain_text
 from blueferry.plugin_api.manifest import Discovery, PluginManifest, discover
-from blueferry.plugin_api.surfaces import Action, CardItem, valid_id
+from blueferry.plugin_api.surfaces import Action, CardItem, glance_items, valid_id
 from blueferry.plugin_prefs import disabled_plugins
 from blueferry.text_safety import control_text
 
 ClientFactory = Callable[[PluginManifest], PluginClient]
 # How many plugins the card asks; more are listed as one skipped line.
 MAX_CARD_PLUGINS = 8
+# Glance chips in the phone header across all plugins (ApiVersion 1.7); one
+# plugin gets at most plugin_api.surfaces.MAX_GLANCES_PER_PLUGIN of them.
+MAX_GLANCE_CHIPS = 4
 
 
 def surface_plugins(
@@ -150,6 +154,38 @@ def card_rows(cards: Iterable[PluginCard]) -> list[dict[str, object]]:
         }
         for card in cards
     ]
+
+
+def glance_rows(cards: Iterable[PluginCard]) -> list[dict[str, str]]:
+    """The phone header's glance chips (ApiVersion 1.7), in card order.
+
+    One per card item with a ``glance``: at most two per plugin and
+    :data:`MAX_GLANCE_CHIPS` in all, only from plugins that answered (a
+    disabled plugin is not in ``cards`` at all). ``text`` is the glance for
+    a plain-text label next to ``icon``. ``title`` names the chip
+    (``accessibleName`` adds the glance for screen readers); the tooltip is
+    the title with the subtitle on a second line, as ``tooltipPlain`` for
+    plain-text tooltips (GTK) and escaped as ``tooltip`` for Qt, whose
+    tooltips detect rich text. The text is the user's local data: show it,
+    never log it.
+    """
+    rows: list[dict[str, str]] = []
+    for card in cards:
+        if not card.ok or not card.plugin_id:
+            continue
+        for item in glance_items(card.items):
+            if len(rows) == MAX_GLANCE_CHIPS:
+                return rows
+            glance = item.glance or ""
+            tooltip = "\n".join(part for part in (item.title, item.subtitle) if part)
+            rows.append({
+                "pluginId": card.plugin_id, "itemId": item.id,
+                "icon": item.icon or "preferences-plugin", "text": glance,
+                "title": item.title,
+                "accessibleName": _("{title}: {glance}").format(title=item.title, glance=glance),
+                "tooltip": control_text(tooltip), "tooltipPlain": tooltip,
+            })
+    return rows
 
 
 @dataclass(frozen=True, slots=True)
