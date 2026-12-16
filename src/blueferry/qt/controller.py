@@ -21,6 +21,7 @@ from PySide6.QtDBus import QDBusConnection
 
 from blueferry import (
     __version__,
+    call_audio_view,
     contacts_view,
     doctor_report,
     features_view,
@@ -94,6 +95,8 @@ AVATAR_RETRY_MAX_SECONDS = 600
 # Avatar-provider key of the open contact card's photo; never a phone number
 # or e-mail address, so it cannot collide with a conversation avatar.
 CARD_PHOTO_PREFIX = "contact-card:"
+# Avatar-provider key prefix of a Contacts list row's photo, by card id.
+ROW_PHOTO_PREFIX = "contact-row:"
 
 
 class _WorkerRunner:
@@ -244,11 +247,13 @@ class BridgeController(QObject):
     fileDropNotice = Signal(str, bool)
     notificationAppsChanged = Signal()
     contactsChanged = Signal()
+    contactPhotosChanged = Signal()
     searchChanged = Signal()
     phoneIdentityChanged = Signal()
     featuresChanged = Signal()
     doctorChanged = Signal()
     phoneCallsChanged = Signal()
+    callAudioDevicesChanged = Signal()
     callTonesDraftChanged = Signal()
     callTonesSentChanged = Signal()
     tetherChanged = Signal()
@@ -323,6 +328,11 @@ class BridgeController(QObject):
             on_error=self._operation_failed,
         )
         self._calls_state = "disabled"
+        # ListCalls "audio" (the call's speaker and microphone) and the
+        # device lists from ListCallAudioDevices, read on demand.
+        self._phone_call_audio: dict = {}
+        self._call_audio_devices: dict = {}
+        self._call_audio_loading = False
         # (calls_enabled, calls_state) of the last status that refreshed the
         # call list. Calls themselves are announced by CallsChanged.
         self._calls_status_key: tuple[object, object] | None = None
@@ -417,12 +427,20 @@ class BridgeController(QObject):
         # use the shared models, the D-Bus calls run on the worker.
         self._card_photo: tuple[str, bytes] = ("", b"")
         self._card_photo_serial = 0
+        # The list rows' photos for the image provider's thread: a copy of
+        # the model's, replaced under _avatar_lock whenever photos arrive or
+        # are dropped. Memory only, like the rows.
+        self._row_photos: dict[str, bytes] = {}
+        self._row_photo_serials: dict[str, int] = {}
+        self._row_photo_revision = 0
         self._contact_book = ContactBook(
             runner=_WorkerRunner(self), timer=qt_timers(self),
             fetch_page=lambda offset, limit, query: self._backend.contact_cards(
                 offset, limit, query),
             fetch_card=lambda contact_id: self._backend.contact(contact_id),
             on_change=self._contacts_updated,
+            fetch_photos=lambda ids: self._backend.contact_card_photos(ids),
+            on_photos=lambda _ids: self._sync_row_photos(),
         )
         self._search = GlobalSearch(
             runner=_WorkerRunner(self), timer=qt_timers(self),
@@ -474,6 +492,15 @@ class BridgeController(QObject):
     @Property(str, notify=phoneCallsChanged)
     def callsState(self) -> str:
         return self._calls_state
+
+    @Property("QVariantMap", notify=phoneCallsChanged)
+    def phoneCallAudio(self):
+        """ListCalls ``audio``: the running call's speaker and microphone."""
+        return self._phone_call_audio
+
+    @Property("QVariantMap", notify=callAudioDevicesChanged)
+    def callAudioDevices(self):
+        return self._call_audio_devices
 
     @Property(str, notify=phoneCallsChanged)
     def activeCallId(self) -> str:
@@ -682,6 +709,8 @@ class BridgeController(QObject):
             if address.startswith(CARD_PHOTO_PREFIX):
                 key, data = self._card_photo
                 return data if data and address == key else None
+            if address.startswith(ROW_PHOTO_PREFIX):
+                return self._row_photos.get(address[len(ROW_PHOTO_PREFIX):]) or None
             return self._avatars.get(address)
 
     def _sync_avatars(self) -> None:
@@ -744,6 +773,16 @@ class BridgeController(QObject):
     def callCard(self, call: dict, now_ms: float) -> dict:
         """A running call's card; QML passes its 1 s ticker in milliseconds."""
         return phone_link_view.call_card(dict(call or {}), float(now_ms) / 1000)
+
+    @Slot("QVariantMap", "QVariantMap", result="QVariantMap")
+    def callAudioSettingsView(self, status: dict, devices: dict) -> dict:
+        """Settings rows for the call speaker/microphone (call_audio_view)."""
+        return call_audio_view.settings_view(dict(status or {}), dict(devices or {}))
+
+    @Slot("QVariantMap", "QVariantMap", result="QVariantMap")
+    def callAudioView(self, audio: dict, devices: dict) -> dict:
+        """The running call's devices and the per-call switch (call_audio_view)."""
+        return call_audio_view.call_view(dict(audio) if audio else None, dict(devices or {}))
 
     @Slot("QVariantMap", str, result="QVariantMap")
     def notificationsView(self, info: dict, opt_in_hint: str) -> dict:
@@ -1165,6 +1204,7 @@ class BridgeController(QObject):
     def _status_for_contacts(self) -> None:
         self._contact_book.apply_status(self._status)
         self._search.apply_status(self._status)
+        self._sync_row_photos()
 
     def _contacts_updated(self) -> None:
         book = self._contact_book
@@ -1177,6 +1217,44 @@ class BridgeController(QObject):
                 self._card_photo_serial += 1
                 self._card_photo = (f"{CARD_PHOTO_PREFIX}{self._card_photo_serial}", photo)
         self.contactsChanged.emit()
+        self._sync_row_photos()
+
+    def _sync_row_photos(self) -> None:
+        """Mirror the model's row photos for the provider when they changed."""
+        book = self._contact_book
+        if book.photo_revision == self._row_photo_revision:
+            return
+        self._row_photo_revision = book.photo_revision
+        photos = {
+            row["id"]: photo for row in book.rows
+            if row.get("has_photo") and (photo := book.row_photo(row["id"]))
+        }
+        with self._avatar_lock:
+            # A new batch must not invalidate URLs already displayed by Qt.
+            self._row_photo_serials = {
+                key: self._row_photo_serials[key] if self._row_photos.get(key) == data
+                else self._row_photo_revision
+                for key, data in photos.items()
+            }
+            self._row_photos = photos
+        self.contactPhotosChanged.emit()
+
+    @Property(int, notify=contactPhotosChanged)
+    def contactPhotoRevision(self) -> int:
+        """Grows when list row photos arrive or are dropped."""
+        return self._row_photo_revision
+
+    @Slot(str, result=str)
+    def contactRowPhoto(self, contact_id: str) -> str:
+        """Image URL of a list row's loaded photo, or "" for the initials."""
+        with self._avatar_lock:
+            serial = self._row_photo_serials.get(contact_id)
+        return avatar_url(f"{ROW_PHOTO_PREFIX}{contact_id}", serial) if serial is not None else ""
+
+    @Slot("QVariantList")
+    def requestContactPhotos(self, contact_ids) -> None:
+        """The list rows on screen: read the photos they lack (on the worker)."""
+        self._contact_book.request_photos(str(value) for value in list(contact_ids or []))
 
     @Property(bool, notify=statusChanged)
     def contactsSupported(self) -> bool:
@@ -1943,10 +2021,17 @@ class BridgeController(QObject):
         if not isinstance(snapshot, CallsSnapshot):
             return
         calls = [call.to_dict() for call in snapshot.calls]
-        if calls == self._phone_calls and snapshot.state == self._calls_state:
+        audio = snapshot.audio.to_dict() if snapshot.audio is not None else {}
+        if (
+            calls == self._phone_calls and snapshot.state == self._calls_state
+            and audio == self._phone_call_audio
+        ):
             return  # an unchanged list must not rebuild the call cards
+        if calls and not self._phone_calls and audio:
+            self.loadCallAudioDevices()  # a call started: offer its switch
         self._phone_calls = calls
         self._calls_state = snapshot.state
+        self._phone_call_audio = audio
         self._keypad.follow(phone_link_view.active_call_id(calls))
         self.phoneCallsChanged.emit()
 
@@ -1956,9 +2041,10 @@ class BridgeController(QObject):
         state = str(self._status.get("calls_state") or "disabled")
         if state == "ready":
             state = "unavailable"  # ListCalls just failed despite the status
-        if self._phone_calls or state != self._calls_state:
+        if self._phone_calls or state != self._calls_state or self._phone_call_audio:
             self._phone_calls = []
             self._calls_state = state
+            self._phone_call_audio = {}
             self._keypad.follow("")
             self.phoneCallsChanged.emit()
 
@@ -2021,6 +2107,46 @@ class BridgeController(QObject):
     def _send_tones(self, call_id: str, tones: str, done, failed) -> None:
         self._run(
             lambda: self._backend.send_call_tones(call_id, tones), done, failed, busy=False,
+        )
+
+    @Slot()
+    def loadCallAudioDevices(self) -> None:
+        """Read the speakers and microphones (settings opened, a call started)."""
+        if not call_audio_view.supported(self._status) or self._call_audio_loading:
+            return
+        self._call_audio_loading = True
+
+        def completed(value: object) -> None:
+            self._call_audio_loading = False
+            devices = dict(value) if isinstance(value, dict) else {}
+            if devices != self._call_audio_devices:
+                self._call_audio_devices = devices
+                self.callAudioDevicesChanged.emit()
+
+        def failed(_message: str) -> None:
+            # The lists stay as they were; "Same as system" is always there.
+            self._call_audio_loading = False
+
+        self._run(self._backend.call_audio_devices, completed, failed, busy=False)
+
+    @Slot(str, str)
+    def setCallAudioDevice(self, direction: str, name: str) -> None:
+        """Save the speaker or microphone for every call ("" = system)."""
+        def completed(value: object) -> None:
+            if isinstance(value, dict):
+                self._status.update(value)
+                self.statusChanged.emit()
+
+        self._run(
+            lambda: self._backend.set_call_audio_device(str(direction), str(name or "")),
+            completed,
+        )
+
+    @Slot(str, str)
+    def setCallAudioDeviceForCall(self, direction: str, name: str) -> None:
+        """Switch the running call to another speaker or microphone."""
+        self._call_action(
+            lambda: self._backend.set_call_audio_device_for_call(str(direction), str(name or ""))
         )
 
     @Slot()
