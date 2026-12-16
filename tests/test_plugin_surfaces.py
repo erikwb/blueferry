@@ -180,7 +180,8 @@ def test_cli_cards_prints_items_and_runs_actions(monkeypatch) -> None:
 
     monkeypatch.setitem(cli_surfaces._hooks, "cards", lambda *_plugins: [
         surfaces.PluginCard(CALENDAR.id, "Calendar", True, "", [
-            CardItem("next", "Dentist", subtitle="10:00", actions=[Action("open", "Open")])]),
+            CardItem("next", "Dentist", subtitle="10:00", actions=[Action("open", "Open")]),
+            CardItem("buds", "Buds", glance="90 %\x1b[2J")]),
         surfaces.PluginCard(LOCALSEND.id, "LocalSend", False, "Unavailable: timeout"),
     ])
     opened = []
@@ -190,7 +191,8 @@ def test_cli_cards_prints_items_and_runs_actions(monkeypatch) -> None:
     monkeypatch.setitem(cli_surfaces._hooks, "open_uri", opened.append)
     runner = CliRunner()
     shown = runner.invoke(app, ["cards"])
-    assert "Dentist — 10:00" in shown.output
+    assert "Dentist — 10:00\n" in shown.output
+    assert "  Buds  [90 %" in shown.output and "\x1b" not in shown.output
     assert "[io.example.calendar:next:open] Open" in shown.output
     assert "Unavailable: timeout" in shown.output
     ran = runner.invoke(app, ["cards", "--run", "io.example.calendar:next:open"])
