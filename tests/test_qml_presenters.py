@@ -8455,6 +8455,29 @@ def test_quickshell_plugin_cards_render_the_bridge_reply(qml_engine) -> None:
         QGuiApplication.sendPostedEvents(None, QEvent.DeferredDelete)
 
 
+def test_quickshell_plugin_glances_show_the_summary_as_plain_text(qml_engine) -> None:
+    from blueferry import plugin_surfaces as surfaces
+    from blueferry.plugin_api.surfaces import CardItem
+    from blueferry.quickshell_bridge import plugin_cards_reply
+
+    component = _component(qml_engine, "data/quickshell/QuickshellPluginGlances.qml")
+    theme = _BubbleTheme()
+    empty = component.createWithInitialProperties({"ferryTheme": theme})
+    assert empty is not None, component.errors()
+    assert empty.property("visible") is False and empty.property("summary") == ""
+    cards = [surfaces.PluginCard("io.example.buds", "Buds", True, "", [
+        CardItem("buds", "<b>Buds</b>", glance="90 %")])]
+    shown = component.createWithInitialProperties({"ferryTheme": theme, "view": plugin_cards_reply(
+        {"loaded": True, "cards": [], "glances": surfaces.glance_rows(cards)})})
+    assert shown.property("visible") is True
+    assert shown.property("text") == "<b>Buds</b> 90 %"  # FerryLabel: PlainText
+    # An older bridge without glanceSummary: nothing.
+    shown.setProperty("view", {"cards": []})
+    assert shown.property("summary") == ""
+    empty.deleteLater()
+    shown.deleteLater()
+
+
 def test_quickshell_plugin_cards_coalesce_changes_and_follow_the_watch(
     tmp_path, quickshell_environment,
 ):

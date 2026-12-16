@@ -2119,6 +2119,21 @@ def test_bridge_returns_plugin_cards_with_their_simple_buttons() -> None:
     assert reply["cards"][0]["items"][0]["id"] == "phone"
 
 
+def test_plugin_cards_reply_carries_the_glances_as_one_plain_line() -> None:
+    from blueferry import plugin_surfaces as surfaces
+    from blueferry.plugin_api.surfaces import CardItem
+    from blueferry.quickshell_bridge import plugin_cards_reply
+
+    cards = [surfaces.PluginCard("io.example.buds", "Buds", True, "", [
+        CardItem("buds", "<b>Buds Pro</b>", icon="audio-headphones", glance="90 %"),
+        CardItem("note", "Firmware update")])]
+    reply = plugin_cards_reply({"loaded": True, "cards": surfaces.card_rows(cards),
+                                "glances": surfaces.glance_rows(cards)})
+    assert reply["glanceSummary"] == "<b>Buds Pro</b> 90 %"
+    # An older model state without glances: nothing to show.
+    assert plugin_cards_reply({"loaded": True, "cards": []})["glanceSummary"] == ""
+
+
 def test_bridge_rejects_malformed_plugin_actions() -> None:
     bridge = _surfaces_bridge([], [], [])
     with pytest.raises(RequestError):

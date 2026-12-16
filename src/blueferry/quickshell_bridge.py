@@ -45,6 +45,7 @@ from blueferry.contact_photos import image_type, valid_photo
 from blueferry.i18n import _
 from blueferry.phone_audio_view import phone_audio
 from blueferry.plugin_card_watch import CardChangeWatcher
+from blueferry.plugin_surfaces import glance_summary
 from blueferry.plugin_surfaces_model import PluginSurfacesModel
 from blueferry.protocol import BUS_NAME, EVENTS_IFACE, OBJECT_PATH, TETHER_IFACE
 from blueferry.reconnect_view import ManualReconnect, reconnect_view
@@ -472,6 +473,8 @@ def plugin_cards_reply(state: Mapping[str, Any]) -> dict[str, Any]:
     (``sendTo``) needs a file picker the panel does not have, so it is left
     out and ``sendHidden`` says so. Labels are the raw plugin text for the
     panel's plain-text buttons; nothing else of a card is passed.
+    ``glanceSummary`` is the plugins' glances (ApiVersion 1.7) as one plain
+    line for the header, which shows no icons.
     """
     cards = []
     hidden = False
@@ -496,6 +499,7 @@ def plugin_cards_reply(state: Mapping[str, Any]) -> dict[str, Any]:
         "message": str(state.get("message") or ""),
         "messageOk": state.get("messageOk") is not False,
         "sendHidden": hidden,
+        "glanceSummary": glance_summary(state.get("glances") or []),
         "sendHint": _("Buttons that send files are in the other BlueFerry clients and "
                       "blueferry send.") if hidden else "",
     }

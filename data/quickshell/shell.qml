@@ -1210,6 +1210,13 @@ ShellRoot {
             ferryTheme: theme
             status: root.backendStatus
           }
+          QuickshellPluginGlances {
+            objectName: "pluginGlances"
+            ferryTheme: theme
+            Layout.maximumWidth: theme.scaled(260)
+            visible: root.pluginCardsWatched && summary !== ""
+            view: root.pluginCards
+          }
           Rectangle {
             implicitWidth: theme.scaled(5)
             implicitHeight: implicitWidth
