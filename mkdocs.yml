@@ -126,6 +126,7 @@ nav:
           - Architecture: en/developer/architecture.md
           - D-Bus API: en/developer/dbus-api.md
           - Testing: en/developer/testing.md
+          - Writing plugins: en/developer/plugins.md
   - Deutsch:
       - de/index.md
       - Anleitung:
@@ -161,3 +162,4 @@ nav:
           - Architektur: de/developer/architecture.md
           - D-Bus-API (English): /docs/en/developer/dbus-api/
           - Tests (English): /docs/en/developer/testing/
+          - Plugins schreiben (English): /docs/en/developer/plugins/
