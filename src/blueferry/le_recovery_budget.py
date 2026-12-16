@@ -28,6 +28,12 @@ class LeRecoveryBudget:
         self._healthy_since = None
         return True
 
+    def available(self) -> bool:
+        """Whether take() would succeed now; changes nothing."""
+        now = self._clock()
+        recent = sum(1 for at in self._attempts if now - at < WINDOW_SECONDS)
+        return now >= self._next and recent < MAX_ATTEMPTS
+
     def observe_health(self, healthy: bool, proof: float | None) -> None:
         now = self._clock()
         if self._last_health_check is None or now - self._last_health_check > 90:

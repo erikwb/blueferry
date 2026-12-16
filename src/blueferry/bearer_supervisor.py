@@ -1191,6 +1191,12 @@ class BearerSupervisor:
             or self._le_settle_id is not None
             or self._disconnecting
             or self._le_dial_exhausted()
+            # The settle timer would only find a dial in flight, an active
+            # backoff or an empty budget and do nothing; re-arming it on
+            # every poll only logged the line below every five seconds.
+            or self._connecting
+            or self._clock() < self._next_attempt["le"]
+            or not self._le_recovery_budget.available()
         ):
             return
         log.info(

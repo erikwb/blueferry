@@ -46,3 +46,14 @@ def test_old_proof_and_missing_observations_do_not_forgive_budget():
     now = 580
     budget.observe_health(True, now)
     assert not budget.take()
+
+
+def test_budget_peek_matches_take_and_changes_nothing() -> None:
+    clock = [1000.0]
+    budget = LeRecoveryBudget(lambda: clock[0])
+    assert budget.available()
+    assert budget.take()
+    assert not budget.available()  # 30 s spacing
+    clock[0] += 30
+    assert budget.available() and budget.available()
+    assert budget.take()
