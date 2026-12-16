@@ -866,6 +866,40 @@ def settings_window(qml_engine):
             function setTetherConnected(connected) { record("setTetherConnected", [connected]); }
             function setPhoneAudioRoute(route) { record("setPhoneAudioRoute", [route]); }
             function swapCalls() { record("swapCalls", []); }
+            property var phoneCallAudio: ({})
+            property var callAudioDevices: ({})
+            // Simplified stand-ins for call_audio_view (tested in test_call_audio_view).
+            function callAudioSettingsView(status, devices) {
+                const rows = ["output", "input"].map(direction => {
+                    const selected = status["calls_audio_" + direction] || "";
+                    const options = [{value: "", label: "Same as system"}].concat(
+                        (devices[direction + "s"] || []).map(d => ({value: d.name, label: d.description})));
+                    const index = Math.max(0, options.findIndex(o => o.value === selected));
+                    return {direction: direction, label: direction === "output"
+                        ? "Speaker for calls" : "Microphone for calls", options: options, index: index};
+                });
+                return {supported: status.calls_audio_output !== undefined,
+                        hint: "Used only for phone calls.", rows: rows};
+            }
+            function callAudioView(audio, devices) {
+                if (audio.state === undefined) return {supported: false, rows: [], hint: ""};
+                const rows = ["output", "input"].map(direction => {
+                    const route = audio[direction] || {};
+                    const options = [{value: "", label: "Same as system"}].concat(
+                        (devices[direction + "s"] || []).map(d => ({value: d.name, label: d.description})));
+                    return {direction: direction, label: direction === "output" ? "Speaker" : "Microphone",
+                            using: "In use: " + (route.description || "Not connected yet"),
+                            options: options,
+                            index: Math.max(0, options.findIndex(o => o.value === (route.selected || "")))};
+                });
+                return {supported: true, rows: rows, call_hint: "Applies to this call only.",
+                        hint: audio.state === "waiting" ? "Waiting for the call audio\\u2026" : ""};
+            }
+            function loadCallAudioDevices() { record("loadCallAudioDevices", []); }
+            function setCallAudioDevice(direction, name) { record("setCallAudioDevice", [direction, name]); }
+            function setCallAudioDeviceForCall(direction, name) {
+                record("setCallAudioDeviceForCall", [direction, name]);
+            }
             property string callTonesDraft: ""
             property string activeCallId: ""
             property string callTonesSent: ""
@@ -957,6 +991,10 @@ def settings_window(qml_engine):
             function loadMoreContacts() { record("loadMoreContacts", []); }
             function openContact(contactId) { record("openContact", [contactId]); }
             function closeContact() { record("closeContact", []); }
+            property int contactPhotoRevision: 0
+            property var contactPhotos: ({})
+            function contactRowPhoto(contactId) { return contactPhotos[contactId] || ""; }
+            function requestContactPhotos(ids) { record("requestContactPhotos", [ids]); }
             function setSearchQuery(query) { record("setSearchQuery", [query]); }
             function clearSearch() { record("clearSearch", []); }
             function revealCall(callId) { record("revealCall", [callId]); }
@@ -3043,6 +3081,41 @@ def test_quickshell_phone_calls_checkbox_is_opt_in(qml_engine, quickshell_setup)
     assert QMetaObject.invokeMethod(checkbox, "toggle")
     assert QMetaObject.invokeMethod(checkbox, "clicked")
     assert calls == [("set_calls_enabled", {"enabled": False})]
+    close()
+
+
+def test_quickshell_call_audio_rows_save_the_chosen_device(qml_engine, quickshell_setup):
+    base = {"notification_policy": "all", "contacts_only_notifications": False,
+            "calls_enabled": True}
+    page, calls, close = _quickshell_settings_page(qml_engine, quickshell_setup, base)
+    rows = {"supported": True, "hint": "Used only for phone calls.", "rows": [
+        {"direction": "output", "label": "Speaker for calls", "index": 1, "selected": "a50",
+         "options": [{"value": "", "label": "Same as system"},
+                     {"value": "a50", "label": "A50 Chat"}]},
+        {"direction": "input", "label": "Microphone for calls", "index": 0, "selected": "",
+         "options": [{"value": "", "label": "Same as system"},
+                     {"value": "cam", "label": "Webcam"}]},
+    ]}
+    page.setProperty("callAudio", rows)
+    QGuiApplication.processEvents()
+    # An older daemon (no calls_audio_output): nothing is shown.
+    assert _visual_find(page, "callAudioCombo_output") is None
+    assert page.findChild(QObject, "callAudioHint").property("visible") is False
+
+    page.setProperty("status", {**base, "calls_audio_output": "a50", "calls_audio_input": ""})
+    QGuiApplication.processEvents()
+    speaker = _visual_find(page, "callAudioCombo_output")
+    microphone = _visual_find(page, "callAudioCombo_input")
+    assert speaker.property("currentText") == "A50 Chat"
+    assert microphone.property("currentText") == "Same as system"
+    assert page.findChild(QObject, "callAudioHint").property("text") == "Used only for phone calls."
+    page.setProperty("busy", {"callAudio": True})
+    QGuiApplication.processEvents()
+    assert microphone.property("enabled") is False
+    page.setProperty("busy", {})
+    QGuiApplication.processEvents()
+    QMetaObject.invokeMethod(microphone, "activated", Q_ARG(int, 1))
+    assert calls == [("set_call_audio_device", {"direction": "input", "name": "cam"})]
     close()
 
 
@@ -5916,6 +5989,92 @@ def test_keypad_tones_go_to_the_active_call_and_survive_a_refresh(qml_engine, se
     QGuiApplication.processEvents()
 
 
+def _recorded(engine):
+    calls = _evaluate(engine, "testBridge.calls")
+    return calls.toVariant() if hasattr(calls, "toVariant") else calls
+
+
+def test_call_audio_settings_choose_a_device_for_every_call(qml_engine, settings_window):
+    window, bridge = settings_window
+    devices = {"outputs": [{"name": "alsa_output.a50", "description": "A50 Chat"}],
+               "inputs": [{"name": "alsa_input.cam", "description": "Webcam"}]}
+    bridge.setProperty("callAudioDevices", devices)
+    bridge.setProperty("status", {"daemon": True, "calls_enabled": True})
+    _open_category(qml_engine, window, "calls")
+    assert _find(window, "callAudioOutputCombo") is None  # older daemon
+
+    bridge.setProperty("status", {
+        "daemon": True, "calls_enabled": True,
+        "calls_audio_output": "alsa_output.a50", "calls_audio_input": "",
+    })
+    QGuiApplication.processEvents()
+    output = _settings_object(window, "callAudioOutputCombo")
+    microphone = _settings_object(window, "callAudioInputCombo")
+    assert output is not None and microphone is not None
+    assert output.property("currentIndex") == 1
+    assert output.property("currentText") == "A50 Chat"
+    assert microphone.property("currentText") == "Same as system"
+    assert {"method": "loadCallAudioDevices", "args": []} in _recorded(qml_engine)
+
+    QMetaObject.invokeMethod(microphone, "activated", Q_ARG(int, 1))
+    QGuiApplication.processEvents()
+    assert _recorded(qml_engine)[-1] == {
+        "method": "setCallAudioDevice", "args": ["input", "alsa_input.cam"],
+    }
+    _evaluate(qml_engine, "testWindow.closePhoneSettings()")
+
+
+def test_running_call_shows_and_switches_its_audio_devices(qml_engine, settings_window):
+    window, bridge = settings_window
+    _evaluate(qml_engine, "testWindow.currentTab = testWindow.callsTab")
+    bridge.setProperty("status", {"calls_enabled": True, "calls_audio_output": ""})
+    bridge.setProperty("callsState", "ready")
+    bridge.setProperty("callAudioDevices", {
+        "outputs": [{"name": "alsa_output.a50", "description": "A50 Chat"}], "inputs": [],
+    })
+    bridge.setProperty("phoneCallAudio", {"state": "ready", "output": {
+        "selected": "", "stream": True, "description": "Built-in Audio",
+    }, "input": {"selected": "", "stream": True, "description": "A50 Chat"}})
+    QGuiApplication.processEvents()
+    rows = _visual_find(window.contentItem(), "callAudioRows", qml_engine)
+    assert rows.property("visible") is False  # no call, no switch
+
+    bridge.setProperty("phoneCalls", [
+        {"call_id": "voicecall01", "state": "active", "ringing": False,
+         "display_peer": "Alice", "number": "+41790000001", "first_seen": ""},
+    ])
+    QGuiApplication.processEvents()
+    assert rows.property("visible") is True
+    assert _visual_find(rows, "callAudioUsing_output").property("text") == "In use: Built-in Audio"
+    speaker = _visual_find(rows, "callAudioCombo_output")
+    assert speaker.property("currentText") == "Same as system"
+    # A device refresh while choosing must keep the same popup alive.
+    qml_engine.globalObject().setProperty("speakerCombo", qml_engine.newQObject(speaker))
+    _evaluate(qml_engine, "speakerCombo.popup.open()")
+    QGuiApplication.processEvents()
+    assert _recorded(qml_engine)[-1]["method"] == "loadCallAudioDevices"
+    bridge.setProperty("callAudioDevices", {
+        "outputs": [{"name": "alsa_output.a50", "description": "A50 Chat"},
+                    {"name": "usb", "description": "USB"}], "inputs": [],
+    })
+    QGuiApplication.processEvents()
+    assert _visual_find(rows, "callAudioCombo_output") is speaker
+    assert speaker.property("count") == 3
+    assert _evaluate(qml_engine, "speakerCombo.popup.visible")
+    _evaluate(qml_engine, "speakerCombo.popup.close()")
+    QMetaObject.invokeMethod(speaker, "activated", Q_ARG(int, 1))
+    QGuiApplication.processEvents()
+    assert _recorded(qml_engine)[-1] == {
+        "method": "setCallAudioDeviceForCall", "args": ["output", "alsa_output.a50"],
+    }
+    bridge.setProperty("phoneCallAudio", {"state": "waiting"})
+    QGuiApplication.processEvents()
+    assert _visual_find(rows, "callAudioHint").property("text") == "Waiting for the call audio…"
+    bridge.setProperty("phoneCalls", [])
+    QGuiApplication.processEvents()
+    assert rows.property("visible") is False
+
+
 def _recorded_calls(engine):
     calls = _evaluate(engine, "testBridge.calls")
     return calls.toVariant() if hasattr(calls, "toVariant") else calls
@@ -7237,9 +7396,35 @@ Item {
         phoneSettingsPage.operationRequested("doctor", {})
         check(backendBridge.take("doctor") === 1, "diagnostics ran twice")
 
+        // Call speaker and microphone: read while Settings shows and the
+        // daemon offers them; a save rereads the rows and the status.
+        backendBridge.take("")
+        backendBridge.response("status", 10, {daemon: true, calls_enabled: true, calls_audio_output: ""})
+        check(backendBridge.take("latest:call_audio_settings") === 1, "call audio not read")
+        backendBridge.response("call_audio_settings", 11, {supported: true, hint: "h", rows: []})
+        check(phoneSettingsPage.callAudio.supported === true, "call audio rows ignored")
+        phoneSettingsPage.operationRequested("set_call_audio_device", {direction: "output", name: "x"})
+        check(root.callAudioBusy, "call audio save not busy")
+        backendBridge.response("set_call_audio_device", 12, {calls_audio_output: "x"})
+        check(!root.callAudioBusy, "call audio save stays busy")
+        check(backendBridge.take("latest:call_audio_settings") === 1, "rows not reread after saving")
+        phoneSettingsPage.operationRequested("set_call_audio_device", {direction: "input", name: "y"})
+        backendBridge.failure("set_call_audio_device", 13, "nope")
+        check(!root.callAudioBusy && root.errorText === "nope", "call audio failure lost")
+        backendBridge.take("")
+        const external = {daemon: true, calls_audio_output: "usb", calls_audio_input: "cam"}
+        backendBridge.response("status", 14, external)
+        check(backendBridge.take("latest:call_audio_settings") === 1, "external save missed")
+        backendBridge.response("status", 15, external)
+        check(backendBridge.take("latest:call_audio_settings") === 0, "unchanged status reread")
+        phoneSettingsPage.operationRequested("set_call_audio_device", {direction: "input", name: "z"})
+        backendBridge.failure("", 0, "bridge restarted")
+        check(!root.callAudioBusy, "disconnect left audio busy")
         // Muted apps: read on a daemon that can mute, reread on the event.
         backendBridge.take("")
         backendBridge.response("status", 30, {daemon: true, notification_muted_app_count: 0})
+        backendBridge.response("call_audio_settings", 16, {supported: true})
+        check(!root.callAudio.supported, "stale audio reply restored unsupported settings")
         check(backendBridge.take("latest:notification_apps") === 1, "muted apps not read")
         backendBridge.response("notification_apps", 31, {supported: true, rows: [{app_id: "a"}]})
         check(root.notificationApps.rows.length === 1, "muted apps reply ignored")
@@ -8212,6 +8397,43 @@ def test_contacts_tab_reads_only_while_shown_and_opens_cards(qml_engine, setting
     source = (ROOT / "src/blueferry/qt/qml/ContactsTab.qml").read_text()
     assert source.count("Controls.Label {") == source.count(
         "textFormat: Text.PlainText") - source.count("Kirigami.Heading {")
+
+
+def test_contact_list_asks_for_the_photos_of_rows_on_screen(qml_engine, settings_window):
+    window, bridge = settings_window
+    bridge.setProperty("contactsSupported", True)
+    bridge.setProperty("status", {"contact_card_count": 2})
+    _evaluate(qml_engine, "testWindow.currentTab = testWindow.contactsTab")
+    QGuiApplication.processEvents()
+    view = _contacts_view()
+    view["rows"][0]["has_photo"] = True
+    bridge.setProperty("contacts", view)
+    QGuiApplication.processEvents()
+    assert _delegate_value(qml_engine, window, "contactList", "contactRowAvatar",
+                           "item.source") == "", "initials until a photo arrives"
+    _settings_object(window, "contactPhotoTimer").metaObject().invokeMethod(
+        _settings_object(window, "contactPhotoTimer"), "triggered")
+    QGuiApplication.processEvents()
+    # Only rows with a photo are asked for.
+    assert _evaluate(qml_engine, "testBridge.calls")[-1] == {
+        "method": "requestContactPhotos", "args": [["c1"]]}
+    import base64
+
+    from tests.photo_fixtures import png
+
+    url = "data:image/png;base64," + base64.b64encode(png(4, 4)).decode("ascii")
+    _evaluate(qml_engine, f"""testBridge.contactPhotos = {{c1: "{url}"}};
+        testBridge.contactPhotoRevision = 1""")
+    QGuiApplication.processEvents()
+    assert _delegate_value(qml_engine, window, "contactList", "contactRowAvatar",
+                           "item.source.toString()") == url
+    # A timer queued before the list was hidden must not request photos.
+    _settings_object(window, "contactList").setProperty("visible", False)
+    _evaluate(qml_engine, "testBridge.calls = []")
+    QMetaObject.invokeMethod(_settings_object(window, "contactPhotoTimer"), "triggered")
+    assert _evaluate(qml_engine, "testBridge.calls") == []
+    _evaluate(qml_engine, "testWindow.currentTab = testWindow.callsTab")
+    QGuiApplication.processEvents()
 
 
 def test_contact_card_call_asks_through_the_phone_link_dialog(qml_engine, settings_window):
