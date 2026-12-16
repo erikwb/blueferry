@@ -38,7 +38,14 @@ flowchart LR
   tones: each dial pad key and each 0-9, `*`, `#` typed outside a text
   field is sent at once and shown as "Sent: …"; a keypad-tone field with
   **Send Tones** takes whole sequences such as a PIN), the terminal client a calls panel (`c`: answer, hold/resume, hang up, keypad tones, contact
-  suggestions), and the CLI a `calls` command group:
+  suggestions), and the CLI a `calls` command group. While a call is
+  answered, the cards, the panel and `blueferry calls` show how long it has
+  run (`2:05`, from one hour on `1:02:05`), counted from the moment it was
+  answered here or on the iPhone (or the other side picked up), not from
+  the first ring. The desktop notification only names the start time:
+  updating it every second would make some notification servers show it
+  again or keep each update in their history. If the backend restarts during
+  a call and oFono reports no start time, the duration starts again at 0:00.
 
   ```bash
   blueferry calls                 # state and current calls
@@ -151,6 +158,19 @@ and when calls are switched off it deletes it once more if the call
 streams still exist. If calls stay off and a remembered device still
 applies, delete those lines while WirePlumber is not running.
 
+## Muting your microphone during a call
+
+Use `blueferry calls mute on` once call audio is connected. Check
+`blueferry calls audio` for the state reported by PipeWire and use
+`blueferry calls mute off` to unmute. Other applications can still record.
+Mute persists across an audio reconnect and while switching between
+held and active calls. It ends when the last call ends.
+
+BlueFerry mutes the call's own audio stream in PipeWire with `pw-cli`
+(part of PipeWire), not the microphone device. Unmuting that stream by hand
+in a mixer lasts for the rest of the call. WirePlumber may remember a mute
+for the call stream; BlueFerry lifts it at the start of the next call.
+
 ## Phone links
 
 The Qt and GTK clients can open `tel:` and `callto:` links, for example a
@@ -185,6 +205,35 @@ are refused except for the `?call` suffix on `callto:` links.
 Printed notation such as `+41 (0)79 …` is also refused: whether the bracketed
 zero is dialed depends on the numbering plan. Use an unambiguous international
 number instead, such as `+4179…` for Switzerland or `+3906…` for Rome.
+
+## Declining with a message
+
+A ringing call can be declined with a text to the caller, like "Can't talk
+now. I'll call you back.": the call is declined on the iPhone first, then
+the text goes out through the iPhone's Messages connection (MAP), exactly
+like a message written in BlueFerry, and shows up in the conversation.
+
+- Only calls with a number get the choice; withheld or unknown callers can
+  only be declined.
+- Without the Messages connection the call is not declined and BlueFerry
+  says why. If the text cannot be sent after the call was declined,
+  BlueFerry says so; the call stays declined. Your own text can have up to
+  1000 characters.
+- Use `blueferry calls replies set` to save up to five replies of at most
+  160 characters each. Until you change them, three English
+  replies (translated where a translation exists) are offered; with an empty
+  list only your own text remains.
+
+```bash
+blueferry calls decline-with-message            # the first saved reply
+blueferry calls decline-with-message --reply 2  # another saved reply
+blueferry calls decline-with-message --text "In a meeting, call you at 3"
+blueferry calls replies                         # list the saved replies
+blueferry calls replies set "On my way" "Call you back later"
+blueferry calls replies clear                   # own text only
+```
+
+The feature exists only while calls are on; it needs no switch of its own.
 
 ## Limits
 
