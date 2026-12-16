@@ -21,9 +21,13 @@ API_VERSION = 1
 # host fetches the popup with ``GetPendingNotification()`` (the 1.2 signal
 # ``Notify`` that carried the text on the bus is gone); 6 added buttons in
 # the settings form (``[ConfigAction <id>]`` with Plugin1.RunConfigAction)
-# and named help links (``HelpUrlLabel``). A manifest that needs a newer
-# minor than this is ignored with a message.
-API_MINOR = 6
+# and named help links (``HelpUrlLabel``); 7 added the capability
+# ``battery``: a plugin may report the paired iPhone's battery level and
+# charging state (``GetPhoneBattery()``, content-free
+# ``PhoneBatteryChanged()``), which BlueFerry uses as a fallback in its own
+# battery display. A manifest that needs a newer minor than this is ignored
+# with a message.
+API_MINOR = 7
 SUPPORTED_API_VERSIONS = frozenset({1})
 
 BUS_NAME_PREFIX = "io.weirdware.BlueFerry.Plugin."
@@ -53,6 +57,9 @@ METHOD_CONFIG_LOGIN_STATUS = "ConfigLoginStatus"
 METHOD_CONFIG_LOGIN_CANCEL = "ConfigLoginCancel"
 # ApiVersion 1.6: a button of the settings form (``[ConfigAction <id>]``).
 METHOD_RUN_CONFIG_ACTION = "RunConfigAction"
+# ApiVersion 1.7: the iPhone's battery from a plugin (capability ``battery``).
+METHOD_GET_PHONE_BATTERY = "GetPhoneBattery"
+SIGNAL_PHONE_BATTERY_CHANGED = "PhoneBatteryChanged"
 # Browser sign-in flows clients know how to label; others are ignored.
 LOGIN_NEXTCLOUD = "nextcloud"
 LOGIN_PROVIDERS = frozenset({LOGIN_NEXTCLOUD})
@@ -61,8 +68,10 @@ CAPABILITY_PHOTOS = "photos"
 CAPABILITY_CARD = "card"
 CAPABILITY_SHARE = "share"
 CAPABILITY_NOTIFY = "notify"
+CAPABILITY_PHONE_BATTERY = "battery"
 KNOWN_CAPABILITIES = frozenset({
     CAPABILITY_PHOTOS, "conversations", CAPABILITY_CARD, CAPABILITY_SHARE, CAPABILITY_NOTIFY,
+    CAPABILITY_PHONE_BATTERY,
 })
 
 # ApiVersion 1.4: companion tools a plugin can stand in for
@@ -82,6 +91,7 @@ __all__ = [
     "BUS_NAME_PREFIX",
     "CAPABILITY_CARD",
     "CAPABILITY_NOTIFY",
+    "CAPABILITY_PHONE_BATTERY",
     "CAPABILITY_PHOTOS",
     "CAPABILITY_SHARE",
     "HOST_BUS_NAME",
@@ -96,6 +106,7 @@ __all__ = [
     "METHOD_CONFIG_LOGIN_STATUS",
     "METHOD_GET_CARD_ITEMS",
     "METHOD_GET_PENDING_NOTIFICATION",
+    "METHOD_GET_PHONE_BATTERY",
     "METHOD_INVOKE_ACTION",
     "METHOD_RUN_CONFIG_ACTION",
     "METHOD_SEND_FILES",
@@ -106,6 +117,7 @@ __all__ = [
     "PLUGIN_INTERFACE",
     "SIGNAL_CARD_CHANGED",
     "SIGNAL_NOTIFY_CHANGED",
+    "SIGNAL_PHONE_BATTERY_CHANGED",
     "SUPPORTED_API_VERSIONS",
     "SURFACES_INTERFACE",
     "TOOL_LOCALSEND",

@@ -3,7 +3,8 @@
 A plugin is its own process with its own session-bus name. Subclass
 :class:`PluginService` (or :class:`PhotosService`, and for the ApiVersion 1.2
 surfaces :class:`CardService`, :class:`ShareService`, :class:`NotifyService`,
-which combine by multiple inheritance and export everything on Plugin1),
+and for 1.7 :class:`PhoneBatteryService`, which combine by multiple
+inheritance and export everything on Plugin1),
 implement the hooks and call :func:`run`. Slow work (network, disk) runs on a worker thread; replies
 go back through the GLib main loop, so the plugin keeps answering Status()
 while a download runs. The service exits after ``idle_seconds`` without
@@ -725,6 +726,72 @@ class NotifyService(_ActionMixin):
     @dbus.service.signal(PLUGIN_INTERFACE, signature="")
     def NotifyChanged(self) -> None:
         """A popup is waiting; BlueFerry calls GetPendingNotification. No content."""
+
+
+class PhoneBatteryService(PluginService):
+    """Capability ``battery`` (ApiVersion 1.7): the paired iPhone's battery.
+
+    BlueFerry uses the value in its own battery display when Bluetooth LE
+    has no exact level and the phone is not on this computer's USB cable,
+    ahead of the hands-free 20 % steps, and it shows it as exact. Only send
+    values read from the user's paired iPhone: BlueFerry cannot check that,
+    and the plugin API does not hand out the phone's address.
+
+    Call :meth:`set_phone_battery` (from any thread) every time the plugin
+    has read the phone, also when nothing changed: it stores the values with
+    their read time and emits the content-free ``PhoneBatteryChanged()``, on
+    which BlueFerry calls ``GetPhoneBattery()``. BlueFerry drops a value
+    three minutes after it was read, so read at least every minute or two.
+    :meth:`clear_phone_battery` says the phone is out of reach. Override
+    :meth:`phone_battery` instead to answer from your own state.
+    """
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._battery_lock = threading.Lock()
+        # (percent, charging, full, read at on self._clock) or None.
+        self._battery: tuple[int | None, bool | None, bool | None, float] | None = None
+
+    def phone_battery(self) -> surfaces.PhoneBattery | dict[str, object] | None:
+        """Worker thread. The last values from :meth:`set_phone_battery`
+        with their age, or None when nothing is known."""
+        with self._battery_lock:
+            stored = self._battery
+        if stored is None:
+            return None
+        percent, charging, full, read_at = stored
+        age = max(0, int(self._clock() - read_at))
+        if age > surfaces.MAX_PHONE_BATTERY_AGE_FIELD:
+            return None
+        return surfaces.PhoneBattery(percent, charging, full, age)
+
+    def set_phone_battery(
+        self, percent: int | None, charging: bool | None = None, full: bool | None = None,
+    ) -> None:
+        """Store values just read from the iPhone and tell BlueFerry; safe
+        from any thread. Out-of-range values raise ``ValueError``."""
+        surfaces.PhoneBattery(percent, charging, full)  # validate early
+        with self._battery_lock:
+            self._battery = (percent, charging, full, self._clock())
+        self._to_main(self.PhoneBatteryChanged)
+
+    def clear_phone_battery(self) -> None:
+        """Nothing is known any more (the phone is out of reach)."""
+        with self._battery_lock:
+            self._battery = None
+        self._to_main(self.PhoneBatteryChanged)
+
+    @dbus.service.method(
+        PLUGIN_INTERFACE, in_signature="", out_signature="s",
+        async_callbacks=("reply", "error"), sender_keyword="sender",
+    )
+    def GetPhoneBattery(self, reply, error, sender=None) -> None:
+        self.admit(sender)
+        self.run_async(lambda: surfaces.phone_battery_json(self.phone_battery()), reply, error)
+
+    @dbus.service.signal(PLUGIN_INTERFACE, signature="")
+    def PhoneBatteryChanged(self) -> None:
+        """New battery values; BlueFerry calls GetPhoneBattery. No content."""
 
 
 def emit_card_changed(service: CardService) -> None:

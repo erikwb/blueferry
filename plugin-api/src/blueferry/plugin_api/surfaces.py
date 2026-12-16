@@ -25,6 +25,12 @@ ApiVersion 1.5 keeps popups off the bus: the plugin queues a
 host fetches it with ``GetPendingNotification()`` (:func:`pending_json`,
 :func:`parse_pending`). Every other process on the session bus sees only
 that something is waiting.
+
+ApiVersion 1.7 adds the capability ``battery``: a plugin that knows the
+paired iPhone's battery (for example over lockdown via Wi-Fi) answers
+``GetPhoneBattery()`` with a :class:`PhoneBattery` (:func:`phone_battery_json`,
+:func:`parse_phone_battery`) and emits the content-free
+``PhoneBatteryChanged()`` whenever it has read the values again.
 """
 from __future__ import annotations
 
@@ -55,6 +61,10 @@ NOTIFY_ITEM_ID = "notify"
 MAX_PENDING_NOTIFICATIONS = 8
 PENDING_NOTIFICATION_TTL_SEC = 60.0
 ACTION_KINDS = ("button", "primary")
+# ApiVersion 1.7: the largest ``age_seconds`` a GetPhoneBattery reply may
+# carry; anything bigger is malformed. BlueFerry itself uses a value for far
+# shorter (PLUGINS.md).
+MAX_PHONE_BATTERY_AGE_FIELD = 86400
 
 # No ":": the clients address actions as PLUGIN:ITEM:ACTION.
 _ID = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
@@ -405,6 +415,95 @@ def parse_pending(reply: object) -> tuple[Notification | None, bool]:
         note.get("title", ""), note.get("body", ""), note.get("icon", ""),
         note.get("action_label", ""), note.get("action_id", ""),
     ), more
+
+
+# ---- the iPhone's battery (ApiVersion 1.7, capability ``battery``) -------------
+
+
+@dataclass(frozen=True, slots=True)
+class PhoneBattery:
+    """What a plugin knows about the paired iPhone's battery.
+
+    ``percent`` 0-100, ``charging`` and ``full`` booleans, each None when
+    unknown; ``age_seconds`` is how long ago the plugin read the values
+    (0 or more, at most :data:`MAX_PHONE_BATTERY_AGE_FIELD`). Building one
+    with values out of range raises ``ValueError``.
+    """
+
+    percent: int | None = None
+    charging: bool | None = None
+    full: bool | None = None
+    age_seconds: int = 0
+
+    def __post_init__(self) -> None:
+        if not _valid_percent(self.percent):
+            raise ValueError("percent must be an int from 0 to 100, or None")
+        for value in (self.charging, self.full):
+            if value is not None and not isinstance(value, bool):
+                raise ValueError("charging and full must be booleans, or None")
+        if not _valid_age(self.age_seconds):
+            raise ValueError(
+                f"age_seconds must be an int from 0 to {MAX_PHONE_BATTERY_AGE_FIELD}"
+            )
+
+    @property
+    def known(self) -> bool:
+        """Whether any of the three values is known."""
+        return self.percent is not None or self.charging is not None or self.full is not None
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "percent": self.percent, "charging": self.charging, "full": self.full,
+            "age_seconds": self.age_seconds,
+        }
+
+
+def _valid_percent(value: object) -> bool:
+    if value is None:
+        return True
+    return isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 100
+
+
+def _valid_age(value: object) -> bool:
+    return (
+        isinstance(value, int) and not isinstance(value, bool)
+        and 0 <= value <= MAX_PHONE_BATTERY_AGE_FIELD
+    )
+
+
+def phone_battery_json(value: object) -> str:
+    """The GetPhoneBattery reply for a :class:`PhoneBattery` (or a dict with
+    the same keys, checked the same way); None means nothing is known."""
+    if value is None:
+        value = PhoneBattery()
+    elif not isinstance(value, PhoneBattery):
+        fields = _as_dict(value)
+        value = PhoneBattery(
+            fields.get("percent"), fields.get("charging"), fields.get("full"),  # type: ignore[arg-type]
+            fields.get("age_seconds", 0),  # type: ignore[arg-type]
+        )
+    return json.dumps(value.to_dict())
+
+
+def parse_phone_battery(reply: object) -> PhoneBattery:
+    """Validate a GetPhoneBattery reply strictly; raise :class:`SurfaceError`.
+
+    All four keys must be there with the right types (``percent`` an int
+    0-100 or null, ``charging``/``full`` true, false or null,
+    ``age_seconds`` an int 0-86400); booleans never count as numbers.
+    Unknown keys are ignored, as everywhere in the contract.
+    """
+    value = _decode(reply)
+    if not isinstance(value, Mapping) or not all(
+        key in value for key in ("percent", "charging", "full", "age_seconds")
+    ):
+        raise SurfaceError("the plugin sent an invalid phone battery")
+    try:
+        return PhoneBattery(
+            value["percent"], value["charging"], value["full"], value["age_seconds"],
+        )
+    except ValueError:
+        raise SurfaceError("the plugin sent an invalid phone battery") from None
 
 
 def checked_open_uri(
