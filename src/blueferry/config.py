@@ -46,6 +46,7 @@ LOCAL_ENV_KEYS = frozenset({
     "BLUEFERRY_TETHER_AUTOCONNECT",
     "BLUEFERRY_TETHER_BACKEND",
     "BLUEFERRY_TETHER_ENABLED",
+    "BLUEFERRY_USB_CHARGING_STATE",
 })
 PROFILE_ID_KEY = "BLUEFERRY_PROFILE_ID"
 _PROFILE_ID_RE = re.compile(
@@ -64,6 +65,7 @@ FEATURE_SWITCHES: tuple[tuple[str, str, bool], ...] = (
     ("show_notification_content", "BLUEFERRY_SHOW_NOTIFICATION_CONTENT", True),
     ("mark_read_on_dismiss", "BLUEFERRY_MARK_READ_ON_DISMISS", True),
     ("notification_history", "BLUEFERRY_NOTIFICATION_HISTORY", False),
+    ("usb_charging_state", "BLUEFERRY_USB_CHARGING_STATE", False),
 )
 FEATURE_ENV_KEYS = frozenset(variable for _, variable, _ in FEATURE_SWITCHES)
 FEATURES_SETTINGS_KEY = "features"
@@ -452,6 +454,13 @@ Off by default. Records live only in the running daemon (never on disk);
 titles and bodies are kept only while BLUEFERRY_SHOW_NOTIFICATION_CONTENT is
 true. Non-Messages notifications reach the daemon only with the "All iPhone
 Notifications" policy.
+"""
+USB_CHARGING_STATE: bool = _env_bool("BLUEFERRY_USB_CHARGING_STATE", False)
+"""Show whether the iPhone charges while it is plugged into this computer.
+
+Off by default. Only while the configured iPhone is connected by a USB data
+cable and trusts this computer; needs libimobiledevice's ``ideviceinfo`` and
+``idevice_id``. See ``blueferry.usb_charging``.
 """
 PROXIMITY_LOCK: bool = _env_bool("BLUEFERRY_PROXIMITY_LOCK", False)
 """Initial opt-in for locking the desktop when the iPhone goes away.

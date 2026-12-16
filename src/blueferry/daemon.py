@@ -140,6 +140,7 @@ from blueferry.storage_preparation import PreparedStorage, prepare_storage
 from blueferry.storage_security import StorageSecurity
 from blueferry.tether import NetworkLinkWatch, TetherController, TetherSettings
 from blueferry.tether_backends import choose_backend
+from blueferry.usb_charging import STATE_UNAVAILABLE, UsbChargingMonitor
 from blueferry.wireplumber_policy import LegacyPhoneAudioPolicy, PhoneAudioAutoConnectPolicy
 
 if TYPE_CHECKING:
@@ -463,6 +464,17 @@ class Daemon:
         # The phone's battery over LE (GATT Battery Service or BlueZ's
         # Battery1), independent of calls and HFP. Construction does no I/O.
         self.phone_battery = PhoneBattery(device_path, on_change=self._phone_status_changed)
+        # Opt-in: whether the phone charges while it is on this computer's
+        # USB (libimobiledevice). sysfs reads and tool runs stay on its worker.
+        self._usb_charging_worker = BackgroundWorker("blueferry-usb-charging", maximum=1)
+        self.usb_charging = UsbChargingMonitor(
+            enabled=config.USB_CHARGING_STATE,
+            mac=config.IPHONE_MAC,
+            submit=self._usb_charging_worker.submit,
+            schedule=GLib.timeout_add_seconds,
+            cancel=GLib.source_remove,
+            on_change=self._phone_status_changed,
+        )
         # Opt-in: one low-battery warning per discharge cycle.
         self.battery_warning = BatteryWarningSettings()
         self.low_battery = LowBatteryMonitor(config.PHONE_BATTERY_LOW_PERCENT)
@@ -891,7 +903,15 @@ class Daemon:
             )
         fields["phone_battery_warning"] = self.battery_warning.enabled
         fields["phone_battery_warning_percent"] = self.low_battery.threshold
+        # Over USB, independent of the Bluetooth link.
+        fields.update(self.usb_charging.snapshot())
         return fields
+
+    def _missing_feature_tools(self) -> frozenset[str]:
+        """Feature switches that run without the programs they need."""
+        if self.usb_charging.state == STATE_UNAVAILABLE:
+            return frozenset({"usb_charging_state"})
+        return frozenset()
 
     def _phone_status_changed(self) -> None:
         """Battery, signal or network may have changed: warn, then publish."""
@@ -1068,7 +1088,7 @@ class Daemon:
                 phone_audio=self.audio_preference,
                 notification_log=self.notification_log,
                 notification_content=config.SHOW_NOTIFICATION_CONTENT,
-                features=FeatureSettings(),
+                features=FeatureSettings(missing=self._missing_feature_tools),
                 contact_photos=self._contact_photos_enabled,
                 set_contact_photos=self._set_contact_photos,
                 set_otp_autocopy=self._set_otp_autocopy,
@@ -1584,6 +1604,7 @@ class Daemon:
         # messaging, and a missing oFono is retried in the background.
         self.calls.start()
         self.phone_battery.start()
+        self.usb_charging.start()
         self.phone_audio_route.start()
         self.cover_art.start()
 
@@ -2329,6 +2350,8 @@ class Daemon:
         self.call_audio.stop()
         self._call_audio_worker.close()
         self.phone_battery.stop()
+        self.usb_charging.stop()
+        self._usb_charging_worker.close()
         self.audio_preference.stop()
         self.phone_audio_route.stop()
         self.cover_art.stop()
