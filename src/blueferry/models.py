@@ -124,8 +124,9 @@ class BackendStatus:
     # None while calls are off or the daemon predates the setting.
     calls_audio_output: str | None = None
     calls_audio_input: str | None = None
-    # None means unknown. The battery comes over LE ("bluez"/"gatt", exact)
-    # or from HFP ("hfp", 20 % steps); signal and network only from HFP.
+    # None means unknown. The battery comes over LE ("bluez"/"gatt", exact),
+    # over this computer's USB ("usb", exact, opt-in fallback) or from HFP
+    # ("hfp", 20 % steps); signal and network only from HFP.
     phone_battery_level: int | None = None
     phone_battery_source: str | None = None
     phone_battery_warning: bool = False
@@ -377,7 +378,8 @@ def phone_status_fields(
     fields: list[tuple[str, str]] = []
     charging = charging_text(status)
     if status.phone_battery_level is not None:
-        # HFP reports the battery in 20 % steps, hence "about"; LE is exact.
+        # HFP reports the battery in 20 % steps, hence "about"; LE and USB
+        # are exact.
         stepped = status.phone_battery_source == "hfp"
         template = _("about {percent} %") if stepped else _("{percent} %")
         battery = template.format(percent=status.phone_battery_level)

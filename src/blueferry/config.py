@@ -392,6 +392,8 @@ PHONE_BATTERY_NOTIFY: bool = _env_opt_in("BLUEFERRY_PHONE_BATTERY_NOTIFY")
 The level comes from the iPhone's Bluetooth LE battery (``Battery1`` or
 the GATT Battery Level), which needs no calls; with ``CALLS_ENABLED`` the
 HFP ``battchg`` indicator (20 % steps) fills in when no LE level is known.
+With ``USB_CHARGING_STATE`` the exact level read over USB comes before HFP,
+and no warning fires while the phone charges on this computer's cable.
 """
 PHONE_BATTERY_LOW_PERCENT: int = _env_int(
     "BLUEFERRY_PHONE_BATTERY_LOW_PERCENT", 20, 0, 80

@@ -16,7 +16,7 @@ RowLayout {
     readonly property string chargingText: typeof indicator.charging.text === "string"
         ? indicator.charging.text : ""
     readonly property var batteryLevel: indicator.validPercent(indicator.status.phone_battery_level)
-    // HFP reports 20 % steps; the LE sources are exact.
+    // HFP reports 20 % steps; the LE sources and USB are exact.
     readonly property bool batteryExact: indicator.batteryLevel !== null
         && indicator.status.phone_battery_source !== "hfp"
     readonly property var signalStrength: indicator.validPercent(indicator.status.phone_signal_strength)

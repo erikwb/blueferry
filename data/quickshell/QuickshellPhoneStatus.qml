@@ -2,7 +2,8 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 
-// Optional iPhone battery (over Bluetooth LE, or in 20 % steps from HFP),
+// Optional iPhone battery (exact over Bluetooth LE or, opt-in, over USB; or
+// in 20 % steps from HFP),
 // the opt-in charging state over USB (the bridge's usb_charging_view, shared
 // wording) and signal (HFP, only with calls on). Hidden unless the backend
 // status carries a value; the operator name stays out of the compact header.

@@ -91,6 +91,14 @@ def test_charging_over_usb_picks_the_charging_icons_and_wording() -> None:
     assert charging.chips[0].icon == "battery-level-80-charging-symbolic"
     assert charging.chips[0].text == "81 %, charging"
     assert charging.summary == "Battery 81 %, charging"
+    # The exact level read over USB is never "about".
+    usb = phone_status({
+        "phone_battery_level": 82, "phone_battery_source": "usb",
+        "phone_usb_charging": "matched", "phone_battery_charging": True,
+        "phone_battery_full": False,
+    })
+    assert usb.chips[0].text == "82 %, charging"
+    assert usb.summary == "Battery 82 %, charging"
     full = phone_status({
         "phone_battery_level": 100, "phone_battery_full": True, "phone_battery_charging": False,
     })

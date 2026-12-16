@@ -591,6 +591,14 @@ def test_quickshell_phone_status_shows_only_known_battery_and_signal(qml_engine)
                    "usb_charging_view": {"state": "charging", "text": "charging"}},
     })
     assert charging.property("text") == "BATTERY 81 %, CHARGING"
+    # The exact level read over USB carries no "~".
+    usb = component.createWithInitialProperties({
+        "ferryTheme": theme,
+        "status": {"phone_battery_level": 82, "phone_battery_source": "usb",
+                   "usb_charging_view": {"state": "charging", "text": "charging"}},
+    })
+    assert usb.property("text") == "BATTERY 82 %, CHARGING"
+    usb.deleteLater()
     full = component.createWithInitialProperties({
         "ferryTheme": theme,
         "status": {"usb_charging_view": {"state": "full", "text": "fully charged"}},
@@ -1681,6 +1689,13 @@ def test_phone_status_indicator_shows_the_usb_charging_state(qml_engine, setting
     QGuiApplication.processEvents()
     assert indicator.property("batteryIconName") == "battery-100-charging"
     assert indicator.property("summary") == "iPhone battery 81 % · fully charged"
+
+    # The exact level read over USB: no "about".
+    bridge.setProperty("status", {"phone_battery_level": 82, "phone_battery_source": "usb"})
+    bridge.setProperty("usbCharging", {"state": "charging", "text": "charging"})
+    QGuiApplication.processEvents()
+    assert indicator.property("batteryExact") is True
+    assert indicator.property("summary") == "iPhone battery 82 % · charging"
 
     # Charging known while the Bluetooth level is not: the indicator loads.
     bridge.setProperty("status", {})

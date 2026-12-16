@@ -140,7 +140,7 @@ from blueferry.storage_preparation import PreparedStorage, prepare_storage
 from blueferry.storage_security import StorageSecurity
 from blueferry.tether import NetworkLinkWatch, TetherController, TetherSettings
 from blueferry.tether_backends import choose_backend
-from blueferry.usb_charging import STATE_UNAVAILABLE, UsbChargingMonitor
+from blueferry.usb_charging import SOURCE_USB, STATE_UNAVAILABLE, UsbChargingMonitor
 from blueferry.wireplumber_policy import LegacyPhoneAudioPolicy, PhoneAudioAutoConnectPolicy
 
 if TYPE_CHECKING:
@@ -879,9 +879,11 @@ class Daemon:
         """GetStatus keys for the phone's battery, signal and network.
 
         The battery comes from LE (exact percent) whenever the phone is
-        connected and offers it, otherwise from oFono's HFP indicator
-        (20 % steps) while calls are on. Signal and network exist only
-        through HFP, so only while calls are on.
+        connected and offers it. Without it, the opt-in USB monitor's exact
+        level fills in while the phone is matched on the cable (source
+        ``usb``, even without a Bluetooth link), and only then oFono's HFP
+        indicator (20 % steps) while calls are on. Signal and network exist
+        only through HFP, so only while calls are on.
         """
         bearers = self.bearers
         present = bool(
@@ -894,9 +896,13 @@ class Daemon:
             self._exact_battery_seen = True
         hfp = self.calls.phone_status if self.calls.enabled else PhoneStatus()
         fields = hfp.to_status()
+        usb_level = self.usb_charging.battery_percent if le_level is None else None
         if le_level is not None:
             fields["phone_battery_level"] = le_level
             fields["phone_battery_source"] = self.phone_battery.source
+        elif usb_level is not None:
+            fields["phone_battery_level"] = usb_level
+            fields["phone_battery_source"] = SOURCE_USB
         else:
             fields["phone_battery_source"] = (
                 SOURCE_HFP if fields["phone_battery_level"] is not None else None
@@ -935,8 +941,19 @@ class Daemon:
             # The LE level dropped out while HFP remains: an exact 23 % must
             # not read as the 20 % step and warn. Treat it as unknown, which
             # neither fires nor re-arms, until the exact level returns.
+            # The USB level does not count as "seen": an unplugged cable
+            # does not come back by itself, and muting the steps would
+            # silence the warning for the rest of the connection.
             percent = None
-        due = self.low_battery.observe(percent, enabled=self.battery_warning.enabled)
+        # On this computer's cable and charging (or full): no warning, but a
+        # level above the re-arm mark still re-arms.
+        charging = (
+            fields.get("phone_battery_charging") is True
+            or fields.get("phone_battery_full") is True
+        )
+        due = self.low_battery.observe(
+            percent, enabled=self.battery_warning.enabled and not charging,
+        )
         if due and percent is not None and self.battery_warning.enabled:
             log.info("iPhone battery is low; showing a desktop warning")
             exact = fields.get("phone_battery_source") != SOURCE_HFP
