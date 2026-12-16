@@ -1325,15 +1325,9 @@ ShellRoot {
           visible: !root.phoneSettingsVisible
           Layout.fillWidth: true
           Layout.fillHeight: true
-          handle: Rectangle {
+          // Leave the gap draggable without adding a third line between the borders.
+          handle: Item {
             implicitWidth: theme.scaled(10)
-            color: "transparent"
-            Rectangle {
-              anchors.centerIn: parent
-              width: 1
-              height: parent.height - theme.scaled(24)
-              color: theme.divider
-            }
           }
 
           Rectangle {
