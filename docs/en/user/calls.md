@@ -25,7 +25,9 @@ flowchart LR
 - Finds the iPhone's oFono modem, powers it up while the Bluetooth Classic
   link is connected, and brings it online (iOS does not do this by itself).
 - Shows a desktop popup for an incoming call with **Answer** and
-  **Decline**. It closes itself when the call stops ringing.
+  **Decline**, and for a caller with a number one more button to decline
+  with a text (see [Declining with a message](#declining-with-a-message)).
+  It closes itself when the call stops ringing.
 - While a call is in progress (answered here or on the iPhone, or an
   outgoing call once connected), a lasting notification shows **Call with**
   the caller, the start time ("since 15:14"), and **Hang up**. On hold it
@@ -213,14 +215,20 @@ now. I'll call you back.": the call is declined on the iPhone first, then
 the text goes out through the iPhone's Messages connection (MAP), exactly
 like a message written in BlueFerry, and shows up in the conversation.
 
+- The Qt, GTK and terminal clients offer **Decline with message** in the
+  call view while a call rings: pick a saved reply or type your own text.
+- The popup of a ringing call gets one extra button. Notification servers
+  that support typed replies (KDE Plasma) show **Reply…** for your own text;
+  others show the first saved reply.
 - Only calls with a number get the choice; withheld or unknown callers can
   only be declined.
 - Without the Messages connection the call is not declined and BlueFerry
   says why. If the text cannot be sent after the call was declined,
   BlueFerry says so; the call stays declined. Your own text can have up to
   1000 characters.
-- Use `blueferry calls replies set` to save up to five replies of at most
-  160 characters each. Until you change them, three English
+  From a popup, a short notification reports either case.
+- Saved replies are edited under **Calls & Audio** in the settings: up to 5
+  lines of at most 160 characters each. Until you change them, three English
   replies (translated where a translation exists) are offered; with an empty
   list only your own text remains.
 

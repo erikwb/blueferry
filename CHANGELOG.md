@@ -58,6 +58,8 @@
   the moment the call was answered instead of the first ring, and shows hours
   (`1:02:05`). `Calls1.ListCalls` reports the start as `active_since`
   ([#230](https://github.com/erikwb/blueferry/issues/230)).
+- The ringing-call popup can decline with a text: **Reply…** on notification
+  servers with inline replies, otherwise the first saved reply.
 - Contact cards: the contact cache now keeps each number with its iPhone
   label, labelled email addresses, postal addresses, company and job title,
   inside the encrypted contact records only. `Messages1.ListContactCards`
