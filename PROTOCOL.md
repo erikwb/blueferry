@@ -826,6 +826,35 @@ The user then confirmed sending and receiving a test message, followed by a
 second successful exchange after switching Bluetooth off and on in the
 iPhone's Settings app. BlueFerry reconnected without another backend restart.
 
+### Outbound LE connect stuck while Classic stays up
+
+Observed on 2026-12-16 with an iPhone 15 on iOS 27.3 and BlueZ on Gentoo
+(BlueFerry main plus local branches): the last ANCS event arrived at 11:17,
+from 11:23 the LE bearer flapped and the ANCS transport reset ran several
+times, and from about 11:55 until 14:54 every outbound `Bearer.LE1.Connect`
+ended after about 40 s with `org.bluez.Error.Failed:
+le-connection-abort-by-local`. The iPhone did not come back over the
+solicitation advertisement either. The Classic link stayed connected the whole
+time; calls, MAP and PBAP worked. Because the supervisor spends one outbound
+LE dial and then leaves LE to solicitation (a deliberate LE reset or a Classic
+return grants one more), only one or two failures were logged per backend
+run, with hours of silence in between. Three backend restarts did not help.
+`bluetoothctl disconnect <address>` cleared it at once: BlueFerry reconnected
+Classic, LE came back within seconds and ANCS was authorized again.
+
+BlueFerry now does the same by itself (`le_connect_reset`): with BR/EDR
+connected throughout, LE never connected in between and at least two failed
+outbound LE connects (a BlueZ error or an `InProgress` timeout), the first at
+least 10 min old, it asks for one whole-device reconnect (`Device1.Disconnect`,
+3 s, `Device1.Connect`). That a whole-device reconnect cures this has been
+seen once, by hand; the automatic path is tested only against fakes.
+
+The same log showed `iPhone BR/EDR connected; allowing 3s to settle before LE`
+every five seconds in long runs. The settle timer was not starving the dial:
+each poll re-armed it while an LE dial was in flight or while the dial backoff
+or the LE recovery budget would refuse the attempt anyway, so it fired, did
+nothing and was armed again. It is now armed only when a dial can follow.
+
 ## Apple Media Service (mostly unverified on hardware)
 
 Optional media control follows Apple's published AMS reference. One part has

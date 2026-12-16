@@ -577,7 +577,7 @@ Rectangle {
           text: "Reset a stuck iPhone connection automatically"
           checked: root.status.profile_reset_auto === true
           enabled: root.setup.configured && !root.busy.autoProfileReset
-          Accessible.description: "Briefly disconnects the iPhone when call audio stays stuck, at most every ten minutes. Reconnect still resets it on request."
+          Accessible.description: "Briefly disconnects the iPhone when call audio or notifications stay stuck, at most every ten minutes. Reconnect still resets it on request."
           onClicked: root.operationRequested("set_auto_profile_reset", {enabled: checked})
         }
         // Opt-in Bluetooth tethering, matching the Qt client's section.

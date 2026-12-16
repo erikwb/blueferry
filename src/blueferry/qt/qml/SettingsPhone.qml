@@ -483,7 +483,7 @@ ColumnLayout {
             checked: iphonePage.bridge.status.profile_reset_auto === true
             enabled: iphonePage.bridge.status.daemon === true && !iphonePage.bridge.busy
             onClicked: iphonePage.bridge.setAutoProfileReset(checked)
-            Accessible.description: qsTr("Briefly disconnects the iPhone when call audio stays stuck, at most every ten minutes. Reconnect still resets it on request.")
+            Accessible.description: qsTr("Briefly disconnects the iPhone when call audio or notifications stay stuck, at most every ten minutes. Reconnect still resets it on request.")
         }
     }
     Kirigami.InlineMessage {

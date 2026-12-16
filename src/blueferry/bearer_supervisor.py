@@ -292,6 +292,8 @@ class BearerSupervisor:
         le_bond_detection: Callable[[], bool] | None = None,
         on_le_bond_report: Callable[[], None] | None = None,
         watch_bredr: WatchBredr | None = None,
+        on_le_connect_failed: Callable[[], None] | None = None,
+        on_poll: Callable[[], None] | None = None,
         schedule: Schedule = GLib.timeout_add_seconds,
         cancel: Cancel = GLib.source_remove,
         clock: Clock = time.monotonic,
@@ -341,6 +343,10 @@ class BearerSupervisor:
             else None
         )
         self._unwatch_bredr: Callable[[], None] | None = None
+        # le_connect_reset: one failed outbound LE connect, and a hook at the
+        # end of every regular health tick to re-evaluate the outage.
+        self._on_le_connect_failed = on_le_connect_failed
+        self._on_poll = on_poll
         self._schedule = schedule
         self._cancel = cancel
         self._clock = clock
@@ -572,6 +578,11 @@ class BearerSupervisor:
     def profile_reset_active(self) -> bool:
         return self._profile_reset_phase is not None
 
+    @property
+    def le_outbound_held(self) -> bool:
+        """Outbound LE is held while a MAP/PBAP attempt runs (hold_le)."""
+        return not self._le_enabled
+
     def observe_ancs_health(self, healthy: bool, proof: float | None) -> None:
         if healthy:
             self._le_reset_wanted = None
@@ -734,6 +745,27 @@ class BearerSupervisor:
         may be gone is what hung the kernel on 2026-10-06), ``unavailable``
         or ``bluez-unresponsive``.
         """
+        refused = self._profile_reset_refusal()
+        if refused:
+            return refused
+        return self._start_profile_reset()
+
+    def reconnect_device_for_le(self) -> str:
+        """``reset_profiles`` for a stuck outbound LE connect.
+
+        The same guards and mechanics, but the reset also counts against the
+        rolling LE recovery budget: it drops the LE link like any other
+        host-initiated LE recovery, and some controllers wedge under too many
+        of those. Answers ``le-budget`` when the budget refuses.
+        """
+        refused = self._profile_reset_refusal()
+        if refused:
+            return refused
+        if not self._le_recovery_budget.take():
+            return "le-budget"
+        return self._start_profile_reset()
+
+    def _profile_reset_refusal(self) -> str:
         if not self._running:
             return "unavailable"
         if self._bluez_blocked():
@@ -749,6 +781,9 @@ class BearerSupervisor:
             return "in-progress"
         if self._states["bredr"] is not True:
             return "disconnected"
+        return ""
+
+    def _start_profile_reset(self) -> str:
         self._cancel_le_settle()
         self._profile_reset_phase = "disconnecting"
         # Device1.Disconnect also takes LE down; that drop is ours, not a flap.
@@ -1180,7 +1215,17 @@ class BearerSupervisor:
                 self._schedule_le_connect()
         elif le is True:
             self._cancel_le_settle()
+        self._notify(self._on_poll)
         return True
+
+    def _notify(self, callback: Callable[[], None] | None) -> None:
+        # Never let an observer end the GLib health tick or a D-Bus callback.
+        if callback is None:
+            return
+        try:
+            callback()
+        except Exception:
+            log.exception("bearer observer failed")
 
     def _schedule_le_connect(self) -> None:
         if (
@@ -1562,6 +1607,8 @@ class BearerSupervisor:
             self._le_dial_spent = False
             return
         delay = self._record_failure(kind)
+        if kind == "le":
+            self._notify(self._on_le_connect_failed)
         if self._last_errors.get(kind) != (name, message):
             detail = f"{name}: {message}" if message else name
             log.warning(
@@ -1608,6 +1655,8 @@ class BearerSupervisor:
         # that as a failure so Classic observes normal exponential backoff.
         # LE deliberately keeps its one-shot spent and yields to solicitation.
         delay = self._record_failure(kind)
+        if kind == "le":
+            self._notify(self._on_le_connect_failed)
         log.debug(
             "%s bearer InProgress state timed out; next attempt in %ds",
             kind.upper(),

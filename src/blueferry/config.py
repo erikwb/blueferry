@@ -468,10 +468,12 @@ PROXIMITY_LOCK_GRACE_SEC: int = _env_int(
 AUTO_PROFILE_RESET: bool = _env_bool("BLUEFERRY_AUTO_PROFILE_RESET", True)
 """Reset the iPhone's Bluetooth connection once when a profile is stuck.
 
-On by default: today it only acts on the opt-in phone calls, on a connected
-phone whose HFP bring-up bluetoothd keeps failing, at most once per ten
-minutes. A boolean ``auto_profile_reset`` in settings.json takes precedence;
-see ``profile_reset.auto_reset_enabled``.
+On by default. It acts on a connected phone whose HFP bring-up bluetoothd
+keeps failing (opt-in phone calls only), at most once per ten minutes, and on
+a connected phone whose LE connect bluetoothd keeps aborting
+(``le_connect_reset``), at most once per 30 minutes. A boolean
+``auto_profile_reset`` in settings.json takes precedence; see
+``profile_reset.auto_reset_enabled``.
 """
 
 CALL_HISTORY_ENABLED: bool = _env_bool("BLUEFERRY_CALL_HISTORY_ENABLED", False)

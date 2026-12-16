@@ -193,6 +193,33 @@ läuft, und wartet zwischen zwei Versuchen mindestens eine Stunde. Die
 Entscheidungen stehen im Journal des Backends. Einzelheiten im
 [README](https://github.com/erikwb/blueferry#troubleshooting) (Englisch).
 
+## Mitteilungen und genauer Akkustand fehlen, Anrufe und Nachrichten gehen
+
+Mitteilungen und der genaue Akkustand brauchen die Bluetooth-LE-Verbindung;
+Anrufe, Nachrichten und Kontakte laufen über die klassische Verbindung.
+Manchmal bricht bluetoothd die LE-Verbindung immer wieder ab (im Log des
+Backends steht `could not connect iPhone LE bearer: org.bluez.Error.Failed:
+le-connection-abort-by-local`), während die klassische Verbindung steht, und
+ein Neustart von BlueFerry hilft nicht.
+
+Einmal das iPhone trennen behebt es:
+
+```sh
+bluetoothctl disconnect <Adresse des iPhones>
+```
+
+Bluetooth auf dem iPhone aus- und wieder einschalten geht ebenso. BlueFerry
+verbindet das Telefon neu, die LE-Verbindung folgt nach wenigen Sekunden.
+
+BlueFerry trennt jetzt selbst: Ist eine LE-Verbindung über zehn Minuten
+mindestens zweimal gescheitert, während die klassische Verbindung stand,
+verbindet es das Telefon einmal neu, aber nie während eines Anrufs, einer
+Übertragung oder während eine Nachricht gesendet wird. Hilft das nicht, wartet
+es 30 Minuten bis zum nächsten Versuch, dann eine Stunde, danach höchstens
+alle zwei Stunden. Wer in den Einstellungen **Reset a Stuck iPhone
+Connection Automatically** ausschaltet oder
+`blueferry reconnect --no-auto-reset` aufruft, schaltet auch das aus.
+
 ## Gespeicherter Verlauf lässt sich nach einem Neustart nicht öffnen
 
 Verschlüsselter Verlauf braucht den BlueFerry-Speicherschlüssel aus dem

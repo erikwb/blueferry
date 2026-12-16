@@ -240,6 +240,16 @@
 
 ### Fixed
 
+- Bring notifications and the exact battery level back when bluetoothd keeps
+  aborting the LE connection (`le-connection-abort-by-local`) while calls and
+  messages still work. After at least two failed LE connections over ten
+  minutes with the classic link up, BlueFerry reconnects the phone once, as
+  `bluetoothctl disconnect` did by hand; never during a call, a transfer or a
+  message send, at most every 30 minutes, backing off to two hours while it
+  does not help. The automatic profile reset switch covers it. The log no
+  longer repeats "allowing 3s to settle before LE" every five seconds while
+  an LE attempt cannot start anyway.
+
 - Optional phone calls: ignore an oFono `StartTime` without a UTC offset on
   Python 3.15, whose `strptime` `%z` now accepts a missing offset. This also
   fixes the test suite and the RPM `%check` on Fedora 45.

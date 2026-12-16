@@ -68,6 +68,12 @@ class ObexWorker:
         future.add_done_callback(completed)
         return future
 
+    @property
+    def busy(self) -> bool:
+        """A MAP/PBAP operation is queued, running or awaiting its callback."""
+        with self._lock:
+            return bool(self._futures) or self._reserved
+
     def reserve_if_idle(self) -> bool:
         """Exclude new transfers, including work whose callback is pending."""
         with self._lock:
