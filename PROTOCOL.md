@@ -1216,7 +1216,9 @@ Verified on hardware (iPhone 15, iOS 27.3, libimobiledevice 1.3.0, usbmuxd
 - Over Bluetooth the iPhone exposes no charging flag. The LE Battery Service
   carries only Battery Level (0x2A19), HFP only `battchg` 0-5.
 - Plugged into the computer with a data cable, the iPhone enumerates as USB
-  `05ac:12a8` (Apple's vendor ID `05ac`).
+  `05ac:12a8` (Apple's vendor ID `05ac`). Other Apple USB devices do not
+  answer lockdown: an Apple Watch charging cable is `05ac:0503`, a HID
+  device. BlueFerry looks only at products `1290`-`12af`.
 - `idevice_id -l` lists the USB devices, one UDID per line.
 - With an existing trust pairing ("Trust This Computer"), `ideviceinfo -k
   BluetoothAddress` prints the phone's Bluetooth address, lower case and

@@ -136,18 +136,24 @@ def test_parse_battery_rejects_doubtful_output(text: str) -> None:
 
 
 def test_apple_usb_devices_reads_only_device_vendors(tmp_path: Path) -> None:
-    def device(name: str, vendor: str | None) -> None:
+    def device(name: str, vendor: str | None, product: str | None = "12a8") -> None:
         entry = tmp_path / name
         entry.mkdir()
         if vendor is not None:
             (entry / "idVendor").write_text(vendor + "\n")
+        if product is not None:
+            (entry / "idProduct").write_text(product + "\n")
 
     device("1-4", "05ac")
     device("1-4:1.0", "05ac")  # an interface, not a device
     device("2-1", "046d")
     device("usb1", "1d6b")
     device("3-2", None)
-    assert apple_usb_devices(tmp_path) == frozenset({"1-4"})
+    device("1-5", "05ac", "0503")  # the watch's charging cable
+    device("1-6", "05ac", "024f")  # a keyboard
+    device("1-7", "05ac", None)
+    device("1-8", "05AC", "129A")  # an iPad; sysfs case does not matter
+    assert apple_usb_devices(tmp_path) == frozenset({"1-4", "1-8"})
     assert apple_usb_devices(tmp_path / "missing") == frozenset()
 
 

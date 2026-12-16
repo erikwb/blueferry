@@ -45,6 +45,10 @@ from blueferry.config import is_valid_mac
 log = logging.getLogger(__name__)
 
 APPLE_VENDOR_ID = "05ac"
+# iPhone, iPad and iPod touch enumerate as 0x1290-0x12af (an iPhone 15 is
+# 12a8). Other Apple USB devices (a keyboard, the watch's charging cable,
+# which is 0503) never answer lockdown, so they must not start the tools.
+_MOBILE_PRODUCT = re.compile(rb"12[9a][0-9a-f]")
 USB_DEVICES = Path("/sys/bus/usb/devices")
 BATTERY_DOMAIN = "com.apple.mobile.battery"
 
@@ -121,7 +125,7 @@ def resolve_tools(which: Callable[[str], str | None] = shutil.which) -> Tools | 
 
 
 def apple_usb_devices(root: Path = USB_DEVICES) -> frozenset[str]:
-    """sysfs names (bus/port paths such as ``1-4``) of Apple USB devices."""
+    """sysfs names (bus/port paths such as ``1-4``) of Apple mobile devices."""
     found: set[str] = set()
     try:
         entries = sorted(root.iterdir())[:MAX_SYSFS_ENTRIES]
@@ -137,7 +141,14 @@ def apple_usb_devices(root: Path = USB_DEVICES) -> frozenset[str]:
                 vendor = handle.read(16)
         except OSError:
             continue
-        if vendor.strip().lower() == APPLE_VENDOR_ID.encode():
+        if vendor.strip().lower() != APPLE_VENDOR_ID.encode():
+            continue
+        try:
+            with (entry / "idProduct").open("rb") as handle:
+                product = handle.read(16)
+        except OSError:
+            continue
+        if _MOBILE_PRODUCT.fullmatch(product.strip().lower()):
             found.add(entry.name)
     return frozenset(found)
 
