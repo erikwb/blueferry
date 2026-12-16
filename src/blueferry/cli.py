@@ -513,7 +513,8 @@ def _running_backend_status() -> dict | None:
         # BackendError, D-Bus failures, or an unreachable session bus.
         logging.getLogger("doctor").debug("backend status unavailable", exc_info=True)
         return None
-    return dict(status.extra)
+    # The known keys (phone_usb_charging, …) as well as the extras.
+    return status.to_dict()
 
 
 def _doctor_av_sync(log: logging.Logger) -> bool:
