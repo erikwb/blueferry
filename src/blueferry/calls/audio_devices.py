@@ -526,6 +526,8 @@ class CallAudioRouter:
         self._answered_here = False
         # The "sound stays on the iPhone" line is logged once per call.
         self._phone_logged = False
+        # The call ``_active_at`` and that line belong to.
+        self._active_call = ""
         # Mute the call microphone stream; the choice ends with the call.
         self._muted = False
         # object.serial of the stream whose mute state is settled this call.
@@ -640,20 +642,26 @@ class CallAudioRouter:
 
     def calls_changed(
         self, in_call: bool, *, active: bool = False, answered_here: bool = False,
+        call_id: str = "",
     ) -> None:
         """The phone's calls changed.
 
         ``active``: a call is answered and not on hold, so its audio should
-        flow; ``answered_here``: that call was answered through BlueFerry.
-        Both only tell where the sound is (``STATE_PHONE``); nothing here
+        flow; ``answered_here``: that call was answered through BlueFerry;
+        ``call_id``: which call that is, so another call that becomes the
+        active one gets its own wait and its own log line.
+        These only tell where the sound is (``STATE_PHONE``); nothing here
         can move it to this computer.
         """
         in_call = bool(in_call)
         active = in_call and bool(active)
+        call_id = str(call_id) if active else ""
         if not active:
             self._active_at = None
-        elif self._active_at is None:
+        elif self._active_at is None or call_id != self._active_call:
             self._active_at = self._clock()
+            self._phone_logged = False
+        self._active_call = call_id
         self._answered_here = active and bool(answered_here)
         if in_call and self._in_call:
             # Another change during a call (answered, a second call): the

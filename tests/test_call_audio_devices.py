@@ -570,6 +570,33 @@ def test_answered_here_without_call_audio_is_a_warning(caplog) -> None:
     assert len(warnings) == 1 and "answered on this computer" in warnings[0].getMessage()
 
 
+def test_another_call_becoming_active_waits_and_logs_again(caplog) -> None:
+    now = [0.0]
+    router, _pipewire, loop, _changes = _router(
+        pipewire=FakePipeWire(_dump(call=False)), clock=lambda: now[0],
+    )
+    caplog.set_level("INFO", logger="blueferry.calls.audio_devices")
+    router.calls_changed(True, active=True, call_id="voicecall01")
+    now[0] = PHONE_AFTER_SEC
+    loop.fire()
+    assert router.call_audio()["state"] == STATE_PHONE
+
+    # The calls are swapped: the second one, answered here, is active now.
+    router.calls_changed(True, active=True, answered_here=True, call_id="voicecall02")
+    loop.fire()
+    assert router.call_audio()["state"] == STATE_WAITING
+    # The same call reported again keeps its wait.
+    now[0] = 2 * PHONE_AFTER_SEC - 1
+    router.calls_changed(True, active=True, answered_here=True, call_id="voicecall02")
+    loop.fire()
+    assert router.call_audio()["state"] == STATE_WAITING
+    now[0] = 2 * PHONE_AFTER_SEC
+    loop.fire()
+    assert router.call_audio()["state"] == STATE_PHONE
+    lines = [r.levelname for r in caplog.records if "iPhone" in r.getMessage()]
+    assert lines == ["INFO", "WARNING"]
+
+
 def test_call_audio_on_hold_or_streams_back_is_not_reported_on_the_phone() -> None:
     now = [0.0]
     pipewire = FakePipeWire(_dump(call=False))

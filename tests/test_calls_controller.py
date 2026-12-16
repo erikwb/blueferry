@@ -425,11 +425,13 @@ def test_a_call_answered_here_is_told_apart_from_one_answered_on_the_iphone() ->
     # The call can turn active before oFono's reply to Answer arrives.
     transport.emit(VOICE_CALL_IFACE, "PropertyChanged", CALL, "State", dbus.String("active"))
     assert controller.has_active_call and controller.answered_here
+    assert controller.active_call_id == "voicecall01"
     transport.take("Answer").on_reply()
     assert controller.answered_here
 
     transport.emit(VOICE_CALL_IFACE, "PropertyChanged", CALL, "State", dbus.String("held"))
     assert not controller.has_active_call and not controller.answered_here
+    assert controller.active_call_id == ""
     transport.emit(VOICE_CALL_MANAGER_IFACE, "CallRemoved", MODEM, dbus.ObjectPath(CALL))
     assert not controller.has_active_call and not controller.answered_here
 
@@ -461,7 +463,7 @@ def test_hold_and_answer_marks_the_waiting_call() -> None:
     assert transport.take("HoldAndAnswer").path == MODEM
     transport.emit(VOICE_CALL_IFACE, "PropertyChanged", CALL, "State", dbus.String("held"))
     transport.emit(VOICE_CALL_IFACE, "PropertyChanged", second, "State", dbus.String("active"))
-    assert controller.answered_here
+    assert controller.answered_here and controller.active_call_id == "voicecall02"
 
 
 def test_ringing_number_is_only_for_ringing_calls_with_a_number() -> None:

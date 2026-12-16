@@ -268,6 +268,14 @@ class CallController:
         return any(record.state == "active" for record in self._calls.values())
 
     @property
+    def active_call_id(self) -> str:
+        """The answered call that is not on hold, or "" without one."""
+        for record in self._calls.values():
+            if record.state == "active":
+                return record.call_id
+        return ""
+
+    @property
     def answered_here(self) -> bool:
         """Whether an active call was answered through BlueFerry."""
         return any(

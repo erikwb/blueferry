@@ -806,6 +806,7 @@ class Daemon:
             self.calls.in_call,
             active=self.calls.has_active_call,
             answered_here=self.calls.answered_here,
+            call_id=self.calls.active_call_id,
         )
         self._emit_calls_changed()
 
