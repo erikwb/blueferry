@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from collections import OrderedDict
 from collections.abc import Callable
 from hashlib import blake2b
@@ -54,9 +55,20 @@ _ANCS_FINGERPRINT_FIELDS = (
     "body",
 )
 
+# iOS re-delivers the Notification Center when an ANCS session is rebuilt
+# (LE reconnect, silent-link recovery). The replay is not always flagged
+# PreExisting, so it looks like live traffic and would pop hundreds of
+# desktop notifications again. After a UID session ends, an event whose
+# app and text were already delivered well before that point is a replay;
+# a notification repeated moments later is still a new event.
+_ANCS_CONTENT_FIELDS = _ANCS_FINGERPRINT_FIELDS[1:]  # omit the session-local UID
+_ANCS_REPLAY_WINDOW_SECONDS = 300
+_ANCS_REPLAY_MIN_AGE_SECONDS = 300
+_ANCS_CONTENT_TTL_SECONDS = 7 * 24 * 60 * 60
 
-def _ancs_fingerprint(event) -> bytes:
-    values = [getattr(event, field, None) for field in _ANCS_FINGERPRINT_FIELDS]
+
+def _ancs_fingerprint(event, fields=_ANCS_FINGERPRINT_FIELDS) -> bytes:
+    values = [getattr(event, field, None) for field in fields]
     encoded = json.dumps(values, ensure_ascii=False, separators=(",", ":"), default=str).encode(
         "utf-8"
     )
@@ -79,7 +91,8 @@ class EventDispatcher:
         ancs_actions_enabled: Callable[[], bool] | None = None,
         ancs_app_seen: Callable[[str, str], None] | None = None,
         ancs_app_muted: Callable[[str], bool] | None = None,
-        on_call_action: Callable[[str, str], None] | None = None,
+        on_call_action: Callable[..., None] | None = None,
+        quick_replies: Callable[[], list[str]] | None = None,
         plugin_action=None,
         notification_sink_factory: Callable[..., Sink] = LibnotifySink,
         otp_autocopy: Callable[[], bool] | None = None,
@@ -106,6 +119,8 @@ class EventDispatcher:
         # Live check: hide the desktop popup of an app the user muted.
         self.ancs_app_muted = ancs_app_muted
         self.on_call_action = on_call_action
+        # The texts a ringing-call popup may offer for declining with a message.
+        self.quick_replies = quick_replies
         # Click on a plugin popup's button (plugin_notify.PluginPopups.invoke).
         self.plugin_action = plugin_action
         self._notification_sink_factory = notification_sink_factory
@@ -122,6 +137,10 @@ class EventDispatcher:
         # Events already delivered in the current ANCS session. Replays of
         # older notifications are flagged PreExisting and never get here.
         self._seen_ancs: OrderedDict[bytes, None] = OrderedDict()
+        # Content (without the session-local UID) of recently delivered events,
+        # and the session boundary used to classify replays.
+        self._ancs_content_seen: OrderedDict[bytes, float] = OrderedDict()
+        self._ancs_reset_at: float | None = None
 
     def setup(self) -> None:
         if self._setup_complete:
@@ -147,6 +166,8 @@ class EventDispatcher:
         # Shutdown: the server is still ours, so retire live iPhone action
         # buttons instead of leaving them wired to a daemon that is gone.
         self.ancs_actions_reset()
+        # Likewise call popups: no Hang up button may outlive the daemon.
+        self._fan_out("close_all_call_notifications")
         self._remove_libnotify_sink(log_change=False)
         self._remove_sinks(_OTP_SINK_NAME)
 
@@ -246,6 +267,8 @@ class EventDispatcher:
             options["contact_photo"] = self.contact_photo
         if self.plugin_action is not None:
             options["on_plugin_action"] = self.plugin_action
+        if self.quick_replies is not None:
+            options["quick_replies"] = self.quick_replies
         if self.ancs_app_muted is not None:
             options["app_muted"] = self.ancs_app_muted
         try:
@@ -346,6 +369,9 @@ class EventDispatcher:
         """Forget UIDs of an ended ANCS session (they may be reused)."""
         # A reused UID with the same text is a new notification, not a replay.
         self._seen_ancs.clear()
+        # The next session may begin with an unflagged Notification Center
+        # replay; content seen before this point is checked while it lasts.
+        self._ancs_reset_at = time.monotonic()
         self._fan_out("forget_ancs_popups")
 
     def _fan_out(self, method: str, *args: int) -> None:
@@ -357,6 +383,21 @@ class EventDispatcher:
                 handler(*args)
             except Exception:
                 log.exception("sink %s failed in %s", sink.name, method)
+
+    def call_reply_failed(self, declined: bool = True) -> None:
+        """A reply from a ringing popup was not sent; tell the user."""
+        for sink in self.sinks:
+            handler = getattr(sink, "handle_call_reply_failed", None)
+            if handler is None:
+                continue
+            try:
+                handler(declined=declined)
+            except Exception:
+                log.exception("sink %s failed in handle_call_reply_failed", sink.name)
+
+    def notification_policy_changed(self) -> None:
+        """Let sinks apply a new notification policy to popups already open."""
+        self._fan_out("call_popups_reset")
 
     def ancs_actions_reset(self) -> None:
         """Retire every action popup after the ANCS session reset its UIDs."""
@@ -510,6 +551,23 @@ class EventDispatcher:
                 event.notification_id,
             )
             return
+        now = time.monotonic()
+        content = _ancs_fingerprint(event, _ANCS_CONTENT_FIELDS)
+        reset_at = self._ancs_reset_at
+        if reset_at is not None and now - reset_at < _ANCS_REPLAY_WINDOW_SECONDS:
+            delivered_at = self._ancs_content_seen.get(content)
+            if (
+                delivered_at is not None
+                and reset_at - delivered_at > _ANCS_REPLAY_MIN_AGE_SECONDS
+                and now - delivered_at < _ANCS_CONTENT_TTL_SECONDS
+            ):
+                log.info(
+                    "suppressing replayed ANCS content app=%s uid=%d",
+                    event.app_id,
+                    event.notification_id,
+                )
+                return
+        self._remember_ancs_content(content, now)
         self._seen_ancs[fingerprint] = None
         self._seen_ancs.move_to_end(fingerprint)
         while len(self._seen_ancs) > MAX_ANCS_FINGERPRINTS:
@@ -540,3 +598,16 @@ class EventDispatcher:
         # only trigger a content-free history invalidation after persistence.
         if self.dbus_service is not None and event.app_id == MESSAGES_APP_ID:
             self.dbus_service.emit_history_changed()
+
+    def _remember_ancs_content(self, content: bytes, now: float) -> None:
+        """Remember delivered content for the next post-reset replay window."""
+        self._ancs_content_seen[content] = now
+        self._ancs_content_seen.move_to_end(content)
+        while len(self._ancs_content_seen) > MAX_ANCS_FINGERPRINTS:
+            self._ancs_content_seen.popitem(last=False)
+        cutoff = now - _ANCS_CONTENT_TTL_SECONDS
+        while self._ancs_content_seen:
+            oldest = next(iter(self._ancs_content_seen.values()))
+            if oldest > cutoff:
+                break
+            self._ancs_content_seen.popitem(last=False)

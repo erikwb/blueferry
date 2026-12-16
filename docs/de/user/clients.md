@@ -29,8 +29,9 @@ in der Kopfzeile, in einem schmalen Fenster unten:
   Firma, Funktion und Foto, mit **Call** und **Message** (öffnet die
   Unterhaltung mit dieser Nummer oder eine neue Nachricht).
 - **Calls**: laufende [Anrufe](calls.md) mit annehmen, halten/fortsetzen,
-  auflegen, Tastentönen (0-9, `*`, `#`) für den aktiven Anruf sowie dem
-  Ton-Schalter, ein Wählfeld, das auch deine
+  auflegen, **Decline with message** für einen klingelnden Anruf (eine
+  gespeicherte Antwort oder eigener Text), Tastentönen (0-9, `*`, `#`) und
+  **Mute** für den aktiven Anruf sowie dem Ton-Schalter, ein Wählfeld, das auch deine
   Kontakte nach Namen durchsucht, und die [Anrufliste](call-history.md) nach Tagen
   gruppiert, mit All und Missed, Rückruf- und Nachrichtenknöpfen und
   **Refresh from iPhone**. Jeder Anruf fragt vorher nach.
@@ -60,6 +61,22 @@ Die Lupe in der Kopfzeile, `Strg+K` oder `Strg+F` öffnet die
 Ein Treffer öffnet die Unterhaltung bei dieser Nachricht, die Kontaktkarte
 oder den Anruf in der Anrufliste.
 
+**Quick Reply from Message Popups** (Settings › Notifications › Content and
+Actions, standardmäßig aus) lässt einen Klick auf ein Nachrichten-Popup statt
+des Fensters ein kleines Feld oben in der Bildschirmmitte öffnen: die
+letzten vier Nachrichten der Unterhaltung und ein Antwortfeld, in dem der
+Cursor schon steht. Eingabe sendet, und das Feld schließt sich, sobald das
+iPhone den Versand bestätigt. Esc oder ein Klick daneben schließt es; eine
+schon abgeschickte Antwort geht trotzdem raus, und ein Fehler erscheint dann
+als Desktop-Mitteilung. Ein leeres Feld schließt sich nach zwei Minuten von
+selbst. Braucht eine Antwort eine Bestätigung, etwa in manchen Gruppen,
+öffnet sich das Fenster mit dem schon getippten Text, ebenso mit **Open in
+BlueFerry**. Über anderen Fenstern bleibt das Feld mit
+[gtk4-layer-shell](https://github.com/wmww/gtk4-layer-shell) auf Compositors
+mit dem Layer-Shell-Protokoll (zum Beispiel COSMIC, KDE Plasma, Sway und
+Hyprland); ohne die Bibliothek oder unter GNOME ist es ein kleines normales
+Fenster.
+
 **Settings** (Hauptmenü, `Strg+,`) hat dieselben Kategorien wie der
 KDE-Client, je eine Seite; die Umschaltleiste sitzt in der Kopfzeile, in
 einem schmalen Fenster unten, und der Suchknopf findet jede Einstellung:
@@ -67,8 +84,8 @@ einem schmalen Fenster unten, und der Suchknopf findet jede Einstellung:
 | Kategorie | Inhalt |
 | --- | --- |
 | Phone | Kopplung, Verbindungszustand mit **Reconnect**, **Run Diagnostics** (dieselben Prüfungen wie `blueferry doctor`; der Bericht öffnet sich in einem eigenen Dialog mit Kopierknopf), Kopplungsbericht, Kontaktabgleich, Kontaktfotos |
-| Notifications | Welche Ereignisse Popups erzeugen, nur Kontakte, [stummgeschaltete Apps](notification-mute.md), Klickregeln, Mitteilungsinhalt, Aktionsknöpfe, Mitteilungen mit dem iPhone abgleichen, beim Wegklicken als gelesen markieren, letzte Mitteilungen behalten |
-| Calls & Audio | Anrufe, Anrufliste, Akku-Warnung, [iPhone-Ton am Computer](phone-audio.md), Mediensteuerung |
+| Notifications | Welche Ereignisse Popups erzeugen, nur Kontakte, [stummgeschaltete Apps](notification-mute.md), Klickregeln, Mitteilungsinhalt, Aktionsknöpfe, Mitteilungen mit dem iPhone abgleichen, beim Wegklicken als gelesen markieren, letzte Mitteilungen behalten, Schnellantwort aus Nachrichten-Popups |
+| Calls & Audio | Anrufe, die Antworten beim Ablehnen eines Anrufs (hinzufügen, bearbeiten, entfernen; bis zu 5), Anrufliste, Akku-Warnung, [iPhone-Ton am Computer](phone-audio.md), Mediensteuerung |
 | Network | Optionales [Bluetooth-Tethering](bluetooth-tethering.md) |
 | Security | Einmalcodes, Abwesenheitssperre, lokale Daten und ihre Verschlüsselung, Verlauf löschen |
 | Plugins | Installierte [Plugins](plugins.md) mit Schalter, **Show Log**, **Check for Update** und **Remove**; der Store, eine eigene Git-URL und die Plugin-Listen. Jede Installation fragt vorher nach. Die **Settings** eines Plugins öffnen sich als eigene Seite |
@@ -99,8 +116,10 @@ Einstellung, die sie einschaltet. Rechts liegen die Reiter:
   Firma, Funktion und Foto, mit **Call** und **Message** (öffnet die
   Unterhaltung mit dieser Nummer oder eine neue Nachricht).
 - **Calls**: [Anrufe](calls.md) mit Wählfeld und laufenden Anrufen als
-  Karten (annehmen, halten, auflegen, Tastentöne für den aktiven Anruf) und die [Anrufliste](call-history.md)
-  nach Tagen gruppiert, mit All und Missed.
+  Karten. Beim Klingeln kannst du den Anruf annehmen oder mit **Decline
+  with message** ablehnen. Während des Gesprächs kannst du mit **Mute**
+  das Mikrofon stummschalten, Tastentöne senden, halten oder auflegen.
+  Die [Anrufliste](call-history.md) ist nach Tagen gruppiert, mit All und Missed.
 - **Notifications**: die [letzten iPhone-Mitteilungen](notification-history.md)
   anderer Apps.
 
@@ -123,7 +142,7 @@ Systemeinstellungen:
 | --- | --- |
 | Phone | Kopplung, Verbindungszustand, **Run Diagnostics** (dieselben Prüfungen wie `blueferry doctor`, im Fenster angezeigt), Kontaktabgleich, Kontaktfotos |
 | Notifications | Welche Ereignisse Popups erzeugen, nur Kontakte, Klickregeln, Mitteilungsinhalt, Aktionsknöpfe, Mitteilungen mit dem iPhone abgleichen, beim Wegklicken als gelesen markieren, stummgeschaltete Apps |
-| Calls & Audio | Anrufe, Anrufliste, Akku-Warnung, [iPhone-Ton am Computer](phone-audio.md), Mediensteuerung |
+| Calls & Audio | Anrufe, gespeicherte Antworten beim Ablehnen, Anrufliste, Akku-Warnung, [iPhone-Ton am Computer](phone-audio.md), Mediensteuerung |
 | Network | [Bluetooth-Tethering](bluetooth-tethering.md), iPhone-Internet teilen, automatische Hotspot-Verbindung |
 | Security | Einmalcodes, Abwesenheitssperre, lokale Daten und ihre Verschlüsselung, Verlauf löschen |
 | About | Version, Hintergrunddienst, Tastenkürzel, Beenden |
@@ -179,7 +198,7 @@ im Menü entfernt nur das Symbol; BlueFerry und offene Fenster laufen weiter.
 Monospace-Systemschrift von Omarchy, mit kompakten Bedienelementen und
 dünnen Rahmen. Gesendete Nachrichten bleiben in jedem Theme blau. Außerhalb
 von Omarchy nutzt der Client die Desktop-Palette. Pakete gibt es für
-Arch-basierte Distributionen.
+Arch-basierte Distributionen und Fedora ab 44.
 
 ![Quickshell-Client](../../images/quickshell.png)
 
@@ -206,7 +225,7 @@ erscheint nur, wenn der laufende Hintergrunddienst sie anbietet.
 |---|---|
 | Phone | Kopplung, Verbindungszustand mit **Reconnect**, automatisches Zurücksetzen einer hängenden Verbindung, **Run Diagnostics**, Kontaktabgleich (**Sync Contacts**), Kontaktfotos |
 | Notifications | Welche Ereignisse Popups erzeugen, nur Kontakte, stummgeschaltete Apps, Mitteilungsinhalt, Aktionsknöpfe, Mitteilungen mit dem iPhone abgleichen, beim Wegklicken als gelesen markieren, letzte Mitteilungen behalten und die Liste dieser Mitteilungen mit **Pin** / **Unpin** |
-| Calls & Audio | Telefonanrufe, Anrufliste und Popups für verpasste Anrufe, Akku-Warnung, iPhone-Ton auf diesem Computer, Mediensteuerung und MPRIS |
+| Calls & Audio | Telefonanrufe mit ihrem Lautsprecher und Mikrofon und den Antworten zum Ablehnen eines Anrufs, Anrufliste und Popups für verpasste Anrufe, Akku-Warnung, iPhone-Ton auf diesem Computer, Mediensteuerung und MPRIS |
 | Security | Einmalcodes, Abwesenheitssperre, die lokale Speicherung und **Reset Local Storage…**, wenn sich die gespeicherten Daten nicht öffnen lassen |
 | About | Der Hintergrunddienst, seine Version und **Restart Service** |
 
@@ -238,7 +257,8 @@ Während etwas läuft, hat der Wiedergabestreifen unter der Kopfzeile auch
 Knöpfe für leiser und lauter sowie die Lautstärke, die das iPhone zuletzt
 gemeldet hat. Jeder Druck verstellt die iPhone-Lautstärke um eine Stufe; die
 Knöpfe sind ausgegraut, wenn die spielende App keine Lautstärkeregelung
-anbietet.
+anbietet. Mit [Cover](media-control.md#cover) zeigt der Streifen das Cover des
+Titels vor dem Titel.
 
 | | Qt | GTK | TUI | Quickshell | CLI |
 |---|---|---|---|---|---|
@@ -289,14 +309,16 @@ anderen Clients:
 | **Send to…**, Kartenknöpfe, die Dateien senden, und der Tab **Photos** (Plugin-Funktionen) | Senden braucht eine Dateiauswahl oder Drag & Drop, die das Panel nicht hat; Fotos brauchen ein Raster aus Vorschaubildern, zu groß für das Panel | Qt- oder GTK-Client (Photos mit Vorschaubildern, Send to), Terminal-Client, `blueferry send`, `blueferry photos` |
 | Begleitwerkzeuge | Desktop-Helfer richtet man einmal ein; das ist keine Aufgabe für ein Panel | Qt- oder GTK-Einstellungen, `blueferry tools` |
 | Nachrichtenverlauf löschen | Bietet auch der Terminal-Client nicht an | `blueferry history-clear` |
-| Click Rules, letzte Anrufe, das Anruf-Panel | Noch nicht im Quickshell-Client | Qt-, GTK- oder Terminal-Client |
+| Click Rules, letzte Anrufe, das Anruf-Panel (und damit das Umschalten eines laufenden Anrufs auf einen anderen Lautsprecher oder ein anderes Mikrofon) | Noch nicht im Quickshell-Client | Qt-, GTK- oder Terminal-Client, `blueferry calls audio … --this-call` |
+| Diesen Computer während eines Anrufs stummschalten | Braucht das Anruf-Panel, das das Panel nicht hat | Qt-, GTK- oder Terminal-Client, `blueferry calls mute on` / `off` |
+| Einen klingelnden Anruf mit einer Nachricht ablehnen | Braucht das Anruf-Panel; die gespeicherten Antworten bearbeitest du in den Einstellungen des Panels | Qt-, GTK- oder Terminal-Client, der Antwortknopf im Popup des klingelnden Anrufs (kommt mit dem Klingel-Popup aus #230), `blueferry calls decline-with-message` |
 | Kontaktfotos, Einträge einer Karte kopieren, eine E-Mail schreiben (Mail-Programm), einen Anruf-Treffer in den letzten Anrufen öffnen | Die Suche im Panel findet nur einen Kontakt zum Anrufen oder Schreiben; eine Liste der letzten Anrufe hat das Panel nicht | `blueferry contacts show --photo`; die letzten Anrufe im Qt-, GTK- oder Terminal-Client |
 
 Das Panel lädt keinen Übersetzungskatalog, seine eigenen Beschriftungen
 sind deshalb englisch. Texte aus dem gemeinsamen BlueFerry-Code, etwa der
 Hinweis zum Wiederverbinden, der Neustart-Hinweis, der Platzhalter der
-Mitteilungsliste, die Texte zum Anheften und Stummschalten oder die
-Lautstärke, folgen deiner Sprache.
+Mitteilungsliste, die Texte zum Anheften und Stummschalten, die Lautstärke
+oder die Prüfung gespeicherter Antworten, folgen deiner Sprache.
 
 ## Terminal (TUI)
 
@@ -406,6 +428,19 @@ als „Sent: …“. Das Tastentonfeld sendet eine ganze Folge wie eine PIN. Wer
 Telefonnummern passender Kontakte vorgeschlagen. Jeder Anruf wird zuerst
 bestätigt.
 
+Sobald der Ton eines aktiven Anrufs da ist, schaltet **Mute** (oder `m`
+ausserhalb von Textfeldern) das Mikrofon dieses Computers nur für diesen
+Anruf stumm; der Knopf heisst dann **Unmute**. Ein einzelner klingelnder
+Anruf mit Nummer bekommt **Decline with message**: eine gespeicherte Antwort
+mit den Pfeiltasten und Enter wählen oder **Own text…** wählen und bis zu
+1000 Zeichen tippen. Der Anruf wird abgelehnt, und der Text geht wie jede
+gesendete Nachricht an den Anrufer. Scheitert das Senden, meldet das Panel
+das; der Anruf bleibt abgelehnt. Die gespeicherten Antworten bearbeitest du
+unter Settings › Calls & Audio › **Replies when declining a call**: Enter
+auf einer Antwort lädt sie ins Feld für **Save**, **Remove** oder
+**Cancel**, und **Add reply** speichert das Feld als neue Antwort (höchstens
+5, je eine Zeile mit bis zu 160 Zeichen).
+
 **Recent calls** (`h`) sind nach Tagen gruppiert; `m` zeigt nur verpasste
 Anrufe, `s` (oder **Refresh from iPhone**) liest die Liste des iPhones neu
 ein. Enter oder **Call Back** ruft die gewählte Nummer nach der
@@ -464,4 +499,5 @@ Ein Klick auf eine Nachrichtenmitteilung öffnet die Unterhaltung in einem
 laufenden grafischen Client, bevorzugt in dem zuletzt benutzten. Läuft keiner,
 öffnet BlueFerry den zuletzt benutzten Client. Ohne frühere Wahl bevorzugt es
 GTK unter GNOME, Qt unter KDE und Quickshell unter Omarchy/Hyprland und
-weicht auf einen installierten Client aus.
+weicht auf einen installierten Client aus. Im GTK-Client öffnet **Quick Reply
+from Message Popups** stattdessen das kleine Antwortfeld (siehe oben).

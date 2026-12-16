@@ -92,6 +92,7 @@ and retries on a later status read.
 | `ListContactCards` | `u offset, u limit, s query` → `s json`: `{"contacts": [{"id", "name", "organization", "primary", "phone_count", "email_count", "address_count", "has_photo"}], "total", "offset", "query"}` in display-name order, at most 150 per page. `query` (may be empty) matches name, organization, title, email and postal-address text ignoring case, accents and Unicode forms (`Muller` finds `Müller`), and phone numbers by their digits (three or more). `total` counts all matches. Ids stay valid while a card is unchanged within one daemon run; `GetStatus` reports a content-free integer `contact_card_epoch` that changes on every daemon restart and contact reload, so a client holding ids reloads its list when it differs (an id that no longer resolves fails with `NotFound`). Rows carry no photo bytes; `has_photo` is false while contact photos are off. `GetStatus` reports `contact_card_count` (also the capability marker). Shape it with `blueferry.contacts_view` |
 | `Search` | `s query, u limit` → `s json`: `{"query", "limit", "conversations", "messages", "contacts", "calls"}`, each group `{"total", "results", "available"}`, at most `limit` (1–50) results per group. Matching ignores case, accents and Unicode forms (`Muller` finds `Müller`); `match_start`/`match_length` refer to the original snippet text. Conversations (`thread_key`, `name`, `is_group`, `timestamp`) match by name or member, or by the digits of their name, members and recipients (three or more digits); messages (`thread_key`, `handle`, `thread_name`, `is_group`, `sender`, `outgoing`, `timestamp`, `snippet`, `match_start`, `match_length`) by text, newest first; contacts are `ListContactCards` rows; calls (`id`, `direction`, `timestamp`, `address`, `name`, `contact_name`) match by name or number digits, and `id` is the opaque one `ListCallHistory` reports. The daemon searches only what it holds decrypted in memory (recent and starred conversations, the contact cache, retained call history); nothing is indexed on disk. That is more than `ListThreads` returns (at most 1,000 threads within its 8 MiB budget), so a hit can name a conversation or message the client has not loaded; clients should not assume it is in their list. Matching runs off the main loop; while several searches are still queued, a new one fails with `NotReady`. `available` is false for contacts without a cache and for calls while call history is off or storage is locked. Queries shorter than two characters return empty groups. `GetStatus` reports `search_result_limit` (also the capability marker). Shape it with `blueferry.search_view` |
 | `GetContact` | `s contact_id` → `s json, ay photo`: `{"id", "name", "organization", "title", "phones": [{"kind", "label", "value", "number"}], "emails": [{"kind", "label", "value"}], "addresses": [{"kind", "label", "po_box", "extended", "street", "locality", "region", "postal_code", "country"}], "has_photo", "photo_retry"}` plus the card's bounded JPEG/PNG photo (empty without one or while contact photos are off). `kind` is `mobile`, `iphone`, `home`, `work`, `main`, `home_fax`, `work_fax`, `other_fax`, `pager`, `other` or `custom` (then `label` holds the iPhone label); `value` is the number as stored on the phone, `number` its normalized form for messaging and dialling (empty when it has none). `photo_retry` means a contact sync held the photo store; ask again later. `NotFound` for an unknown or stale id. Bucket `contact-photo` |
+| `GetContactCardPhotos` | `as contact_ids` → `a{say} photos`: the bounded JPEG/PNG photos of up to 50 cards by the ids `ListContactCards` reported, keyed by id, for list avatars. Ids that are unknown or stale, cards without a photo and photos past the 4 MiB reply budget are left out, so a client asks again for a `has_photo` row it did not get; the reply is empty while contact photos are off. The daemon does not scale or decode the photos (iOS sends small thumbnails); clients decode them with their bounded avatar loaders and keep them in memory only. `InvalidArgs` for more than 50 ids or an empty or overlong id, `NotReady` while a contact sync holds the photo store. One call is one charge in bucket `contact-photo` |
 | `SyncContacts` | → `u cached_count` |
 
 ### Status and settings
@@ -159,7 +160,7 @@ backend. Media calls have their own rate-limit buckets.
 
 | Method | Arguments → result | Notes |
 | --- | --- | --- |
-| `GetNowPlaying` | → `s json` | `enabled`, `available`, `detail` (`disabled`, `requires-notification-access-mode`, `le-link-state-unknown`, `waiting-for-iphone`, `ready`), plus `player`, `queue`, `track`, `supported_commands` and `supported_commands_known` (false while the phone has not sent its list; commands are then sent as asked) while available |
+| `GetNowPlaying` | → `s json` | `enabled`, `available`, `detail` (`disabled`, `requires-notification-access-mode`, `le-link-state-unknown`, `waiting-for-iphone`, `ready`), plus `player`, `queue`, `track`, `supported_commands` and `supported_commands_known` (false while the phone has not sent its list; commands are then sent as asked) while available, and `cover` (absolute path of the current cover JPEG, owner-only) while one is known |
 | `SetMediaControl` | `b enabled` → `s status_json` | Saves the opt-in and starts or stops media control at once |
 | `SetMprisPlayer` | `b enabled` → `s status_json` | Saves the separate MPRIS opt-in (`media_mpris_enabled`, `media_mpris_active`); the player exists only while media control is on and uses its own private connection |
 | `SendMediaCommand` | `s command` | `play`, `pause`, `toggle`, `next`, `previous`, `volume-up`, `volume-down`, `repeat`, `shuffle`, `skip-forward`, `skip-backward`, `like`, `dislike`, `bookmark`; only commands the iPhone currently offers are sent |
@@ -178,6 +179,13 @@ currently offer this media command") and nothing is sent; while
 off or not connected the call also fails with `NotReady`; a refused GATT
 write arrives as `MediaCommandFailed`. Clients derive the buttons from
 `blueferry.media_volume_view.volume_controls(snapshot)`.
+
+`GetStatus` also reports `phone_media_cover`: the absolute path of the
+current track's cover image (a JPEG of at most 1 MiB, mode 0600, below
+`$XDG_CACHE_HOME/blueferry/cover`), or an empty string. It comes from AVRCP
+cover art and needs media control to be on; files are replaced, not
+rewritten, so a new path means a new image. The MPRIS player publishes the
+same file as `mpris:artUrl` (`file://…`).
 
 The phone-audio keys in `GetStatus` (independent of the media-control
 opt-in; clients show the switch only when `phone_audio_route` exists):
@@ -223,17 +231,20 @@ the system". Their presence tells clients the choice is offered. See the
 | Method | Arguments → result | Notes |
 | --- | --- | --- |
 | `SetCallsEnabled` | `b enabled` → `s status_json` | Saves the opt-in and applies it at once; returns the `calls_*` status keys. "settings" rate limit |
-| `ListCalls` | → `s json` | Current calls with caller number and contact name; treat as private |
+| `ListCalls` | → `s json` | Current calls with caller number and contact name; treat as private. Each call has `first_seen` (when it appeared) and `active_since` (ISO 8601, when it was answered or the other side picked up; `""` before that), from which clients count the duration |
 | `Dial` | `s number` → `s call_id` | Plain numbers only; `*`/`#` and emergency numbers are refused. 6 per minute, 60 per hour |
 | `Answer` | `s call_id` | A waiting call holds the active one. 10 per minute |
-| `Hangup` | `s call_id` | Hangs up, or declines a ringing call. Own rate bucket, shared only with `HangupAll`, so tones and swaps never block it |
+| `Hangup` | `s call_id` | Hangs up, or declines a ringing call. Own rate bucket, shared with `HangupAll` and `DeclineWithMessage`, so tones and swaps never block it |
 | `HangupAll` | | |
 | `SendTones` | `s call_id, s tones` | DTMF on the active call: `0-9`, `*`, `#`. Requests are played one after another in arrival order (at most 32 waiting); the log records only how many tones went out |
 | `SwapCalls` | | Swap active and held |
+| `DeclineWithMessage` | `s call_id, s text` | Decline a ringing call (like `Hangup`), then send `text` to the caller's number over MAP like `Send`. Refused before declining (`InvalidArgs`) when the call does not ring, the caller has no number, or the text is empty or too long, and with `NotReady` while MAP is not connected. `DeclinedNotSent` means the call was declined but the text was not sent. Charged to "calls-hangup" (shared with `Hangup`, so tones and swaps never block it) and "send" |
+| `SetCallQuickReplies` | `as replies` → `s status_json` | Save up to 5 one-line texts of at most 160 characters offered when declining; `[]` leaves only typed text. Emits `StatusChanged` when the list changes. Returns `calls_quick_replies`, the `GetStatus` key (a list, present while calls are on; built-in translated defaults until a list is saved). "settings" rate limit |
 | `HoldAndAnswer` | | Hold the active call and answer the waiting one. 10 per minute |
 | `ListCallAudioDevices` | → `s json` | `outputs` and `inputs` (each `name`, `description`, `default`) read from PipeWire, plus the saved `output`/`input`. The phone's own nodes are left out. "read" rate limit |
 | `SetCallAudioDevice` | `s direction, s name` → `s status_json` | `output` or `input`; a `node.name` or `""` (system). Saved for every call; returns the `calls_audio_*` keys. "settings" rate limit |
 | `SetCallAudioDeviceForCall` | `s direction, s name` | Same, but only until no call is left; `NotReady` without a call. "calls-control" rate limit |
+| `SetCallMuted` | `b muted` | Mute this computer's microphone for the running call only (the phone's call stream, not the microphone); ends when no call is left. `NotReady` without a call, before the call audio exists, or when PipeWire cannot be read. "calls-control" rate limit |
 
 With a backend that offers the choice, `ListCalls` also returns `audio`:
 `state` (`idle`, `waiting` until PipeWire shows the call audio, `ready`,
@@ -242,8 +253,12 @@ sound is on the iPhone, `unavailable` when `pw-dump` fails) and per direction (`
 `selected` (the `node.name` in effect, `""` for the system), `origin`
 (`call`, `settings`, `system`), `device`/`description` of the device the
 call actually uses, `stream` (the call audio exists) and `missing` (the
-chosen device is not connected, so the system's device is used). A change
-emits `CallsChanged`.
+chosen device is not connected, so the system's device is used). From
+daemons that can mute a call, `audio.muted` tells whether PipeWire shows the
+call microphone stream muted (the state, not the request; `false` without
+call audio). A failed mute write leaves it unchanged and emits
+`CallsChanged`.
+A change emits `CallsChanged`.
 
 ## Events1 signals
 
@@ -267,7 +282,7 @@ bounded messages:
 `NotReady`, `ConfirmationRequired`, `SendFailed`, `SendOutcomeUnknown`,
 `ResponseTooLarge`, `QueryFailed`, `ContactSyncFailed`, `CallHistorySyncFailed`,
 `MediaCommandFailed`, and for the optional calls `CallsDisabled`,
-`CallsUnavailable`, `CallFailed`
+`CallsUnavailable`, `CallFailed`, `DeclinedNotSent`
 
 The XML lists which errors each method can return. Unexpected exceptions and
 OBEX details stay in the backend log.

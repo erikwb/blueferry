@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import time
 from pathlib import Path
 
 import pytest
@@ -865,6 +866,101 @@ def settings_window(qml_engine):
             function setTetherConnected(connected) { record("setTetherConnected", [connected]); }
             function setPhoneAudioRoute(route) { record("setPhoneAudioRoute", [route]); }
             function swapCalls() { record("swapCalls", []); }
+            property var phoneCallAudio: ({})
+            property var callAudioDevices: ({})
+            // Simplified stand-ins for call_audio_view (tested in test_call_audio_view).
+            function callAudioSettingsView(status, devices) {
+                const rows = ["output", "input"].map(direction => {
+                    const selected = status["calls_audio_" + direction] || "";
+                    const options = [{value: "", label: "Same as system"}].concat(
+                        (devices[direction + "s"] || []).map(d => ({value: d.name, label: d.description})));
+                    const index = Math.max(0, options.findIndex(o => o.value === selected));
+                    return {direction: direction, label: direction === "output"
+                        ? "Speaker for calls" : "Microphone for calls", options: options, index: index};
+                });
+                return {supported: status.calls_audio_output !== undefined,
+                        hint: "Used only for phone calls.", rows: rows};
+            }
+            function callAudioView(audio, devices) {
+                if (audio.state === undefined) return {supported: false, rows: [], hint: "",
+                    mute: {supported: false, available: false, muted: false, label: "Mute", hint: ""}};
+                const rows = ["output", "input"].map(direction => {
+                    const route = audio[direction] || {};
+                    const options = [{value: "", label: "Same as system"}].concat(
+                        (devices[direction + "s"] || []).map(d => ({value: d.name, label: d.description})));
+                    return {direction: direction, label: direction === "output" ? "Speaker" : "Microphone",
+                            using: "In use: " + (route.description || "Not connected yet"),
+                            options: options,
+                            index: Math.max(0, options.findIndex(o => o.value === (route.selected || "")))};
+                });
+                const muted = audio.muted === true;
+                return {supported: true, rows: rows, call_hint: "Applies to this call only.",
+                        hint: audio.state === "waiting" ? "Waiting for the call audio\\u2026" : "",
+                        mute: {supported: audio.muted !== undefined, muted: muted,
+                               available: audio.muted !== undefined && audio.state === "ready"
+                                   && (audio.input || {}).stream === true,
+                               label: muted ? "Unmute" : "Mute",
+                               hint: muted ? "Your microphone is muted for this call." : ""}};
+            }
+            // Like the controller: the request shows until the next list.
+            function setCallMuted(muted) {
+                record("setCallMuted", [muted]);
+                phoneCallAudio = Object.assign({}, phoneCallAudio, {muted: muted});
+            }
+            // Simplified stand-ins for quick_reply_view (tested in test_quick_replies).
+            property var callNotice: ({})
+            signal callToastRequested(string text)
+            signal quickRepliesSaved()
+            signal quickRepliesSaveFailed(string message)
+            function clearCallNotice() { record("clearCallNotice", []); callNotice = {}; }
+            function declineMessageView(status, call) {
+                const replies = status.calls_quick_replies;
+                return {
+                    available: replies !== undefined && replies !== null && (call.state === "incoming"
+                        || call.state === "waiting") && String(call.number || "") !== "",
+                    label: "Decline with message", title: "Decline with message",
+                    placeholder: "Message to the caller", custom: "custom", max_chars: 1000,
+                    choices: (replies || []).map(r => ({value: r, label: r}))
+                        .concat([{value: "custom", label: "Own text\\u2026"}]),
+                };
+            }
+            function declineMessageError(text) {
+                return String(text || "").trim() === "" ? "Type a message first." : "";
+            }
+            function declineCallWithMessage(callId, text) {
+                record("declineCallWithMessage", [callId, text]);
+            }
+            function quickReplySettingsView(status) {
+                const replies = status.calls_quick_replies || [];
+                return {supported: status.calls_quick_replies !== undefined,
+                        label: "Replies when declining a call", hint: "Offered when you decline.",
+                        replies: replies, can_add: replies.length < 5, add_label: "Add reply",
+                        max_chars: 160, max_replies: 5,
+                        empty: "No saved replies: declining offers only your own text."};
+            }
+            function quickReplyError(text, editing) {
+                const value = String(text || "").trim();
+                const replies = status.calls_quick_replies || [];
+                if (value === "") return "A reply cannot be empty.";
+                if (replies.some((r, i) => i !== editing && r === value)) return "This reply already exists.";
+                return "";
+            }
+            function addQuickReply(text) {
+                const problem = quickReplyError(text, -1);
+                if (problem === "") record("addQuickReply", [text]);
+                return problem;
+            }
+            function replaceQuickReply(index, text) {
+                const problem = quickReplyError(text, index);
+                if (problem === "") record("replaceQuickReply", [index, text]);
+                return problem;
+            }
+            function removeQuickReply(index) { record("removeQuickReply", [index]); }
+            function loadCallAudioDevices() { record("loadCallAudioDevices", []); }
+            function setCallAudioDevice(direction, name) { record("setCallAudioDevice", [direction, name]); }
+            function setCallAudioDeviceForCall(direction, name) {
+                record("setCallAudioDeviceForCall", [direction, name]);
+            }
             property string callTonesDraft: ""
             property string activeCallId: ""
             property string callTonesSent: ""
@@ -956,6 +1052,10 @@ def settings_window(qml_engine):
             function loadMoreContacts() { record("loadMoreContacts", []); }
             function openContact(contactId) { record("openContact", [contactId]); }
             function closeContact() { record("closeContact", []); }
+            property int contactPhotoRevision: 0
+            property var contactPhotos: ({})
+            function contactRowPhoto(contactId) { return contactPhotos[contactId] || ""; }
+            function requestContactPhotos(ids) { record("requestContactPhotos", [ids]); }
             function setSearchQuery(query) { record("setSearchQuery", [query]); }
             function clearSearch() { record("clearSearch", []); }
             function revealCall(callId) { record("revealCall", [callId]); }
@@ -3045,6 +3145,147 @@ def test_quickshell_phone_calls_checkbox_is_opt_in(qml_engine, quickshell_setup)
     close()
 
 
+def test_quickshell_call_audio_rows_save_the_chosen_device(qml_engine, quickshell_setup):
+    base = {"notification_policy": "all", "contacts_only_notifications": False,
+            "calls_enabled": True}
+    page, calls, close = _quickshell_settings_page(qml_engine, quickshell_setup, base)
+    rows = {"supported": True, "hint": "Used only for phone calls.", "rows": [
+        {"direction": "output", "label": "Speaker for calls", "index": 1, "selected": "a50",
+         "options": [{"value": "", "label": "Same as system"},
+                     {"value": "a50", "label": "A50 Chat"}]},
+        {"direction": "input", "label": "Microphone for calls", "index": 0, "selected": "",
+         "options": [{"value": "", "label": "Same as system"},
+                     {"value": "cam", "label": "Webcam"}]},
+    ]}
+    page.setProperty("callAudio", rows)
+    QGuiApplication.processEvents()
+    # An older daemon (no calls_audio_output): nothing is shown.
+    assert _visual_find(page, "callAudioCombo_output") is None
+    assert page.findChild(QObject, "callAudioHint").property("visible") is False
+
+    page.setProperty("status", {**base, "calls_audio_output": "a50", "calls_audio_input": ""})
+    QGuiApplication.processEvents()
+    speaker = _visual_find(page, "callAudioCombo_output")
+    microphone = _visual_find(page, "callAudioCombo_input")
+    assert speaker.property("currentText") == "A50 Chat"
+    assert microphone.property("currentText") == "Same as system"
+    assert page.findChild(QObject, "callAudioHint").property("text") == "Used only for phone calls."
+    page.setProperty("busy", {"callAudio": True})
+    QGuiApplication.processEvents()
+    assert microphone.property("enabled") is False
+    page.setProperty("busy", {})
+    QGuiApplication.processEvents()
+    QMetaObject.invokeMethod(microphone, "activated", Q_ARG(int, 1))
+    assert calls == [("set_call_audio_device", {"direction": "input", "name": "cam"})]
+    close()
+
+
+def _quick_replies_view(replies, **extra):
+    return {"supported": True, "label": "Replies when declining a call", "hint": "Offered.",
+            "replies": replies, "can_add": len(replies) < 5, "add_label": "Add reply",
+            "empty": "No saved replies.", "max_chars": 160, "max_replies": 5, **extra}
+
+
+def test_quickshell_quick_replies_are_listed_added_edited_and_removed(
+    qml_engine, quickshell_setup,
+):
+    base = {"notification_policy": "all", "contacts_only_notifications": False,
+            "calls_enabled": True}
+    page, calls, close = _quickshell_settings_page(qml_engine, quickshell_setup, base)
+    page.setProperty("quickReplies", _quick_replies_view(["On my way", "Later"]))
+    QGuiApplication.processEvents()
+    # An older daemon or calls off (no calls_quick_replies): nothing is shown.
+    assert page.findChild(QObject, "quickRepliesLabel").property("visible") is False
+    assert _visual_find(page, "quickReplyEdit_0") is None
+
+    page.setProperty("status", {**base, "calls_quick_replies": ["On my way", "Later"]})
+    QGuiApplication.processEvents()
+    label = page.findChild(QObject, "quickRepliesLabel")
+    assert label.property("visible") is True
+    assert label.property("text") == "Replies when declining a call"
+    assert page.findChild(QObject, "quickRepliesEmpty").property("visible") is False
+    editor = page.findChild(QObject, "quickReplyEditor")
+    field = page.findChild(QObject, "quickReplyField")
+    add = page.findChild(QObject, "quickReplyAdd")
+    assert editor.property("visible") is False
+    assert add.property("visible") is True and add.property("text") == "Add reply"
+    assert field.property("maximumLength") == 160
+
+    # Adding: the bridge checks the text; a rejected one keeps the editor
+    # open with the reason, the saved list closes it.
+    QMetaObject.invokeMethod(add, "clicked")
+    QGuiApplication.processEvents()
+    assert editor.property("visible") is True
+    assert add.property("visible") is False
+    field.setProperty("text", "  ")
+    QMetaObject.invokeMethod(page.findChild(QObject, "quickReplySave"), "clicked")
+    assert calls == [("save_quick_reply", {"text": "  ", "index": -1})]
+    page.setProperty("quickReplies", _quick_replies_view(
+        ["On my way", "Later"], saved=False, error="A reply cannot be empty.",
+    ))
+    QGuiApplication.processEvents()
+    error = page.findChild(QObject, "quickReplyError")
+    assert error.property("visible") is True
+    assert error.property("text") == "A reply cannot be empty."
+    assert editor.property("visible") is True
+    page.setProperty("busy", {"quickReplies": True})
+    QGuiApplication.processEvents()
+    assert page.findChild(QObject, "quickReplySave").property("enabled") is False
+    assert _visual_find(page, "quickReplyRemove_1").property("enabled") is False
+    page.setProperty("busy", {})
+    page.setProperty("quickReplies", _quick_replies_view(
+        ["On my way", "Later", "Driving"], saved=True, error="",
+    ))
+    QGuiApplication.processEvents()
+    assert editor.property("visible") is False
+    assert error.property("visible") is False
+
+    # Editing fills the field with the reply and saves at its index.
+    calls.clear()
+    QMetaObject.invokeMethod(_visual_find(page, "quickReplyEdit_1"), "clicked")
+    QGuiApplication.processEvents()
+    assert editor.property("visible") is True
+    assert field.property("text") == "Later"
+    field.setProperty("text", "Call you back")
+    QMetaObject.invokeMethod(field, "accepted")
+    QMetaObject.invokeMethod(page.findChild(QObject, "quickReplyCancel"), "clicked")
+    QGuiApplication.processEvents()
+    assert editor.property("visible") is False
+    QMetaObject.invokeMethod(_visual_find(page, "quickReplyRemove_0"), "clicked")
+    assert calls == [
+        ("save_quick_reply", {"text": "Call you back", "index": 1}),
+        ("remove_quick_reply", {"index": 0}),
+    ]
+
+    # A list changed elsewhere (e.g. with the CLI) closes the editor for an
+    # existing entry, so the index never points at another reply; adding
+    # a new one stays open.
+    calls.clear()
+    QMetaObject.invokeMethod(_visual_find(page, "quickReplyEdit_1"), "clicked")
+    QGuiApplication.processEvents()
+    assert editor.property("visible") is True
+    page.setProperty("quickReplies", _quick_replies_view(["Later", "Driving"]))
+    QGuiApplication.processEvents()
+    assert editor.property("visible") is False
+    assert page.property("quickReplyEditing") == -2
+    QMetaObject.invokeMethod(add, "clicked")
+    page.setProperty("quickReplies", _quick_replies_view(["Driving"]))
+    QGuiApplication.processEvents()
+    assert editor.property("visible") is True
+    QMetaObject.invokeMethod(page.findChild(QObject, "quickReplyCancel"), "clicked")
+    assert calls == []
+
+    # A full list cannot grow; an empty one says what declining offers.
+    page.setProperty("quickReplies", _quick_replies_view(["1", "2", "3", "4", "5"]))
+    QGuiApplication.processEvents()
+    assert add.property("visible") is False
+    page.setProperty("quickReplies", _quick_replies_view([]))
+    QGuiApplication.processEvents()
+    empty = page.findChild(QObject, "quickRepliesEmpty")
+    assert empty.property("visible") is True and empty.property("text") == "No saved replies."
+    close()
+
+
 def test_quickshell_saved_choice_is_not_undone_by_a_late_status(qml_engine) -> None:
     component = _component(qml_engine, "data/quickshell/SavedChoice.qml")
     choice = component.create()
@@ -4440,6 +4681,10 @@ def test_now_playing_bar_is_absent_until_media_is_available(
         qml_engine,
         "testBridge.calls.filter(c => c.method === 'sendMediaCommand').map(c => c.args[0])",
     ) == ["next", "toggle"]
+
+    # No cover: nothing reserved for it.
+    cover = window.findChild(QObject, "nowPlayingCover")
+    assert cover is not None and not cover.property("visible")
 
     _evaluate(qml_engine, "testBridge.nowPlaying = {enabled: true, available: false}")
     from PySide6.QtCore import QCoreApplication, QEvent
@@ -5911,6 +6156,309 @@ def test_keypad_tones_go_to_the_active_call_and_survive_a_refresh(qml_engine, se
     QGuiApplication.processEvents()
 
 
+def _recorded(engine):
+    calls = _evaluate(engine, "testBridge.calls")
+    return calls.toVariant() if hasattr(calls, "toVariant") else calls
+
+
+def test_call_audio_settings_choose_a_device_for_every_call(qml_engine, settings_window):
+    window, bridge = settings_window
+    devices = {"outputs": [{"name": "alsa_output.a50", "description": "A50 Chat"}],
+               "inputs": [{"name": "alsa_input.cam", "description": "Webcam"}]}
+    bridge.setProperty("callAudioDevices", devices)
+    bridge.setProperty("status", {"daemon": True, "calls_enabled": True})
+    _open_category(qml_engine, window, "calls")
+    assert _find(window, "callAudioOutputCombo") is None  # older daemon
+
+    bridge.setProperty("status", {
+        "daemon": True, "calls_enabled": True,
+        "calls_audio_output": "alsa_output.a50", "calls_audio_input": "",
+    })
+    QGuiApplication.processEvents()
+    output = _settings_object(window, "callAudioOutputCombo")
+    microphone = _settings_object(window, "callAudioInputCombo")
+    assert output is not None and microphone is not None
+    assert output.property("currentIndex") == 1
+    assert output.property("currentText") == "A50 Chat"
+    assert microphone.property("currentText") == "Same as system"
+    assert {"method": "loadCallAudioDevices", "args": []} in _recorded(qml_engine)
+
+    QMetaObject.invokeMethod(microphone, "activated", Q_ARG(int, 1))
+    QGuiApplication.processEvents()
+    assert _recorded(qml_engine)[-1] == {
+        "method": "setCallAudioDevice", "args": ["input", "alsa_input.cam"],
+    }
+    _evaluate(qml_engine, "testWindow.closePhoneSettings()")
+
+
+def test_running_call_shows_and_switches_its_audio_devices(qml_engine, settings_window):
+    window, bridge = settings_window
+    _evaluate(qml_engine, "testWindow.currentTab = testWindow.callsTab")
+    bridge.setProperty("status", {"calls_enabled": True, "calls_audio_output": ""})
+    bridge.setProperty("callsState", "ready")
+    bridge.setProperty("callAudioDevices", {
+        "outputs": [{"name": "alsa_output.a50", "description": "A50 Chat"}], "inputs": [],
+    })
+    bridge.setProperty("phoneCallAudio", {"state": "ready", "output": {
+        "selected": "", "stream": True, "description": "Built-in Audio",
+    }, "input": {"selected": "", "stream": True, "description": "A50 Chat"}})
+    QGuiApplication.processEvents()
+    rows = _visual_find(window.contentItem(), "callAudioRows", qml_engine)
+    assert rows.property("visible") is False  # no call, no switch
+
+    bridge.setProperty("phoneCalls", [
+        {"call_id": "voicecall01", "state": "active", "ringing": False,
+         "display_peer": "Alice", "number": "+41790000001", "first_seen": ""},
+    ])
+    QGuiApplication.processEvents()
+    assert rows.property("visible") is True
+    assert _visual_find(rows, "callAudioUsing_output").property("text") == "In use: Built-in Audio"
+    speaker = _visual_find(rows, "callAudioCombo_output")
+    assert speaker.property("currentText") == "Same as system"
+    # A device refresh while choosing must keep the same popup alive.
+    qml_engine.globalObject().setProperty("speakerCombo", qml_engine.newQObject(speaker))
+    _evaluate(qml_engine, "speakerCombo.popup.open()")
+    QGuiApplication.processEvents()
+    assert _recorded(qml_engine)[-1]["method"] == "loadCallAudioDevices"
+    bridge.setProperty("callAudioDevices", {
+        "outputs": [{"name": "alsa_output.a50", "description": "A50 Chat"},
+                    {"name": "usb", "description": "USB"}], "inputs": [],
+    })
+    QGuiApplication.processEvents()
+    assert _visual_find(rows, "callAudioCombo_output") is speaker
+    assert speaker.property("count") == 3
+    assert _evaluate(qml_engine, "speakerCombo.popup.visible")
+    _evaluate(qml_engine, "speakerCombo.popup.close()")
+    QMetaObject.invokeMethod(speaker, "activated", Q_ARG(int, 1))
+    QGuiApplication.processEvents()
+    assert _recorded(qml_engine)[-1] == {
+        "method": "setCallAudioDeviceForCall", "args": ["output", "alsa_output.a50"],
+    }
+    bridge.setProperty("phoneCallAudio", {"state": "waiting"})
+    QGuiApplication.processEvents()
+    assert _visual_find(rows, "callAudioHint").property("text") == "Waiting for the call audio…"
+    bridge.setProperty("phoneCalls", [])
+    QGuiApplication.processEvents()
+    assert rows.property("visible") is False
+
+
+def test_running_call_mutes_this_computers_microphone(qml_engine, settings_window):
+    window, bridge = settings_window
+    _evaluate(qml_engine, "testWindow.currentTab = testWindow.callsTab")
+    bridge.setProperty("status", {"calls_enabled": True, "calls_audio_output": ""})
+    bridge.setProperty("callsState", "ready")
+    active = {"call_id": "voicecall01", "state": "active", "ringing": False,
+              "display_peer": "Alice", "number": "+41790000001", "first_seen": ""}
+    bridge.setProperty("phoneCalls", [active])
+    bridge.setProperty("activeCallId", "voicecall01")
+    bridge.setProperty("phoneCallAudio", {"state": "ready"})  # an older daemon
+    QGuiApplication.processEvents()
+    mute = _visual_find(window.contentItem(), "callMuteButton", qml_engine)
+    assert mute.property("visible") is False
+
+    # No call audio yet: the daemon would refuse with NotReady.
+    bridge.setProperty("phoneCallAudio", {"state": "waiting", "muted": False})
+    QGuiApplication.processEvents()
+    assert mute.property("visible") is False
+
+    bridge.setProperty("phoneCallAudio", {"state": "ready", "muted": False,
+                                          "input": {"stream": True}})
+    QGuiApplication.processEvents()
+    assert mute.property("visible") is True
+    assert mute.property("text") == "Mute" and mute.property("checked") is False
+    mute.toggle()
+    QMetaObject.invokeMethod(mute, "toggled")
+    QGuiApplication.processEvents()
+    assert _recorded(qml_engine)[-1] == {"method": "setCallMuted", "args": [True]}
+    assert mute.property("checked") is True, "the button holds the request"
+    assert mute.property("text") == "Unmute"
+
+    # The next list reports the real state; a refusal comes as a toast.
+    bridge.setProperty("phoneCallAudio", {"state": "ready", "muted": False,
+                                          "input": {"stream": True}})
+    _evaluate(qml_engine, "testBridge.callToastRequested('The call audio is not ready yet.')")
+    QGuiApplication.processEvents()
+    assert mute.property("checked") is False and mute.property("text") == "Mute"
+    # Held only: no connected call to mute.
+    bridge.setProperty("activeCallId", "")
+    QGuiApplication.processEvents()
+    assert mute.property("visible") is False
+    bridge.setProperty("phoneCalls", [])
+    QGuiApplication.processEvents()
+
+
+def test_ringing_call_is_declined_with_a_saved_or_typed_message(qml_engine, settings_window):
+    window, bridge = settings_window
+    _evaluate(qml_engine, "testWindow.currentTab = testWindow.callsTab")
+    bridge.setProperty("status", {"calls_enabled": True})
+    bridge.setProperty("callsState", "ready")
+    ringing = {"call_id": "voicecall01", "state": "incoming", "ringing": True,
+               "display_peer": "Alice", "number": "+41790000001", "first_seen": ""}
+    bridge.setProperty("phoneCalls", [ringing])
+    QGuiApplication.processEvents()
+    card = _visual_find(window.contentItem(), "activeCallCard", qml_engine)
+    button = _visual_find(card, "activeCallDeclineMessage")
+    assert button.property("visible") is False  # the daemon does not offer it
+
+    bridge.setProperty("status", {"calls_enabled": True,
+                                  "calls_quick_replies": ["<b>Later</b>", "In a meeting"]})
+    QGuiApplication.processEvents()
+    card = _visual_find(window.contentItem(), "activeCallCard", qml_engine)
+    button = _visual_find(card, "activeCallDeclineMessage")
+    assert button.property("visible") is True
+    assert button.property("text") == "Decline with message"
+    QMetaObject.invokeMethod(button, "clicked")
+    QGuiApplication.processEvents()
+    dialog = window.findChild(QObject, "declineMessageDialog")
+    assert dialog is not None and dialog.property("visible") is True
+    assert dialog.property("title") == "Decline with message"
+    first = _visual_find(dialog.property("contentItem"), "declineReply0", qml_engine)
+    assert first.property("contentItem").property("text") == "<b>Later</b>"
+    qml_engine.globalObject().setProperty(
+        "declineReplyLabel", qml_engine.newQObject(first.property("contentItem")))
+    assert _evaluate(qml_engine, "Number(declineReplyLabel.textFormat)") == 0  # PlainText
+    QMetaObject.invokeMethod(first, "clicked")
+    QGuiApplication.processEvents()
+    assert _recorded(qml_engine)[-1] == {
+        "method": "declineCallWithMessage", "args": ["voicecall01", "<b>Later</b>"],
+    }
+
+    # Own text: the send button waits for a non-blank message.
+    _evaluate(qml_engine, "testBridge.calls = []")
+    QMetaObject.invokeMethod(button, "clicked")
+    QGuiApplication.processEvents()
+    content = dialog.property("contentItem")
+    field = _visual_find(content, "declineCustomField", qml_engine)
+    assert field.property("maximumLength") == 1000
+    send = _visual_find(content, "declineCustomSend", qml_engine)
+    assert field.property("placeholderText") == "Message to the caller"
+    field.setProperty("text", "   ")
+    QGuiApplication.processEvents()
+    assert send.property("enabled") is False
+    field.setProperty("text", "Driving, call you soon")
+    QGuiApplication.processEvents()
+    assert send.property("enabled") is True
+    QMetaObject.invokeMethod(send, "clicked")
+    QGuiApplication.processEvents()
+    assert _recorded(qml_engine) == [{
+        "method": "declineCallWithMessage", "args": ["voicecall01", "Driving, call you soon"],
+    }]
+
+    # The call stops ringing: an open dialog closes without sending.
+    QMetaObject.invokeMethod(button, "clicked")
+    QGuiApplication.processEvents()
+    bridge.setProperty("phoneCalls", [{**ringing, "state": "active", "ringing": False}])
+    QGuiApplication.processEvents()
+    QTest.qWait(300)
+    assert dialog.property("visible") is False
+
+    # The outcome shows as plain text and can be closed.
+    _evaluate(qml_engine, """testBridge.callNotice = {
+        text: "The call was declined, but <i>the message</i> was not sent.", error: true}""")
+    QGuiApplication.processEvents()
+    notice = _visual_find(window.contentItem(), "callNotice", qml_engine)
+    assert notice.property("visible") is True
+    assert "&lt;i&gt;" in notice.property("text")
+    notice.setProperty("visible", False)  # what the close button does
+    QGuiApplication.processEvents()
+    assert {"method": "clearCallNotice", "args": []} in _recorded(qml_engine)
+    assert notice.property("visible") is False
+    _evaluate(qml_engine, "testBridge.callNotice = {text: 'Call declined and message sent.'}")
+    QGuiApplication.processEvents()
+    assert notice.property("visible") is True, "the next notice shows again"
+    bridge.setProperty("phoneCalls", [])
+    QGuiApplication.processEvents()
+
+
+def test_saved_replies_are_listed_added_edited_and_removed(qml_engine, settings_window):
+    window, bridge = settings_window
+    bridge.setProperty("status", {"daemon": True, "calls_enabled": True})
+    _open_category(qml_engine, window, "calls")
+    assert _find(window, "quickReplySettings") is None  # older or calls-off daemon
+
+    bridge.setProperty("status", {"daemon": True, "calls_enabled": True,
+                                  "calls_quick_replies": []})
+    QGuiApplication.processEvents()
+    empty = _settings_object(window, "quickReplyEmpty")
+    assert empty.property("visible") is True
+    assert empty.property("text") == "No saved replies: declining offers only your own text."
+
+    bridge.setProperty("status", {"daemon": True, "calls_enabled": True,
+                                  "calls_quick_replies": ["<b>Later</b>", "Busy"]})
+    QGuiApplication.processEvents()
+    assert empty.property("visible") is False
+    first = _settings_object(window, "quickReplyText0")
+    assert first.property("text") == "<b>Later</b>"
+    qml_engine.globalObject().setProperty("quickReplyLabel", qml_engine.newQObject(first))
+    assert _evaluate(qml_engine, "Number(quickReplyLabel.textFormat)") == 0  # PlainText
+
+    add_field = _settings_object(window, "quickReplyAddField")
+    add = _settings_object(window, "quickReplyAdd")
+    add_field.setProperty("text", "Busy")
+    QGuiApplication.processEvents()
+    assert add.property("enabled") is False
+    assert _settings_object(window, "quickReplyAddError").property("text") == \
+        "This reply already exists."
+    add_field.setProperty("text", "On my way")
+    QGuiApplication.processEvents()
+    assert add.property("enabled") is True
+    QMetaObject.invokeMethod(add, "clicked")
+    QGuiApplication.processEvents()
+    assert _recorded(qml_engine)[-1] == {"method": "addQuickReply", "args": ["On my way"]}
+    assert add_field.property("maximumLength") == 160
+    # A refused save keeps the typed text and says why.
+    _evaluate(qml_engine, "testBridge.quickRepliesSaveFailed('could not save the quick replies')")
+    QGuiApplication.processEvents()
+    assert add_field.property("text") == "On my way"
+    assert _settings_object(window, "quickReplySaveError").property("text") == \
+        "could not save the quick replies"
+    QMetaObject.invokeMethod(add, "clicked")
+    _evaluate(qml_engine, "testBridge.quickRepliesSaved()")
+    QGuiApplication.processEvents()
+    assert add_field.property("text") == ""
+    assert _settings_object(window, "quickReplySaveError").property("visible") is False
+
+    QMetaObject.invokeMethod(_settings_object(window, "quickReplyEdit1"), "clicked")
+    QGuiApplication.processEvents()
+    edit = _settings_object(window, "quickReplyEditField1")
+    save = _settings_object(window, "quickReplySave1")
+    assert edit.property("visible") is True and edit.property("text") == "Busy"
+    edit.setProperty("text", "")
+    QMetaObject.invokeMethod(edit, "textEdited")
+    QGuiApplication.processEvents()
+    assert save.property("enabled") is False
+    assert _settings_object(window, "quickReplyEditError1").property("text") == \
+        "A reply cannot be empty."
+    edit.setProperty("text", "Busy, sorry")
+    QMetaObject.invokeMethod(edit, "textEdited")
+    QGuiApplication.processEvents()
+    QMetaObject.invokeMethod(save, "clicked")
+    QGuiApplication.processEvents()
+    assert _recorded(qml_engine)[-1] == {"method": "replaceQuickReply", "args": [1, "Busy, sorry"]}
+    assert edit.property("maximumLength") == 160
+    assert edit.property("visible") is True, "the editor stays open until the save succeeded"
+    _evaluate(qml_engine, "testBridge.quickRepliesSaved()")
+    QGuiApplication.processEvents()
+    assert edit.property("visible") is False
+
+    QMetaObject.invokeMethod(_settings_object(window, "quickReplyRemove0"), "clicked")
+    QGuiApplication.processEvents()
+    assert _recorded(qml_engine)[-1] == {"method": "removeQuickReply", "args": [0]}
+
+    bridge.setProperty("status", {"daemon": True, "calls_enabled": True,
+                                  "calls_quick_replies": ["1", "2", "3", "4", "5"]})
+    QGuiApplication.processEvents()
+    assert _settings_object(window, "quickReplyAdd").property("visible") is False
+    QMetaObject.invokeMethod(_settings_object(window, "quickReplyEdit1"), "clicked")
+    section = _settings_object(window, "quickReplySettings")
+    assert section.property("editingIndex") == 1
+    bridge.setProperty("status", {"daemon": True, "calls_enabled": True,
+                                  "calls_quick_replies": ["2", "3", "4", "5"]})
+    QGuiApplication.processEvents()
+    assert section.property("editingIndex") == -1
+    _evaluate(qml_engine, "testWindow.closePhoneSettings()")
+
+
 def _recorded_calls(engine):
     calls = _evaluate(engine, "testBridge.calls")
     return calls.toVariant() if hasattr(calls, "toVariant") else calls
@@ -6509,6 +7057,71 @@ def test_quickshell_now_playing_shows_the_shared_volume_buttons(qml_engine) -> N
         strip.setProperty("view", {"visible": True, "title": "Song", "toggle": True})
         assert down.property("visible") is False and up.property("visible") is False
         assert level.property("visible") is False
+    finally:
+        window.close()
+        strip.deleteLater()
+        window.deleteLater()
+        QGuiApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+
+
+def test_quickshell_now_playing_shows_the_cover_art(qml_engine, tmp_path) -> None:
+    from PySide6.QtGui import QColor, QImage
+    from PySide6.QtQml import QQmlExpression
+
+    from blueferry.quickshell_bridge import now_playing_view
+
+    cover = tmp_path / "cover-1000039.jpg"
+    image = QImage(200, 200, QImage.Format.Format_RGB32)
+    image.fill(QColor("#336699"))
+    assert image.save(str(cover), "JPEG")
+    theme_component = _component(qml_engine, "data/quickshell/ThemePalette.qml")
+    theme = theme_component.create()
+    assert theme is not None, theme_component.errors()
+    theme.setParent(qml_engine)
+    component = _component(qml_engine, "data/quickshell/QuickshellNowPlaying.qml")
+    strip = component.createWithInitialProperties({"ferryTheme": theme})
+    assert strip is not None, component.errors()
+    theme.setParent(strip)
+    window = QQuickWindow()
+    window.resize(640, 100)
+    strip.setParentItem(window.contentItem())
+    window.show()
+    QGuiApplication.processEvents()
+    snapshot = {
+        "enabled": True, "available": True, "player": {"state": "playing"},
+        "track": {"title": "Song"}, "supported_commands": ["pause"], "cover": str(cover),
+    }
+    try:
+        art = strip.findChild(QObject, "nowPlayingCover")
+        strip.setProperty("view", now_playing_view(snapshot))
+        for _attempt in range(200):
+            QGuiApplication.processEvents()
+            if art.property("visible"):
+                break
+            time.sleep(0.01)
+        assert art.property("visible") is True
+        assert art.property("source").toLocalFile() == str(cover)
+        assert art.property("sourceSize").width() == 2 * art.property("edge")
+
+        # No cover (or one that is gone): no image, the rest of the strip stays.
+        strip.setProperty("view", now_playing_view({**snapshot, "cover": ""}))
+        QGuiApplication.processEvents()
+        assert art.property("visible") is False
+        assert strip.property("visible") is True
+        strip.setProperty("view", now_playing_view({**snapshot, "cover": str(tmp_path / "gone.jpg")}))
+        def status() -> int:
+            expression = QQmlExpression(qml_engine.contextForObject(art), art, "Number(status)")
+            value, failed = expression.evaluate()
+            assert not failed, expression.error().toString()
+            return int(value)
+
+        for _attempt in range(200):
+            QGuiApplication.processEvents()
+            if status() != 2:  # Image.Loading
+                break
+            time.sleep(0.01)
+        assert status() == 3  # Image.Error
+        assert art.property("visible") is False
     finally:
         window.close()
         strip.deleteLater()
@@ -7167,9 +7780,67 @@ Item {
         phoneSettingsPage.operationRequested("doctor", {})
         check(backendBridge.take("doctor") === 1, "diagnostics ran twice")
 
+        // Call speaker and microphone: read while Settings shows and the
+        // daemon offers them; a save rereads the rows and the status.
+        backendBridge.take("")
+        backendBridge.response("status", 10, {daemon: true, calls_enabled: true, calls_audio_output: ""})
+        check(backendBridge.take("latest:call_audio_settings") === 1, "call audio not read")
+        backendBridge.response("call_audio_settings", 11, {supported: true, hint: "h", rows: []})
+        check(phoneSettingsPage.callAudio.supported === true, "call audio rows ignored")
+        phoneSettingsPage.operationRequested("set_call_audio_device", {direction: "output", name: "x"})
+        check(root.callAudioBusy, "call audio save not busy")
+        backendBridge.response("set_call_audio_device", 12, {calls_audio_output: "x"})
+        check(!root.callAudioBusy, "call audio save stays busy")
+        check(backendBridge.take("latest:call_audio_settings") === 1, "rows not reread after saving")
+        phoneSettingsPage.operationRequested("set_call_audio_device", {direction: "input", name: "y"})
+        backendBridge.failure("set_call_audio_device", 13, "nope")
+        check(!root.callAudioBusy && root.errorText === "nope", "call audio failure lost")
+        backendBridge.take("")
+        const external = {daemon: true, calls_audio_output: "usb", calls_audio_input: "cam"}
+        backendBridge.response("status", 14, external)
+        check(backendBridge.take("latest:call_audio_settings") === 1, "external save missed")
+        backendBridge.response("status", 15, external)
+        check(backendBridge.take("latest:call_audio_settings") === 0, "unchanged status reread")
+        phoneSettingsPage.operationRequested("set_call_audio_device", {direction: "input", name: "z"})
+        backendBridge.failure("", 0, "bridge restarted")
+        check(!root.callAudioBusy, "disconnect left audio busy")
+
+        // Decline replies: read while Settings shows and the daemon offers
+        // them, reread when the saved list changes; a save takes the
+        // bridge's list, a failure rereads it.
+        backendBridge.take("")
+        backendBridge.response("status", 14, {daemon: true, calls_enabled: true, calls_quick_replies: ["a"]})
+        check(backendBridge.take("latest:quick_replies") === 1, "replies not read")
+        backendBridge.response("quick_replies", 15, {supported: true, replies: ["a"]})
+        check(phoneSettingsPage.quickReplies.replies.length === 1, "replies ignored")
+        backendBridge.response("status", 16, {daemon: true, calls_enabled: true, calls_quick_replies: ["a"]})
+        check(backendBridge.take("latest:quick_replies") === 0, "unchanged replies reread")
+        backendBridge.response("status", 17, {daemon: true, calls_enabled: true, calls_quick_replies: ["b"]})
+        check(backendBridge.take("latest:quick_replies") === 1, "changed replies not reread")
+        phoneSettingsPage.operationRequested("save_quick_reply", {text: "c", index: -1})
+        check(root.quickRepliesBusy, "reply save not busy")
+        backendBridge.response("save_quick_reply", 18, {saved: true, error: "", supported: true, replies: ["b", "c"]})
+        check(!root.quickRepliesBusy, "reply save stays busy")
+        check(phoneSettingsPage.quickReplies.replies.length === 2, "saved list ignored")
+        // The saved list goes into the status: no second status round, and
+        // the status that follows does not reread the replies.
+        check(backendBridge.take("status") === 0, "save asked for the status again")
+        check(root.backendStatus.calls_quick_replies.length === 2, "status keeps the old list")
+        backendBridge.response("status", 20, {daemon: true, calls_enabled: true, calls_quick_replies: ["b", "c"]})
+        check(backendBridge.take("latest:quick_replies") === 0, "saved replies read twice")
+        phoneSettingsPage.operationRequested("remove_quick_reply", {index: 0})
+        backendBridge.failure("remove_quick_reply", 19, "gone")
+        check(!root.quickRepliesBusy && root.errorText === "gone", "reply failure lost")
+        check(backendBridge.take("latest:quick_replies") === 1, "replies not reread after a failure")
+        phoneSettingsPage.operationRequested("save_quick_reply", {text: "d", index: -1})
+        check(root.quickRepliesBusy, "save did not start")
+        backendBridge.failure("", 0, "bridge restarted")
+        check(!root.quickRepliesBusy, "reply save stuck after disconnect")
         // Muted apps: read on a daemon that can mute, reread on the event.
         backendBridge.take("")
         backendBridge.response("status", 30, {daemon: true, notification_muted_app_count: 0})
+        backendBridge.response("call_audio_settings", 16, {supported: true})
+        check(!root.callAudio.supported, "stale audio reply restored unsupported settings")
         check(backendBridge.take("latest:notification_apps") === 1, "muted apps not read")
         backendBridge.response("notification_apps", 31, {supported: true, rows: [{app_id: "a"}]})
         check(root.notificationApps.rows.length === 1, "muted apps reply ignored")
@@ -7240,6 +7911,39 @@ def test_quickshell_empty_activation_only_presents_the_window(qml_engine) -> Non
         return JSON.stringify(calls);
     })()'''
     assert _evaluate(qml_engine, script) == '["present","present","select:m1","reload"]'
+
+
+def test_now_playing_bar_shows_the_cover_art(qml_engine, settings_window, tmp_path) -> None:
+    from PySide6.QtCore import QUrl
+    from PySide6.QtGui import QColor, QImage
+
+    window, _bridge = settings_window
+    image = QImage(200, 200, QImage.Format.Format_RGB32)
+    image.fill(QColor("darkred"))
+    path = tmp_path / "cover-abc-1000001.jpg"
+    assert image.save(str(path), "JPEG")
+    url = QUrl.fromLocalFile(str(path)).toString()
+    _evaluate(qml_engine, f"""testBridge.nowPlaying = {{
+        enabled: true, available: true, player: {{state: "playing"}},
+        track: {{title: "Song", artist: "Artist"}}, supported_commands: ["toggle"],
+        cover_url: "{url}"
+    }}""")
+    cover = None
+    for _ in range(200):
+        QGuiApplication.processEvents()
+        cover = window.findChild(QObject, "nowPlayingCover")
+        if cover is not None and cover.property("visible"):
+            break
+    assert cover is not None and cover.property("visible")
+    assert cover.property("source").toString() == url
+    assert cover.property("width") > 0
+
+    # The next track without a cover hides it again.
+    _evaluate(qml_engine, """testBridge.nowPlaying = Object.assign(
+        {}, testBridge.nowPlaying, {cover_url: undefined})""")
+    for _ in range(50):
+        QGuiApplication.processEvents()
+    assert not cover.property("visible")
 
 
 # ---- Quickshell contact search and global search (Welle C) ----------------
@@ -8109,6 +8813,43 @@ def test_contacts_tab_reads_only_while_shown_and_opens_cards(qml_engine, setting
     source = (ROOT / "src/blueferry/qt/qml/ContactsTab.qml").read_text()
     assert source.count("Controls.Label {") == source.count(
         "textFormat: Text.PlainText") - source.count("Kirigami.Heading {")
+
+
+def test_contact_list_asks_for_the_photos_of_rows_on_screen(qml_engine, settings_window):
+    window, bridge = settings_window
+    bridge.setProperty("contactsSupported", True)
+    bridge.setProperty("status", {"contact_card_count": 2})
+    _evaluate(qml_engine, "testWindow.currentTab = testWindow.contactsTab")
+    QGuiApplication.processEvents()
+    view = _contacts_view()
+    view["rows"][0]["has_photo"] = True
+    bridge.setProperty("contacts", view)
+    QGuiApplication.processEvents()
+    assert _delegate_value(qml_engine, window, "contactList", "contactRowAvatar",
+                           "item.source") == "", "initials until a photo arrives"
+    _settings_object(window, "contactPhotoTimer").metaObject().invokeMethod(
+        _settings_object(window, "contactPhotoTimer"), "triggered")
+    QGuiApplication.processEvents()
+    # Only rows with a photo are asked for.
+    assert _evaluate(qml_engine, "testBridge.calls")[-1] == {
+        "method": "requestContactPhotos", "args": [["c1"]]}
+    import base64
+
+    from tests.photo_fixtures import png
+
+    url = "data:image/png;base64," + base64.b64encode(png(4, 4)).decode("ascii")
+    _evaluate(qml_engine, f"""testBridge.contactPhotos = {{c1: "{url}"}};
+        testBridge.contactPhotoRevision = 1""")
+    QGuiApplication.processEvents()
+    assert _delegate_value(qml_engine, window, "contactList", "contactRowAvatar",
+                           "item.source.toString()") == url
+    # A timer queued before the list was hidden must not request photos.
+    _settings_object(window, "contactList").setProperty("visible", False)
+    _evaluate(qml_engine, "testBridge.calls = []")
+    QMetaObject.invokeMethod(_settings_object(window, "contactPhotoTimer"), "triggered")
+    assert _evaluate(qml_engine, "testBridge.calls") == []
+    _evaluate(qml_engine, "testWindow.currentTab = testWindow.callsTab")
+    QGuiApplication.processEvents()
 
 
 def test_contact_card_call_asks_through_the_phone_link_dialog(qml_engine, settings_window):
