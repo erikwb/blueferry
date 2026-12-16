@@ -424,6 +424,7 @@ class BridgeController(QObject):
         # the model's, replaced under _avatar_lock whenever photos arrive or
         # are dropped. Memory only, like the rows.
         self._row_photos: dict[str, bytes] = {}
+        self._row_photo_serials: dict[str, int] = {}
         self._row_photo_revision = 0
         self._contact_book = ContactBook(
             runner=_WorkerRunner(self), timer=qt_timers(self),
@@ -1203,6 +1204,12 @@ class BridgeController(QObject):
             if row.get("has_photo") and (photo := book.row_photo(row["id"]))
         }
         with self._avatar_lock:
+            # A new batch must not invalidate URLs already displayed by Qt.
+            self._row_photo_serials = {
+                key: self._row_photo_serials[key] if self._row_photos.get(key) == data
+                else self._row_photo_revision
+                for key, data in photos.items()
+            }
             self._row_photos = photos
         self.contactPhotosChanged.emit()
 
@@ -1215,9 +1222,8 @@ class BridgeController(QObject):
     def contactRowPhoto(self, contact_id: str) -> str:
         """Image URL of a list row's loaded photo, or "" for the initials."""
         with self._avatar_lock:
-            if not self._row_photos.get(str(contact_id)):
-                return ""
-        return avatar_url(f"{ROW_PHOTO_PREFIX}{contact_id}", self._row_photo_revision)
+            serial = self._row_photo_serials.get(contact_id)
+        return avatar_url(f"{ROW_PHOTO_PREFIX}{contact_id}", serial) if serial is not None else ""
 
     @Slot("QVariantList")
     def requestContactPhotos(self, contact_ids) -> None:

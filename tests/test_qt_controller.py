@@ -2991,6 +2991,28 @@ def test_contacts_are_read_while_watched_and_the_card_photo_is_served(monkeypatc
     assert controller.contacts["rows"] == [] and controller.contactCard["open"] is False
 
 
+def test_loading_another_contact_preserves_the_first_photo_url(monkeypatch):
+    class TwoContacts(_CardBackend):
+        def contact_cards(self, offset=0, limit=150, query=""):
+            page = super().contact_cards(offset, limit, query)
+            page["contacts"].append({**page["contacts"][0], "id": "c2", "name": "Grace"})
+            return {**page, "total": 2}
+
+        def contact_card_photos(self, ids):
+            return {key: key.encode() for key in ids}
+
+    controller = _inline_controller(monkeypatch, TwoContacts())
+    controller._status = {**_card_status(), "contact_photos": True, "contact_photo_revision": 1}
+    controller.statusChanged.emit()
+    controller.watchContacts(True)
+    controller.requestContactPhotos(["c1"])
+    url = controller.contactRowPhoto("c1")
+    assert url
+    controller.requestContactPhotos(["c2"])
+    assert controller.contactRowPhoto("c2")
+    assert controller.contactRowPhoto("c1") == url
+
+
 def test_contact_list_row_photos_are_served_by_card_id(monkeypatch):
     backend = _CardBackend()
     controller = _inline_controller(monkeypatch, backend)

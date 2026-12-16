@@ -159,6 +159,8 @@ Item {
                 // Next page when the end of the list comes into view.
                 onAtYEndChanged: if (atYEnd && count > 0 && tab.view.has_more === true)
                     tab.bridge.loadMoreContacts()
+                onVisibleChanged: if (visible) photoTimer.restart()
+                onModelChanged: photoTimer.restart()
                 onContentYChanged: photoTimer.restart()
                 onCountChanged: photoTimer.restart()
                 onHeightChanged: photoTimer.restart()
@@ -173,20 +175,17 @@ Item {
                     objectName: "contactPhotoTimer"
                     interval: 120
                     onTriggered: {
-                        const rows = tab.view.rows || []
-                        if (rows.length === 0 || contactList.height <= 0)
+                        if (!contactList.visible || contactList.height <= 0)
                             return
-                        let first = contactList.indexAt(contactList.width / 2, contactList.contentY + 1)
-                        let last = contactList.indexAt(contactList.width / 2,
-                            contactList.contentY + contactList.height - 1)
-                        if (first < 0)
-                            first = 0
-                        if (last < 0)
-                            last = rows.length - 1
+                        const top = contactList.contentY
+                        const bottom = top + contactList.height
                         const ids = []
-                        for (let index = first; index <= last && index < rows.length; ++index) {
-                            if (rows[index].has_photo === true)
-                                ids.push(rows[index].id)
+                        // Margins and the footer have no model index. Inspect
+                        // only instantiated delegates intersecting the viewport.
+                        for (const item of contactList.contentItem.children) {
+                            if (item.objectName === "contactDelegate" && item.y < bottom
+                                    && item.y + item.height > top && item.modelData?.has_photo)
+                                ids.push(item.modelData.id)
                         }
                         if (ids.length > 0)
                             tab.bridge.requestContactPhotos(ids)

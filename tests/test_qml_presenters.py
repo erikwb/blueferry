@@ -8246,6 +8246,11 @@ def test_contact_list_asks_for_the_photos_of_rows_on_screen(qml_engine, settings
     QGuiApplication.processEvents()
     assert _delegate_value(qml_engine, window, "contactList", "contactRowAvatar",
                            "item.source.toString()") == url
+    # A timer queued before the list was hidden must not request photos.
+    _settings_object(window, "contactList").setProperty("visible", False)
+    _evaluate(qml_engine, "testBridge.calls = []")
+    QMetaObject.invokeMethod(_settings_object(window, "contactPhotoTimer"), "triggered")
+    assert _evaluate(qml_engine, "testBridge.calls") == []
     _evaluate(qml_engine, "testWindow.currentTab = testWindow.callsTab")
     QGuiApplication.processEvents()
 
