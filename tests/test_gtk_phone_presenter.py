@@ -80,3 +80,24 @@ def test_media_passes_only_an_absolute_cover_path() -> None:
     assert media(status, base).cover == ""
     # Nothing while media is unavailable.
     assert media({}, {**base, "cover": "/c/x.jpg"}).cover == ""
+
+
+def test_charging_over_usb_picks_the_charging_icons_and_wording() -> None:
+    charging = phone_status({
+        "phone_battery_level": 81, "phone_battery_source": "gatt",
+        "phone_usb_charging": "matched", "phone_battery_charging": True,
+        "phone_battery_full": False,
+    })
+    assert charging.chips[0].icon == "battery-level-80-charging-symbolic"
+    assert charging.chips[0].text == "81 %, charging"
+    assert charging.summary == "Battery 81 %, charging"
+    full = phone_status({
+        "phone_battery_level": 100, "phone_battery_full": True, "phone_battery_charging": False,
+    })
+    assert full.chips[0].icon == "battery-level-100-charged-symbolic"
+    assert full.chips[0].text == "100 %, fully charged"
+    # Charging known, Bluetooth level not: the chip still shows.
+    only = phone_status({"phone_battery_charging": True, "calls_enabled": True})
+    assert only.chips[0].icon == "battery-level-50-charging-symbolic"
+    assert only.chips[0].text == "charging" and only.hint == ""
+    assert battery_icon(100, "charging") == "battery-level-90-charging-symbolic"
