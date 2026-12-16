@@ -53,9 +53,11 @@ POLL_INTERVAL_SEC = 5
 # Seconds between tool runs while the same Apple devices stay plugged in.
 REFRESH_INTERVAL_SEC = 60
 # Probes of one unchanged set of devices that may end "unmatched" before any
-# matched. Asking an untrusted device for its address may show it the "Trust
-# This Computer?" prompt: the second probe picks up a Trust tapped after the
-# first, and a foreign device is not asked again until it is plugged in anew.
+# matched. Asking an untrusted device for its address shows it the "Trust
+# This Computer?" prompt, which is the intended one-time setup on the user's
+# iPhone: the second probe picks up a Trust tapped after the first, and a
+# foreign device (or a "Don't Trust") is not asked again every minute, only
+# after it is plugged in anew.
 # Once the phone matched, failures do not stop the refresh.
 MAX_UNMATCHED_PROBES = 2
 TOOL_TIMEOUT_SEC = 5.0

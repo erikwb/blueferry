@@ -11,8 +11,12 @@
   "fully charged" next to the battery. Bluetooth carries no charging state,
   so it says nothing while the iPhone charges elsewhere. Needs
   libimobiledevice (`ideviceinfo`, `idevice_id`); `blueferry doctor` and the
-  switch say when it is missing. A device counts only when its Bluetooth
-  address matches the paired iPhone's. `GetStatus` gains
+  switch say when it is missing. While it is on, any iPhone or iPad plugged
+  in that does not trust this computer yet may show **Trust This
+  Computer?**; tapping **Trust** on your own iPhone is the one-time setup
+  (later than about a minute after plugging in: plug in again). Accepting on
+  another device never makes BlueFerry show it: only the paired iPhone,
+  recognised by its Bluetooth address, counts. `GetStatus` gains
   `phone_usb_charging`, `phone_battery_charging` and `phone_battery_full`.
 
 - Clicking a Messages popup opens the conversation with the reply field

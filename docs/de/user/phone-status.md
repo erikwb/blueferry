@@ -62,21 +62,26 @@ Quickshell-Kopfzeile und `blueferry phone-status` als Wort).
   `libimobiledevice`; Debian, Ubuntu, Fedora: `libimobiledevice-utils`) und
   ein laufendes `usbmuxd`. Fehlen sie, sagen das der Hinweis unter dem
   Schalter und `blueferry doctor`, und die Funktion tut nichts.
-- Das iPhone muss diesem Computer vertrauen: Beim ersten Einstecken einmal
-  auf dem iPhone **Vertrauen** tippen.
-- BlueFerry zeigt den Zustand eines Geräts nur, wenn dessen
-  Bluetooth-Adresse der des gekoppelten iPhones entspricht. Ein anderes
-  iPhone oder ein iPad am Kabel erscheint nie als deins; im Zweifel wird
-  nichts angezeigt.
+- Solange die Funktion an ist, kann jedes iPhone oder iPad, das an diesem
+  Computer steckt und ihm noch nicht vertraut, **Diesem Computer
+  vertrauen?** anzeigen. Auf deinem eigenen iPhone einmal **Vertrauen**
+  tippen: Das ist die einmalige Einrichtung. Wer sonst ein Gerät einsteckt,
+  entscheidet selbst.
+- Vertrauen auf einem anderen Gerät bringt BlueFerry nicht dazu, es
+  anzuzeigen: Es zählt nur das gekoppelte iPhone, erkannt an seiner
+  Bluetooth-Adresse. Ein anderes iPhone oder ein iPad am Kabel erscheint nie
+  als deins; im Zweifel wird nichts angezeigt.
 - Solange die Funktion an ist, sucht BlueFerry alle 5 Sekunden nach
   Apple-USB-Geräten (ein paar kleine Dateien in `/sys`) und startet die
   Werkzeuge nur, während eines angesteckt ist, etwa einmal pro Minute.
   Nach dem Abstecken verschwindet der Zustand innerhalb von Sekunden.
-- Die Frage nach der Bluetooth-Adresse kann auf einem Gerät, das diesem
-  Computer noch nicht vertraut, **Diesem Computer vertrauen?** anzeigen.
-  BlueFerry fragt ein Gerät, das nicht dein iPhone ist, höchstens zweimal pro
-  Einstecken; auf einem fremden Telefon **Nicht vertrauen** tippen. Hast du
-  auf deinem erst später **Vertrauen** getippt, steck es neu ein.
+- Ein Gerät, das nicht dein iPhone ist oder auf dem **Nicht vertrauen**
+  getippt wurde, wird höchstens zweimal pro Einstecken gefragt (beim
+  Einstecken und etwa eine Minute später), nicht jede Minute. Tippst du
+  später als etwa eine Minute nach dem Einstecken auf **Vertrauen**, steck
+  das iPhone aus und wieder ein.
+- Die Funktion koppelt nie von sich aus, außer dem, was `ideviceinfo` aus
+  libimobiledevice tut, wenn es nach einem Wert gefragt wird.
 - Lädt das iPhone woanders (Netzteil, MagSafe, anderer Computer) oder an
   einem reinen Ladekabel, sagt die Funktion nichts.
 

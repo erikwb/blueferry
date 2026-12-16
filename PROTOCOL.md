@@ -1236,10 +1236,18 @@ hardware: the daemon running these tools inside the shipped systemd unit
 usbmuxd's socket under `/run` and sysfs should stay reachable), the
 `(USB)`/`(Network)` suffixes some `idevice_id` versions print, how a
 phone that holds its charge at 80 % (optimized charging) reports the two
-flags, and whether `ideviceinfo` without `-s` shows the "Trust This
-Computer?" prompt on a device that has no pair record yet (libimobiledevice's
-lockdown handshake attempts to pair; assumed, so an unmatched device is
-asked at most twice per plug-in). The matching and parsing are tested against fakes only.
+and how a device behaves that has no pair record yet: `ideviceinfo`
+without `-s` runs libimobiledevice's lockdown handshake, which attempts to
+pair, so such a device is expected to show "Trust This Computer?". That is
+intended: on the user's own iPhone it is the one-time setup, and anyone
+else who plugs a device in decides for themselves; accepting there never
+makes BlueFerry report that device, because only the configured phone's
+Bluetooth address matches. A set of devices that never matched is asked at
+most twice per plug-in (on plugging in and after about a minute), so a
+foreign device or a "Don't Trust" is not asked every minute; a Trust given
+later needs a new plug-in. BlueFerry never pairs beyond what `ideviceinfo`
+does when asked for a value. The matching and parsing are tested against
+fakes only.
 
 ## Call audio devices
 

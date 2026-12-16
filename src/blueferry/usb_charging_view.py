@@ -24,9 +24,11 @@ def title() -> str:
 def description() -> str:
     return _(
         "Shows whether the iPhone is charging while it is plugged into this "
-        "computer with a data cable. Needs libimobiledevice and “Trust This "
-        "Computer” on the iPhone once. Says nothing while the iPhone charges "
-        "anywhere else."
+        "computer with a data cable. Needs libimobiledevice. Any iPhone or iPad "
+        "plugged in that does not trust this computer yet may ask “Trust This "
+        "Computer?”: tap Trust once on your iPhone (unplug and plug in again "
+        "if you tap it after a minute); other devices are never shown. Says "
+        "nothing while the iPhone charges anywhere else."
     )
 
 

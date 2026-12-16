@@ -61,20 +61,24 @@ terminal client, Quickshell header and `blueferry phone-status` as words).
   `libimobiledevice`; Debian, Ubuntu, Fedora: `libimobiledevice-utils`) and
   a running `usbmuxd`. Without them the switch's note and `blueferry doctor`
   say so, and the feature does nothing.
-- The iPhone must trust this computer: tap **Trust** on the iPhone once when
-  you first plug it in.
-- BlueFerry shows a device's state only if its Bluetooth address equals the
-  paired iPhone's. Another iPhone or an iPad on the cable is never shown as
-  yours; when in doubt, nothing is shown.
+- While the feature is on, any iPhone or iPad plugged into this computer
+  that does not trust it yet may show **Trust This Computer?**. On your own
+  iPhone, tap **Trust** once: that is the one-time setup. Whoever else plugs
+  a device in decides for themselves.
+- Accepting on another device does not make BlueFerry show it: only the
+  paired iPhone, recognised by its Bluetooth address, counts. Another iPhone
+  or an iPad on the cable is never shown as yours; when in doubt, nothing is
+  shown.
 - While the feature is on, BlueFerry looks for Apple USB devices every
   5 seconds (a few small files in `/sys`) and runs the tools only while one
   is plugged in, about once a minute. Unplugging clears the state within
   seconds.
-- Asking a device for its Bluetooth address may show **Trust This
-  Computer?** on a device that does not trust this computer yet. BlueFerry
-  asks a device that is not your iPhone at most twice per plug-in; tap
-  **Don't Trust** on someone else's phone. If you tapped **Trust** on yours
-  only later, plug it in again.
+- A device that is not your iPhone, or whose owner tapped **Don't Trust**,
+  is asked at most twice per plug-in (on plugging in and about a minute
+  later), not every minute. If you tap **Trust** later than about a minute
+  after plugging in, unplug and plug in again.
+- The feature never pairs on its own beyond what libimobiledevice's
+  `ideviceinfo` does when it is asked for a value.
 - It says nothing while the iPhone charges anywhere else (a wall charger,
   MagSafe, another computer), nor over a charge-only cable.
 
