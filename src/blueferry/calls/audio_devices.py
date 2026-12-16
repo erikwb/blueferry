@@ -526,6 +526,8 @@ class CallAudioRouter:
         self._answered_here = False
         # The "sound stays on the iPhone" line is logged once per call.
         self._phone_logged = False
+        # The active call had call streams here at some point.
+        self._link_seen = False
         # The call ``_active_at`` and that line belong to.
         self._active_call = ""
         # Mute the call microphone stream; the choice ends with the call.
@@ -661,6 +663,7 @@ class CallAudioRouter:
         elif self._active_at is None or call_id != self._active_call:
             self._active_at = self._clock()
             self._phone_logged = False
+            self._link_seen = False
         self._active_call = call_id
         self._answered_here = active and bool(answered_here)
         if in_call and self._in_call:
@@ -795,6 +798,8 @@ class CallAudioRouter:
             self._fast_left = max(self._fast_left - 1, 0)
         changed = report != self._report
         self._report = dict(report)
+        if found and self._active_at is not None:
+            self._link_seen = True
         state = STATE_READY if found else self._without_streams()
         if state != self._state:
             self._set_state(state)
@@ -809,7 +814,13 @@ class CallAudioRouter:
             return STATE_WAITING
         if not self._phone_logged:
             self._phone_logged = True
-            if self._answered_here:
+            if self._link_seen:
+                # Seen on hardware: answered here, the sound played here for
+                # some seconds, then the link closed (moved on the iPhone).
+                log.info(
+                    "the iPhone closed the call audio link; the sound is on the iPhone"
+                )
+            elif self._answered_here:
                 # HFP expects the phone to open the audio link after an
                 # answer from the hands-free side; not seen on hardware yet.
                 log.warning(

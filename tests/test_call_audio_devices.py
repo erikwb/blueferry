@@ -570,6 +570,26 @@ def test_answered_here_without_call_audio_is_a_warning(caplog) -> None:
     assert len(warnings) == 1 and "answered on this computer" in warnings[0].getMessage()
 
 
+def test_answered_here_with_call_audio_that_ends_later_is_not_that_warning(caplog) -> None:
+    # Seen on hardware: answered here, sound here for some seconds, then the
+    # link closed. The warning said the iPhone had opened no link at all.
+    now = [0.0]
+    pipewire = FakePipeWire(_dump())
+    router, pipewire, loop, _changes = _router(pipewire=pipewire, clock=lambda: now[0])
+    caplog.set_level("INFO", logger="blueferry.calls.audio_devices")
+    router.calls_changed(True)
+    router.calls_changed(True, active=True, answered_here=True)
+    loop.fire()
+    assert router.call_audio()["state"] == STATE_READY
+    pipewire.dump = _dump(call=False)
+    now[0] = PHONE_AFTER_SEC + 1
+    loop.fire()
+    assert router.call_audio()["state"] == STATE_PHONE
+    assert not [r for r in caplog.records if r.levelname == "WARNING"]
+    lines = [r.getMessage() for r in caplog.records if "iPhone" in r.getMessage()]
+    assert lines == ["the iPhone closed the call audio link; the sound is on the iPhone"]
+
+
 def test_another_call_becoming_active_waits_and_logs_again(caplog) -> None:
     now = [0.0]
     router, _pipewire, loop, _changes = _router(
