@@ -92,6 +92,22 @@ ShellRoot {
       root.callAudio = ({})
     }
   }
+  // Replies offered when declining a call: the bridge's list with its
+  // wording, read when Settings opens while the daemon offers them and
+  // again when the saved list changes (e.g. from the command line).
+  property var quickReplies: ({})
+  property bool quickRepliesBusy: false
+  readonly property bool quickRepliesWanted: root.featuresWanted
+    && root.backendStatus.calls_quick_replies !== undefined
+  onQuickRepliesWantedChanged: root.loadQuickReplies()
+
+  function loadQuickReplies() {
+    if (root.quickRepliesWanted) backendBridge.requestLatest("quick_replies", {})
+    else {
+      backendBridge.cancelLatest("quick_replies")
+      root.quickReplies = ({})
+    }
+  }
   // Recent iPhone notifications: private, read only while the settings
   // page shows the list in a visible window, forgotten otherwise.
   property var notificationList: ({})
@@ -559,7 +575,12 @@ ShellRoot {
         // The service came back: the switches read while it was away are
         // only the local.env fallback.
         const daemonReturned = result.daemon === true && root.backendStatus.daemon !== true
+        // A changed saved list rereads the replies; when they only now
+        // become wanted, onQuickRepliesWantedChanged reads them.
+        const repliesChanged = root.quickRepliesWanted && JSON.stringify(result.calls_quick_replies)
+          !== JSON.stringify(root.backendStatus.calls_quick_replies)
         root.backendStatus = result
+        if (repliesChanged && !root.quickRepliesBusy) root.loadQuickReplies()
         if (daemonReturned && root.featuresWanted) root.loadFeatures()
         let searchedAgain = false
         if (result.contact_card_epoch !== root.contactCardEpoch) {
@@ -795,6 +816,18 @@ ShellRoot {
         root.callAudioBusy = false
         root.loadCallAudio()
         root.reload()
+      } else if (method === "quick_replies") {
+        root.quickReplies = root.quickRepliesWanted && typeof result === "object" && result !== null ? result : ({})
+      } else if (method === "save_quick_reply" || method === "remove_quick_reply") {
+        // The reply is the new list, or the unchanged one with the reason.
+        // A saved list goes into the status too, so the next status round
+        // does not read the replies a second time.
+        root.quickRepliesBusy = false
+        root.quickReplies = root.quickRepliesWanted && typeof result === "object" && result !== null ? result : ({})
+        if (root.quickReplies.saved === true && Array.isArray(root.quickReplies.replies))
+          root.backendStatus = Object.assign({}, root.backendStatus, {
+            calls_quick_replies: root.quickReplies.replies
+          })
       } else if (method === "features") {
         root.applyFeatures(result)
       } else if (method === "set_feature") {
@@ -984,6 +1017,12 @@ ShellRoot {
         root.callAudioBusy = false
         root.errorText = message || "Could not save the call audio device"
         root.loadCallAudio()
+      } else if (method === "quick_replies") {
+        root.quickReplies = ({})
+      } else if (method === "save_quick_reply" || method === "remove_quick_reply") {
+        root.quickRepliesBusy = false
+        root.errorText = message || "Could not save the replies"
+        root.loadQuickReplies()
       } else if (method === "features") {
         root.features = ({})
       } else if (method === "set_feature") {
@@ -1032,6 +1071,7 @@ ShellRoot {
         root.ancsActionsBusy = false
         root.phoneAudioBusy = false
         root.callAudioBusy = false
+        root.quickRepliesBusy = false
         root.notificationPinBusy = false
         root.notificationAppsBusy = false
         root.contactCardsBusy = false
@@ -1771,6 +1811,7 @@ ShellRoot {
           featurePending: root.featurePending
           doctor: root.doctor
           callAudio: root.callAudio
+          quickReplies: root.quickReplies
           notificationList: root.notificationList
           notificationPinError: root.notificationPinError
           notificationApps: root.notificationApps
@@ -1786,6 +1827,7 @@ ShellRoot {
                   proximityLock: root.proximityLock.busy,
                   calls: root.callsChoice.busy,
                   callAudio: root.callAudioBusy,
+                  quickReplies: root.quickRepliesBusy,
                   callHistory: root.callHistory.busy || root.missedCallPopups.busy,
                   tether: root.tetherBusy,
                   photos: root.contactPhotos.busy,
@@ -1850,6 +1892,8 @@ ShellRoot {
             if (method === "set_proximity_lock") root.proximityLock.request(args.enabled)
             if (method === "set_calls_enabled") root.callsChoice.request(args.enabled)
             if (method === "set_call_audio_device") root.callAudioBusy = true
+            if (method === "save_quick_reply" || method === "remove_quick_reply")
+              root.quickRepliesBusy = true
             if (method === "set_call_history") {
               root.callHistory.request(args.enabled)
               root.missedCallPopups.request(args.missed_call_notifications)

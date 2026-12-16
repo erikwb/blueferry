@@ -357,6 +357,47 @@ def test_settings_view_explains_an_empty_list() -> None:
     assert view.settings_view({})["supported"] is False
 
 
+# ---- the daemon's popup path ------------------------------------------------
+
+
+def test_popup_decline_with_message_uses_the_backend_and_reports_unsent(make_daemon) -> None:
+    instance = make_daemon()
+    calls: list[tuple] = []
+    announced: list[int] = []
+
+    class Operations:
+        def decline_with_message(self, call_id, text, _success, failure):
+            calls.append((call_id, text))
+            failure(DeclinedNotSentError(RuntimeError("timeout")))
+
+    instance._dbus_service = type("Service", (), {"operations": Operations()})()
+    instance.events.call_reply_failed = lambda declined=True: announced.append(declined)
+
+    instance._notification_call_action("voicecall01", "decline-message", "Later")
+
+    assert calls == [("voicecall01", "Later")] and announced == [True]
+
+
+def test_popup_reply_refused_before_declining_is_announced(make_daemon) -> None:
+    instance = make_daemon()
+    announced: list[bool] = []
+
+    class Operations:
+        def decline_with_message(self, _call_id, _text, _success, _failure):
+            raise NotReadyError("MAP session not open")
+
+    instance._dbus_service = type("Service", (), {"operations": Operations()})()
+    instance.events.call_reply_failed = lambda declined=True: announced.append(declined)
+
+    instance._notification_call_action("voicecall01", "decline-message", "Later")
+
+    assert announced == [False]
+
+
+def test_popup_replies_are_empty_while_calls_are_off(make_daemon) -> None:
+    instance = make_daemon()
+
+    assert instance._notification_quick_replies() == []
 def test_lengths_are_capped_in_one_place() -> None:
     assert view.custom_text_error("x" * view.MAX_CUSTOM_CHARS) == ""
     assert "1000" in view.custom_text_error("x" * (view.MAX_CUSTOM_CHARS + 1))

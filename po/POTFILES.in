@@ -30,6 +30,7 @@ src/blueferry/ui/plugin_cards.py
 src/blueferry/ui/companion_tools.py
 src/blueferry/ui/photos.py
 src/blueferry/ui/file_drop.py
+src/blueferry/ui/quick_replies.py
 src/blueferry/qt/controller.py
 src/blueferry/qt/tray.py
 src/blueferry/qt/tray_presenter.py
@@ -65,6 +66,8 @@ src/blueferry/tether_status.py
 src/blueferry/phone_audio_view.py
 src/blueferry/qt/qml/PhoneCard.qml
 src/blueferry/qt/qml/CallsTab.qml
+src/blueferry/qt/qml/DeclineMessageDialog.qml
+src/blueferry/qt/qml/QuickReplySettings.qml
 src/blueferry/qt/qml/NotificationsTab.qml
 src/blueferry/qt/qml/ui/ListRow.qml
 src/blueferry/phone_link_view.py

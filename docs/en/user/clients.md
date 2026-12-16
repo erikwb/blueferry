@@ -25,8 +25,9 @@ bottom in a narrow window:
   company, job title and photo, with **Call** and **Message** (opens the
   conversation with that number, or a new message).
 - **Calls**: running [phone calls](calls.md) with answer, hold/resume,
-  hang up, keypad tones (0-9, `*`, `#`) for the active call and the sound
-  switch, a dial pad that also searches your
+  hang up, **Decline with message** for a ringing call (a saved reply or
+  your own text), keypad tones (0-9, `*`, `#`) and **Mute** for the active
+  call and the sound switch, a dial pad that also searches your
   contacts by name, and the [call history](call-history.md) grouped by day,
   with All and Missed, call back and message buttons, and **Refresh from
   iPhone**. Every call asks for confirmation first.
@@ -77,7 +78,7 @@ bottom in a narrow window, and the search button finds any setting:
 | --- | --- |
 | Phone | Pairing, connection health with **Reconnect**, **Run Diagnostics** (the same checks as `blueferry doctor`; the report opens in its own dialog with a copy button), pairing report, contact sync, contact photos |
 | Notifications | Which events create popups, contacts only, [muted apps](notification-mute.md), click rules, notification content, action buttons, sync notifications with iPhone, mark read on dismiss, keeping recent notifications, quick reply from message popups |
-| Calls & Audio | Phone calls, call history, battery warning, [iPhone sound on this computer](phone-audio.md), media control |
+| Calls & Audio | Phone calls, the replies offered when declining a call (add, edit, remove; up to 5), call history, battery warning, [iPhone sound on this computer](phone-audio.md), media control |
 | Network | Opt-in [Bluetooth tethering](bluetooth-tethering.md) |
 | Security | One-time codes, away lock, local storage and its encryption, Clear History |
 | Plugins | Installed [plugins](plugins.md) with their switch, **Show Log**, **Check for Update** and **Remove**; the store, your own Git URL and the plugin lists. Every install asks first. A plugin's **Settings** open as a page of their own |
@@ -108,7 +109,9 @@ tabs:
   company, job title and photo, with **Call** and **Message** (opens the
   conversation with that number, or a new message).
 - **Calls**: [phone calls](calls.md) with a dial pad and running calls as
-  cards (answer, hold, hang up, keypad tones for the active call), and the [call history](call-history.md)
+  cards. Answer a ringing call or choose **Decline with message**. During an
+  active call you can use **Mute**, send keypad tones, put the
+  call on hold or hang up. The [call history](call-history.md) is
   grouped by day, with All and Missed. Dialing asks you to confirm the number;
   names and numbers with extensions are never converted into another number.
 - **Notifications**: the [recent iPhone notifications](notification-history.md)
@@ -135,7 +138,7 @@ System Settings:
 | --- | --- |
 | Phone | Pairing, connection health, **Run Diagnostics** (the same checks as `blueferry doctor`, shown in the window), contact sync, contact photos |
 | Notifications | Which events create popups, contacts only, click rules, notification content, action buttons, sync notifications with iPhone, mark read on dismiss, muted apps |
-| Calls & Audio | Phone calls, call history, battery warning, [iPhone sound on this computer](phone-audio.md), media control |
+| Calls & Audio | Phone calls, saved replies for declining calls, call history, battery warning, [iPhone sound on this computer](phone-audio.md), media control |
 | Network | [Bluetooth tethering](bluetooth-tethering.md), share iPhone Internet, automatic hotspot connection |
 | Security | One-time codes, away lock, local storage and its encryption, Clear History |
 | About | Version, the background service, keyboard shortcuts, Quit |
@@ -215,7 +218,7 @@ background service offers it.
 |---|---|
 | Phone | Pairing, connection health with **Reconnect**, resetting a stuck connection automatically, **Run Diagnostics**, **Sync Contacts**, contact photos |
 | Notifications | Which events create popups, contacts only, muted apps, notification content, action buttons, sync notifications with iPhone, mark read on dismiss, keeping recent iPhone notifications, and the recent notifications themselves with **Pin** / **Unpin** |
-| Calls & Audio | Phone calls with their speaker and microphone, call history and missed-call popups, battery warning, iPhone sound on this computer, media control and MPRIS |
+| Calls & Audio | Phone calls with their speaker and microphone and the replies for declining a call, call history and missed-call popups, battery warning, iPhone sound on this computer, media control and MPRIS |
 | Security | One-time codes, away lock, the local storage setting, and **Reset Local Storage…** when the saved data can't be opened |
 | About | The background service, its version and **Restart Service** |
 
@@ -291,12 +294,14 @@ Quickshell is a compact panel, so some parts stay with the other clients:
 | Companion tools | Setting up desktop helpers is a one-time job, not a panel task | Qt or GTK settings, `blueferry tools` |
 | Clearing the message history | Not offered by the terminal client either | `blueferry history-clear` |
 | Click Rules, recent calls, the calls panel (and with it switching a running call to another speaker or microphone) | Not in the Quickshell client yet | Qt, GTK or terminal client, `blueferry calls audio … --this-call` |
+| Muting this computer during a call | Needs the calls panel, which the panel does not have | Qt, GTK or terminal client, `blueferry calls mute on` / `off` |
+| Declining a ringing call with a message | Needs the calls panel; the saved replies are edited in the panel's settings | Qt, GTK or terminal client, the reply button on the ringing call's popup (comes with the ringing popup of #230), `blueferry calls decline-with-message` |
 | Contact photos, copying card entries, writing an email (mail app), opening a call hit in the recent calls | The panel's search only finds a contact to call or write; it has no recent-calls list | `blueferry contacts show --photo`; recent calls in the Qt, GTK or terminal client |
 
 The panel loads no translation catalog, so its own labels are English.
 Texts that come from the shared BlueFerry code, such as the reconnect hint,
-the restart notice, the notification placeholder, the pin and mute texts or
-the volume level, follow your language.
+the restart notice, the notification placeholder, the pin and mute texts,
+the volume level or the checks for saved replies, follow your language.
 
 ## Terminal (TUI)
 
@@ -397,6 +402,18 @@ keypad tones, for example to a phone menu, unless a text field has the
 focus; the panel shows them as "Sent: …". The keypad tone field sends a
 whole sequence such as a PIN. Typing a name in the number field suggests the
 phone numbers of matching contacts. A call is always confirmed first.
+
+Once an active call's audio is there, **Mute** (or `m` outside text
+fields) mutes this computer's microphone for that call only; the button
+then reads **Unmute**. A single ringing call whose caller has a number gets
+**Decline with message**: pick a saved reply with the arrow keys and Enter,
+or choose **Own text…** and type up to 1000 characters. The call is
+declined and the text goes to the caller like any sent message. If sending
+fails, the panel says so; the call stays declined. The saved replies are
+edited in Settings › Calls & Audio › **Replies when declining a call**:
+Enter on a reply loads it into the field for **Save**, **Remove** or
+**Cancel**, and **Add reply** stores the field as a new reply (at most 5,
+one line of up to 160 characters each).
 
 **Recent calls** (`h`) are grouped by day; `m` shows only missed calls and
 `s` (or **Refresh from iPhone**) reads the iPhone's list again. Enter or
