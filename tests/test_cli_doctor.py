@@ -571,3 +571,26 @@ def test_doctor_reports_usb_charging_off_without_looking_for_tools(monkeypatch, 
     CliRunner().invoke(cli.app, ["doctor"])
 
     assert "Charging state over USB: off" in caplog.text
+
+
+def test_running_backend_status_keeps_the_known_keys_too(monkeypatch) -> None:
+    # Known status keys (phone_usb_charging) must reach the checks, not only
+    # the extras the status model does not know.
+    from types import SimpleNamespace
+
+    from blueferry import bus
+    from blueferry.models import BackendStatus
+
+    status = BackendStatus.from_dict({
+        "phone_usb_charging": "matched", "le_flap_count": 2,
+    })
+    monkeypatch.setattr(
+        bus, "get_session_bus", lambda: SimpleNamespace(name_has_owner=lambda _name: True),
+    )
+    monkeypatch.setattr(
+        cli, "_backend_client",
+        lambda: SimpleNamespace(status=lambda check_compatibility=True: status),
+    )
+    found = cli._running_backend_status()
+    assert found["phone_usb_charging"] == "matched"
+    assert found["le_flap_count"] == 2
