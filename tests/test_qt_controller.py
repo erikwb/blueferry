@@ -1566,6 +1566,71 @@ def test_keypad_tones_are_cleaned_sent_to_the_call_and_clear_the_draft():
     assert controller.callTonesDraft == "" and drafts == ["12*#", ""]
 
 
+def test_call_audio_devices_are_read_saved_and_switched_per_call(monkeypatch):
+    from blueferry.models import CallsSnapshot
+
+    class AudioBackend:
+        def __init__(self):
+            self.requests = []
+
+        def call_audio_devices(self):
+            self.requests.append(("devices",))
+            return {"outputs": [{"name": "alsa_output.a50", "description": "A50"}],
+                    "inputs": [], "output": "", "input": ""}
+
+        def set_call_audio_device(self, direction, name):
+            self.requests.append(("save", direction, name))
+            return {"calls_audio_output": name, "calls_audio_input": ""}
+
+        def set_call_audio_device_for_call(self, direction, name):
+            self.requests.append(("call", direction, name))
+
+        def calls(self):
+            return CallsSnapshot()
+
+    backend = AudioBackend()
+    controller = BridgeController(backend=backend, setup=object(), subscribe=False, autostart=False)
+    monkeypatch.setattr(
+        controller,
+        "_run",
+        lambda operation, on_done=None, *_args, **_kwargs: (
+            on_done(operation()) if on_done is not None else operation()
+        ),
+    )
+    devices_changed = []
+    controller.callAudioDevicesChanged.connect(lambda: devices_changed.append(True))
+
+    controller.loadCallAudioDevices()  # an older or calls-off daemon: nothing is read
+    assert backend.requests == []
+
+    controller._status = {"calls_enabled": True, "calls_audio_output": "", "calls_audio_input": ""}
+    controller.loadCallAudioDevices()
+    controller.loadCallAudioDevices()
+    assert controller.callAudioDevices["outputs"][0]["name"] == "alsa_output.a50"
+    assert devices_changed == [True]  # an unchanged list is not announced again
+
+    controller.setCallAudioDevice("output", "alsa_output.a50")
+    assert controller.status["calls_audio_output"] == "alsa_output.a50"
+    settings = controller.callAudioSettingsView(controller.status, controller.callAudioDevices)
+    assert settings["rows"][0]["index"] == 1
+
+    controller.setCallAudioDeviceForCall("input", "")
+    assert backend.requests[-1] == ("call", "input", "")
+
+    # A call with audio starts: its switch gets fresh device lists.
+    backend.requests.clear()
+    controller._apply_calls(CallsSnapshot.from_dict({"state": "ready", "calls": [
+        {"call_id": "voicecall01", "state": "active"},
+    ], "audio": {"state": "ready", "output": {"stream": True, "description": "A50",
+                                               "selected": "alsa_output.a50"}}}))
+    assert backend.requests == [("devices",)]
+    view = controller.callAudioView(controller.phoneCallAudio, controller.callAudioDevices)
+    assert view["rows"][0]["using"] == "In use: A50"
+    controller._calls_unavailable()
+    assert controller.phoneCallAudio == {}
+    assert controller.callAudioView({}, {})["supported"] is False
+
+
 def test_keypad_clicks_go_to_the_active_call_in_order(monkeypatch):
     from blueferry.models import CallsSnapshot
 
@@ -2940,6 +3005,10 @@ class _CardBackend:
                  "phones": [{"kind": "mobile", "label": "", "value": "+1 555 0001",
                              "number": "+15550001"}]}, b"\x89PNG photo")
 
+    def contact_card_photos(self, ids):
+        self.photo_reads = [*getattr(self, "photo_reads", []), list(ids)]
+        return {key: b"\x89PNG row" for key in ids if key == "c1"}
+
     def search(self, query, limit):
         self.searches.append((query, limit))
         return {"query": query, "limit": limit, "messages": {"total": 1, "results": [
@@ -2985,6 +3054,58 @@ def test_contacts_are_read_while_watched_and_the_card_photo_is_served(monkeypatc
 
     controller.watchContacts(False)
     assert controller.contacts["rows"] == [] and controller.contactCard["open"] is False
+
+
+def test_loading_another_contact_preserves_the_first_photo_url(monkeypatch):
+    class TwoContacts(_CardBackend):
+        def contact_cards(self, offset=0, limit=150, query=""):
+            page = super().contact_cards(offset, limit, query)
+            page["contacts"].append({**page["contacts"][0], "id": "c2", "name": "Grace"})
+            return {**page, "total": 2}
+
+        def contact_card_photos(self, ids):
+            return {key: key.encode() for key in ids}
+
+    controller = _inline_controller(monkeypatch, TwoContacts())
+    controller._status = {**_card_status(), "contact_photos": True, "contact_photo_revision": 1}
+    controller.statusChanged.emit()
+    controller.watchContacts(True)
+    controller.requestContactPhotos(["c1"])
+    url = controller.contactRowPhoto("c1")
+    assert url
+    controller.requestContactPhotos(["c2"])
+    assert controller.contactRowPhoto("c2")
+    assert controller.contactRowPhoto("c1") == url
+
+
+def test_contact_list_row_photos_are_served_by_card_id(monkeypatch):
+    backend = _CardBackend()
+    controller = _inline_controller(monkeypatch, backend)
+    controller._status = {**_card_status(), "contact_photos": True, "contact_photo_revision": 1}
+    controller.statusChanged.emit()
+    controller.watchContacts(True)
+    assert controller.contactRowPhoto("c1") == ""
+    revision = controller.contactPhotoRevision
+    controller.requestContactPhotos(["c1", "nobody"])
+    assert backend.photo_reads == [["c1"]], "only listed rows with a photo"
+    url = controller.contactRowPhoto("c1")
+    assert url.startswith("image://blueferry-avatar/") and controller.contactPhotoRevision > revision
+    from blueferry.qt.avatars import address_from_id
+
+    key = address_from_id(url.split("image://blueferry-avatar/", 1)[1])
+    assert controller.avatar_bytes(key) == b"\x89PNG row"
+    assert controller.avatar_bytes("contact-row:c2") is None
+
+    # Turning photos off drops them for the provider too.
+    controller._status = {**controller._status, "contact_photos": False}
+    controller.statusChanged.emit()
+    assert controller.contactRowPhoto("c1") == "" and controller.avatar_bytes(key) is None
+    controller._status = {**controller._status, "contact_photos": True}
+    controller.statusChanged.emit()
+    controller.requestContactPhotos(["c1"])
+    assert controller.avatar_bytes(key) == b"\x89PNG row"
+    controller.watchContacts(False)
+    assert controller.avatar_bytes(key) is None
 
 
 @pytest.mark.parametrize("status", [
