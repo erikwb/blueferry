@@ -28,19 +28,7 @@ flowchart LR
   Bluetooth-Classic-Verbindung steht, und bringt es online (iOS macht das
   nicht von selbst).
 - Zeigt bei einem eingehenden Anruf eine Desktop-Mitteilung mit **Answer**
-  und **Decline**, bei einem Anrufer mit Nummer zusätzlich einen Knopf zum
-  Ablehnen mit Nachricht (siehe
-  [Ablehnen mit Nachricht](#ablehnen-mit-nachricht)). Sie schließt sich,
-  sobald es nicht mehr klingelt.
-- Während eines Gesprächs (hier oder am iPhone angenommen, oder ein
-  ausgehender Anruf, sobald er verbunden ist) bleibt eine Mitteilung
-  stehen: **Call with** und der Anrufer, die Startzeit („since 15:14“) und
-  **Hang up**. Beim Halten steht dort **On hold**. Wer die Mitteilung
-  schließt, beendet damit nie den Anruf; sie bleibt zu, bis der Anruf
-  gehalten oder fortgesetzt wird. Endet der Anruf, verschwindet sie. Mit
-  `BLUEFERRY_SHOW_NOTIFICATION_CONTENT=false` zeigt sie keinen Anrufer;
-  ein Wechsel auf **No notifications** schließt offene Anruf-Mitteilungen
-  sofort.
+  und **Decline**. Sie schließt sich, sobald es nicht mehr klingelt.
 - Der Qt- und der GTK-Client zeigen laufende Anrufe als Karten im Tab
   **Calls** (annehmen, halten/fortsetzen, auflegen und, solange ein Anruf
   aktiv ist, Tastentöne: jede Taste des Wählfelds und jede außerhalb eines
@@ -48,15 +36,7 @@ flowchart LR
   „Sent: …“; ein Feld für Tastentöne mit **Send Tones** nimmt ganze Folgen
   wie eine PIN), der
   Terminal-Client ein Anruf-Panel (`c`: annehmen, halten/fortsetzen, auflegen, Tastentöne,
-  Kontaktvorschläge) und die CLI die Befehlsgruppe `calls`. Läuft ein
-  angenommener Anruf, zeigen die Karten, das Panel und `blueferry calls`
-  seine Dauer (`2:05`, ab einer Stunde `1:02:05`), gezählt ab dem Annehmen
-  hier oder am iPhone (oder sobald die Gegenseite abnimmt), nicht ab dem
-  ersten Klingeln. Die Desktop-Mitteilung nennt nur die Startzeit: Würde sie
-  jede Sekunde erneuert, zeigten manche Mitteilungsdienste sie jedes Mal neu
-  an oder legten jede Änderung im Verlauf ab. Startet das Backend während
-  eines Anrufs neu und meldet oFono keine Startzeit, beginnt die Dauer wieder
-  bei 0:00.
+  Kontaktvorschläge) und die CLI die Befehlsgruppe `calls`:
 
   ```bash
   blueferry calls                 # Zustand und laufende Anrufe
@@ -178,12 +158,17 @@ WirePlumber nicht läuft.
 
 ## Mikrofon im Anruf stummschalten
 
-Sobald das Gesprächsaudio verbunden ist, schaltet `blueferry calls mute on`
-das Mikrofon für den Anruf stumm. Mit `blueferry calls audio` prüfst du den
-von PipeWire gemeldeten Zustand. Mit `blueferry calls mute off` hebst du die
-Stummschaltung auf. Andere Anwendungen können weiterhin aufnehmen.
-Die Stummschaltung bleibt beim erneuten Verbinden und beim Wechsel
-zwischen Anrufen bestehen, bis der letzte Anruf endet.
+**Stumm** in der Anrufansicht des Qt-, GTK- und Terminal-Clients (im
+Anruf-Panel des Terminals auch die Taste `m`, oder
+`blueferry calls mute on|off`) schaltet das Mikrofon dieses Computers nur für
+den laufenden Anruf stumm: Die Gegenseite hört nichts, andere Anwendungen
+nehmen weiter vom Mikrofon auf. Die Stummschaltung endet, wenn kein Anruf
+mehr übrig ist (bei einem gehaltenen oder wartenden Anruf gilt sie dort
+weiter); der nächste Anruf beginnt mit Ton. Bricht das Gesprächsaudio während
+des Anrufs ab und kommt wieder (eine neue Freisprech-Audioverbindung), bleibt
+es stumm. Der Knopf wirkt, sobald das Gesprächsaudio da ist (einige Sekunden
+nach dem Annehmen), und zeigt, was PipeWire meldet: Scheitert das
+Stummschalten, bleibt er auf **Stumm**.
 
 BlueFerry schaltet dazu den Audio-Stream des Anrufs in PipeWire mit `pw-cli`
 (Teil von PipeWire) stumm, nicht das Mikrofon selbst. Hebst du die
@@ -239,17 +224,12 @@ und erscheint in der Unterhaltung.
 - Der Qt-, GTK- und Terminal-Client bieten in der Anrufansicht beim Klingeln
   **Decline with message** an: eine gespeicherte Antwort wählen oder einen
   eigenen Text schreiben.
-- Die Mitteilung eines klingelnden Anrufs bekommt einen zusätzlichen Knopf.
-  Mitteilungsserver mit Antwortfeld (KDE Plasma) zeigen **Reply…** für einen
-  eigenen Text, andere die erste gespeicherte Antwort.
 - Nur Anrufe mit Nummer bekommen diese Wahl; unterdrückte oder unbekannte
   Anrufer lassen sich nur ablehnen.
 - Ohne Nachrichten-Verbindung wird der Anruf nicht abgelehnt, und BlueFerry
   sagt warum. Scheitert das Senden erst nach dem Ablehnen, meldet BlueFerry
   das; der Anruf bleibt abgelehnt. Ein eigener Text darf bis zu 1000 Zeichen
   haben.
-  Kam die Ablehnung aus der Mitteilung, meldet eine kurze Mitteilung beide
-  Fälle.
 - Die gespeicherten Antworten bearbeitest du in den Einstellungen unter
   **Calls & Audio**: bis zu 5 Zeilen mit je höchstens 160 Zeichen. Bis du sie
   änderst, stehen drei englische Antworten bereit (übersetzt, wo es eine
