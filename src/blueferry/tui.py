@@ -1615,6 +1615,8 @@ class BlueFerryApp(App[None]):
             notice = self.query_one("#notice-bar", Static)
         except NoMatches:
             return
+        values = self.state.status.to_dict()
+        recovery = reconnect_view(values)
         notice.display = True
         if self.state.error:
             # Backend errors may quote phone or contact text: never markup.
@@ -1623,6 +1625,12 @@ class BlueFerryApp(App[None]):
         elif self.state.notice:
             notice.update(Text(_one_line(f"✓  {self.state.notice}")))
             notice.set_classes("success")
+        elif recovery.attention:
+            hint = recovery.hint
+            if recovery.offered and values.get("bluez_unresponsive") is not True:
+                hint += "  ·  b Reconnect"
+            notice.update(Text(_one_line(hint)))
+            notice.set_classes("warn")
         elif self.state.status.extra.get("le_bond_suspect") is True:
             notice.update(
                 "!  iPhone notifications keep failing to connect; the "
@@ -1964,7 +1972,7 @@ class BlueFerryApp(App[None]):
         if isinstance(self.focused, Input | TextArea):
             return
         view = reconnect_view(self.state.status.to_dict())
-        if not view.offered:
+        if not view.offered or self.state.status.extra.get("bluez_unresponsive") is True:
             self.notify(view.hint, severity="information", markup=False)
             return
         self._reconnect()

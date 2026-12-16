@@ -536,6 +536,7 @@ ModalScreen {
 
 #options-dialog {
     width: 96;
+    max-width: 98%;
     height: 90%;
 }
 
@@ -555,6 +556,24 @@ ModalScreen {
 .options-group {
     height: auto;
     margin-bottom: 1;
+}
+
+#options-reconnect-row {
+    background: #172b49;
+    padding: 0 1;
+}
+
+#options-reconnect-hint {
+    min-height: 3;
+    content-align-vertical: middle;
+}
+
+#options-reconnect-row.attention {
+    background: #403313;
+}
+
+#options-reconnect-row.attention .options-action-text {
+    color: #fde68a;
 }
 
 .options-section {

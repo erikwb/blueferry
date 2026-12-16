@@ -71,6 +71,7 @@ ShellRoot {
   property var featurePending: ({})
   property bool restartBusy: false
   property bool reconnectBusy: false
+  readonly property var recovery: backendStatus.reconnect_view || ({})
   property bool syncContactsBusy: false
   property string contactsSyncNotice: ""
   property var doctor: ({})
@@ -1234,7 +1235,8 @@ ShellRoot {
           FerryLabel {
             ferryTheme: theme
             text: root.backendStatus.map ? "iPhone connected"
-              : setupController.configured ? "Connecting" : "Set up iPhone"
+              : !setupController.configured ? "Set up iPhone"
+              : root.recovery.attention ? "iPhone offline" : "Connecting"
             color: theme.windowText
           }
         }
@@ -1276,6 +1278,39 @@ ShellRoot {
             color: Qt.rgba(theme.urgent.r, theme.urgent.g, theme.urgent.b, 0.12)
             border.color: theme.urgent
             radius: theme.controlRadius
+          }
+        }
+
+        Rectangle {
+          id: reconnectBanner
+          objectName: "reconnectBanner"
+          Layout.fillWidth: true
+          implicitHeight: recoveryRow.implicitHeight + theme.scaled(16)
+          visible: !root.phoneSettingsVisible && setupController.configured
+            && root.recovery.attention === true
+          color: theme.control
+          radius: theme.controlRadius
+          RowLayout {
+            id: recoveryRow
+            anchors.fill: parent
+            anchors.margins: theme.scaled(8)
+            FerryLabel {
+              ferryTheme: theme
+              Layout.fillWidth: true
+              wrapMode: Text.Wrap
+              color: theme.warning
+              text: root.recovery.hint || ""
+            }
+            FerryButton {
+              id: reconnectNow
+              objectName: "reconnectNow"
+              ferryTheme: theme
+              visible: root.recovery.offered === true && root.backendStatus.bluez_unresponsive !== true
+              enabled: !root.reconnectBusy
+              highlighted: true
+              text: root.reconnectBusy ? "Reconnecting…" : "Reconnect"
+              onClicked: phoneSettingsPage.operationRequested("reconnect_phone", {})
+            }
           }
         }
 

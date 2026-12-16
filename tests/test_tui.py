@@ -1263,6 +1263,8 @@ def test_b_reconnects_the_iphone_and_reports_the_result() -> None:
         app.notify = notify  # type: ignore[method-assign]
         async with app.run_test(size=(120, 36)) as pilot:
             await _wait_for_threads(app, pilot, 2)
+            notice = await _wait_for_static_text_containing(app, pilot, "#notice-bar", "b Reconnect")
+            assert "9 min" in notice.render().plain
             app.set_focus(None)
             await pilot.press("b")
             for _ in range(50):

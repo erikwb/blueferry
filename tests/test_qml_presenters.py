@@ -1202,10 +1202,20 @@ def _find(window, name):
     return obj
 
 
+def _wait_for_settings_page(page):
+    # Kirigami temporarily disables every control during a full-width page push.
+    deadline = time.monotonic() + 2
+    while not page.isEnabled() and time.monotonic() < deadline:
+        QTest.qWait(10)
+    assert page.isEnabled()
+
+
 def _settings_object(window, name):
     """Find a control on the settings page, opening the category that holds it."""
     obj = _find(window, name)
     page = window.findChild(QObject, "phoneSettingsPage")
+    if page is not None and page.isVisible():
+        _wait_for_settings_page(page)
     if obj is None and page is not None:
         for category in SETTINGS_CATEGORIES:
             page.setProperty("category", category)
@@ -1260,6 +1270,8 @@ def test_qt_pairing_checkbox_reaches_the_helper(
         bridge.setupLoadedChanged.emit()
         QGuiApplication.processEvents()
         checkbox = _settings_object(window, "explicitPairingCheckBox")
+        assert not checkbox.property("visible")
+        _click_control(window, _settings_object(window, "pairingOptions"))
         assert checkbox.property("checked") is not explicit
         _click_control(window, checkbox)
         assert checkbox.property("checked") is explicit
@@ -1636,6 +1648,22 @@ def test_optional_phone_status_indicator_appears_only_with_known_values(
     # The Loader releases its item with deleteLater().
     QGuiApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     assert window.findChild(QObject, "phoneStatusIndicator") is None
+
+
+def test_qt_first_run_opens_phone_setup_and_back_returns_to_categories(qml_engine, settings_window):
+    window, bridge = settings_window
+    window.resize(420, 600)
+    bridge.setProperty("setupLoaded", True)
+    QGuiApplication.processEvents()
+    page = window.property("iphoneSettingsPage")
+    _wait_for_settings_page(page)
+    assert page.property("narrow") and page.property("drilled")
+    assert page.property("category") == "phone"
+    _evaluate(qml_engine, "testWindow.pageStack.goBack()")
+    assert not page.property("drilled")
+    assert window.property("iphoneSettingsPage") == page
+    _evaluate(qml_engine, "testWindow.pageStack.goBack()")
+    assert window.property("iphoneSettingsPage") is None
 
 
 def test_phone_settings_first_run_and_reopening_keep_the_page_alive(qml_engine, settings_window):
@@ -2603,6 +2631,8 @@ def test_quickshell_pairing_checkbox_reaches_the_helper(
         quickshell_setup.setProperty("targetSaved", replace)
         quickshell_setup.setProperty("configuredMac", "OLD" if replace else "")
         checkbox = _settings_object(page, "explicitPairingCheckBox")
+        assert not checkbox.property("visible")
+        _click_control(window, _settings_object(page, "pairingOptions"))
         assert checkbox.property("checked") is not explicit
         _click_control(window, checkbox)
         assert checkbox.property("checked") is explicit
@@ -4174,6 +4204,16 @@ Item {
       root.selectedThreadKey = "";
       keyClick(Qt.Key_Up);
       compare(root.selectedThreadKey, "thread:19", "Up starts at the last thread");
+      const recovery = {available: true, offered: true, attention: true, hint: "Waiting"};
+      root.backendStatus = {daemon: true, reconnect_view: recovery};
+      wait(50);
+      verify(reconnectBanner.visible && reconnectNow.visible);
+      mouseClick(reconnectNow, reconnectNow.width / 2, reconnectNow.height / 2);
+      verify(root.reconnectBusy && !reconnectNow.enabled);
+      root.backendStatus = {daemon: true, reconnect_view: recovery, bluez_unresponsive: true};
+      verify(reconnectBanner.visible && !reconnectNow.visible);
+      root.backendStatus = {daemon: true};
+      verify(!reconnectBanner.visible);
       console.log("BLUEFERRY_THREAD_NAVIGATION_OK");
     }
   }
@@ -5646,6 +5686,7 @@ def _open_category(qml_engine, window, category):
     _evaluate(qml_engine, "testWindow.openPhoneSettings()")
     QGuiApplication.processEvents()
     page = window.findChild(QObject, "phoneSettingsPage")
+    _wait_for_settings_page(page)
     QMetaObject.invokeMethod(page, "open", Q_ARG("QVariant", category))
     QGuiApplication.processEvents()
     return page
@@ -7378,6 +7419,26 @@ def _quickshell_features(**items):
         for name, (value, running, source) in items.items()
     })
     return features_reply(state)
+
+
+def test_quickshell_settings_navigation_and_confirmation(qml_engine, quickshell_setup):
+    page, _calls, close = _quickshell_settings_page(qml_engine, quickshell_setup, {"daemon": True})
+    window = page.window()
+    window.resize(720, 480)
+    page.setWidth(720)
+    page.setHeight(480)
+    scroll = page.findChild(QObject, "settingsScroll")
+    try:
+        for category, index in (("notifications", 1), ("phone", 0), ("about", 4)):
+            _click_control(window, _visual_find(page, f"jump_{category}Category"))
+            assert scroll.property("activeSection") == index
+        quickshell_setup.setProperty("pairingConfirmationPending", True)
+        QTest.qWait(60)
+        confirmation = page.findChild(QObject, "pairingConfirmation")
+        assert confirmation.isVisible()
+        assert _scene_y(scroll) <= _scene_y(confirmation) < window.height() - 60
+    finally:
+        close()
 
 
 def test_quickshell_settings_follow_the_other_clients_categories(qml_engine, quickshell_setup):

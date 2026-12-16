@@ -4,6 +4,14 @@
 
 ### Added
 
+- GTK, Qt and Quickshell guide you through finding an iPhone and checking
+  the pairing code. Expand **Pairing Options** for adapter-specific choices.
+  Qt gives Settings the whole window. Quickshell keeps categories in reach
+  while you scroll.
+- When the service pauses automatic retries, all four clients show the
+  next attempt and a way to reconnect from the main screen. In the terminal,
+  press **b** outside a text field.
+
 - **Find a conversation** filters the GTK, Qt and Quickshell inbox by name,
   recipient or latest message. Enter opens the first match. Chats group
   messages by day, and Quickshell now shows long messages in full.

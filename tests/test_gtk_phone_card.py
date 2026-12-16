@@ -76,6 +76,9 @@ class FakeClient:
 
         self.calls.append(("status", loaded, failed))
 
+    def reconnect_phone_async(self, on_ok, on_err):
+        self.calls.append(("reconnect", on_ok, on_err))
+
     def now_playing_async(self, on_ok, on_err=None):
         self.calls.append(("media", on_ok, on_err))
 
@@ -328,6 +331,21 @@ def _exercise_layout():
     card = window.phone_card
     assert card.name_label.get_label() == "<b>Test</b> iPhone"  # verbatim, no markup
     assert card.connection_label.get_label() == "Connected"
+    assert not window._recovery.get_revealed()
+    waiting = dict(daemon=True, phone_reconnect_state="waiting",
+                   phone_reconnect_paused=True, phone_reconnect_next_in_sec=240)
+    _client.answer_status(waiting)
+    assert window._recovery.get_revealed()
+    assert "4 min" in window._recovery.get_title()
+    assert window._recovery.get_button_label() == "Reconnect"
+    window._recovery.emit("button-clicked")
+    window._recovery.emit("button-clicked")
+    assert _client.names().count("reconnect") == 1
+    _client.take("reconnect")[1]("started")
+    _client.answer_status({**waiting, "bluez_unresponsive": True})
+    assert not window._recovery.get_button_label()
+    _client.answer_status({**CALLS_READY, "phone_reconnect_state": "connected"})
+    assert not window._recovery.get_revealed()
     assert card.get_orientation() == Gtk.Orientation.HORIZONTAL
     window.destroy()
 

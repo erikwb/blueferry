@@ -39,14 +39,13 @@ QtObject {
   }
 
   function pendingIphoneSetupText() {
-    var tasks = pendingIphoneSetupTasks().join("\n• ")
-    var instructions = "After approving “Allow System Notifications,” you may need to return to the Bluetooth device list and reopen this computer before the other settings appear."
-    var text = configured
-      ? instructions + "\n• " + tasks
-      : "On the iPhone open Settings → Bluetooth, tap ⓘ next to this computer, then finish the settings below. " + instructions + "\n• " + tasks
-    var verified = backendStatus.verified_iphone_setup || []
+    const tasks = pendingIphoneSetupTasks()
+    if (!tasks.length) return ""
+    let text = "On your iPhone, open Settings → Bluetooth and tap ⓘ next to this computer."
+      + "\n• " + tasks.join("\n• ")
+    const verified = backendStatus.verified_iphone_setup || []
     if (notificationsSupported && verified.indexOf("notification-access") < 0)
-      text += "\n\nWithout System Notification access, group texts appear as individual conversations with their sender."
+      text += "\n\nAfter allowing notifications, reopen this computer in the Bluetooth list if a switch is missing. Notification access keeps group texts together."
     return text
   }
 }

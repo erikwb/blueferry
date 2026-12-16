@@ -13,6 +13,12 @@ recipient, or the latest message and its sender. Press Enter to open the
 first match. Typing in the filter leaves the current reply intact. Use
 [global search](search.md) to find an older message.
 
+When a paired iPhone goes offline, BlueFerry retries automatically. If the
+service pauses retries, the main window shows when it will try again.
+Choose **Reconnect** to try sooner. In the terminal, press `b` outside
+a text field. If the computer's Bluetooth service stops responding,
+BlueFerry shows recovery instructions instead.
+
 ## GTK (GNOME and similar)
 
 `blueferry-gtk` is a GTK4/libadwaita app for GNOME, Cinnamon, and similar
@@ -219,8 +225,10 @@ client still handles pairing, messages, and preferences.
 ### Settings
 
 **iPhone settings** has the same categories as the Qt, GTK and terminal
-settings, one below the other. A setting appears only when the running
-background service offers it.
+settings, one below the other. Use the category bar at the top to jump
+between sections. In narrow windows, pick a category from the menu next to
+**Messages**. A setting appears only when the running background service
+offers it.
 
 | Category | What you find there |
 |---|---|

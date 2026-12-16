@@ -323,6 +323,8 @@ Kirigami.ApplicationWindow {
             if (root.bridge.setupLoaded && !root.bridge.configured && !root.firstRunRedirected) {
                 root.firstRunRedirected = true
                 root.openPhoneSettings()
+                const page = iphonePageLoader.item as SettingsPage
+                if (page) page.open("phone")
             }
         }
 
@@ -371,6 +373,14 @@ Kirigami.ApplicationWindow {
     ToneShortcut { key: "*" }
     ToneShortcut { key: "#" }
 
+    // Settings has its own navigation. Keep the inbox out of its sidebar.
+    pageStack.defaultColumnWidth: root.width
+    Binding {
+        target: root.pageStack.globalToolBar
+        property: "showNavigationButtons"
+        when: root.iphoneSettingsPage !== null
+        value: Kirigami.ApplicationHeaderStyle.NoNavigationButtons
+    }
     pageStack.initialPage: messagesPage
 
     // Files dragged anywhere onto the window go to a "Send to…" target
@@ -700,6 +710,7 @@ Kirigami.ApplicationWindow {
                         Kirigami.Action {
                             objectName: "reconnectAction"
                             visible: root.bridge.status.bluez_unresponsive !== true
+                                && root.bridge.reconnect.offered === true
                             text: qsTr("Reconnect")
                             icon.name: "view-refresh"
                             onTriggered: root.bridge.reconnectPhone()

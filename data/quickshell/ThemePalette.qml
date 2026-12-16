@@ -18,7 +18,7 @@ QtObject {
     ? baseColor(["accent", "blue", "color4"], fallbackPalette.highlight)
     : fallbackPalette.highlight
   readonly property color urgent: quattroActive
-    ? baseColor(["red", "color1"], fallbackPalette.text)
+    ? baseColor(["red", "color1"], foreground)
     : fallbackPalette.text
   readonly property color warning: quattroActive
     ? baseColor(["yellow", "orange"], urgent)
