@@ -22,9 +22,8 @@ from blueferry.plugin_api.manifest import ManifestError
 from blueferry.plugin_api.service import CardService, PhoneBatteryService
 from blueferry.plugin_api.testing import FakeHost, ScriptedTransport, inline_service, manifest
 
-# The minor that introduced the capability; the tests follow it, so a
-# renumbering touches only this line and the constants' history comment.
-SINCE = API_MINOR
+# Check the published contract even when the SDK later advances.
+SINCE = 7
 
 
 def _manifest(capabilities: str = "battery;card;"):
@@ -34,7 +33,18 @@ def _manifest(capabilities: str = "battery;card;"):
 
 
 class _Charging(PhoneBatteryService, CardService):
-    pass
+    def card_items(self):
+        return [sf.CardItem("buds", "Earbuds", glance="60 %")]
+
+
+def test_api_17_keeps_accessory_glances_separate_from_phone_battery() -> None:
+    service, _now = _service()
+    host = FakeHost(service)
+    service.set_phone_battery(83, charging=True)
+    assert host.phone_battery().percent == 83
+    assert [item.glance for item in host.glances()] == ["60 %"]
+    service.clear_phone_battery()
+    assert [item.glance for item in host.glances()] == ["60 %"]
 
 
 def _service(now: list[float] | None = None):

@@ -253,6 +253,19 @@ def test_a_reply_arriving_after_disabling_is_not_used() -> None:
     assert host.reading is None
 
 
+def test_change_during_failed_read_still_fetches_the_new_value_once() -> None:
+    host, bus, *_rest = _host()
+    bus.owner(FIRST.bus_name, PLUGIN_OWNER)
+    bus.signal(sender=PLUGIN_OWNER)
+    bus.signal(sender=PLUGIN_OWNER)
+    _destination, _method, _reply_handler, failed = bus.calls.pop()
+    failed(TimeoutError())
+    assert len(bus.calls) == 1
+    bus.answer(_reply(61))
+    assert host.reading.percent == 61
+    assert bus.calls == []
+
+
 def test_signals_are_coalesced_and_bounded() -> None:
     host, bus, _timers, now, _changes, _state = _host()
     bus.owner(FIRST.bus_name, PLUGIN_OWNER)

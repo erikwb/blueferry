@@ -344,6 +344,8 @@ class PluginPhoneBattery:
                 return
             name = getattr(error, "get_dbus_name", lambda: "")() or type(error).__name__
             log.info("could not read the battery from the plugin: %s", name)
+            if self._again:
+                self._fetch()
 
         # On the verified unique name: a name handover cannot slip in values.
         self._call(
