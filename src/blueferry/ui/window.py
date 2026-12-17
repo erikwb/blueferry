@@ -46,6 +46,8 @@ from blueferry.ui.status import SettingsDialog
 from blueferry.ui.ui_state import EXTRAS_EXPANDED, UiState
 
 COMPACT_WIDTH = "max-width: 650px"
+# Below this the phone card's parts do not fit on one line with their text.
+TWO_ROW_WIDTH = "max-width: 1100px"
 
 
 class MainWindow(Adw.ApplicationWindow):
@@ -225,8 +227,16 @@ class MainWindow(Adw.ApplicationWindow):
         toolbar.add_bottom_bar(self.switcher_bar)
         self.set_content(toolbar)
 
+        # Medium (the default size, half a screen): the card puts now
+        # playing on a second line instead of cutting every label short.
+        two_rows = Adw.Breakpoint.new(Adw.BreakpointCondition.parse(TWO_ROW_WIDTH))
+        two_rows.add_setter(self.phone_card, "orientation", Gtk.Orientation.VERTICAL)
+        two_rows.add_setter(self.phone_card, "spacing", 6)
+        self.add_breakpoint(two_rows)
+
         # Narrow: the conversations collapse, the switcher moves to the
         # bottom, and the card and Calls tab stack their parts vertically.
+        # Added last, so it wins over the medium breakpoint when both match.
         compact = Adw.Breakpoint.new(Adw.BreakpointCondition.parse(COMPACT_WIDTH))
         compact.add_setter(self.messages.split_view, "collapsed", True)
         compact.add_setter(self.messages.back_button, "visible", True)

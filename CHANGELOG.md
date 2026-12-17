@@ -268,6 +268,9 @@
 
 ### Fixed
 
+- GTK: at the default window size and other medium widths the phone card
+  puts now playing on a second line instead of cutting the battery, signal
+  and network labels down to one character.
 - Catching up on missed messages: the log line now says how many entries
   the iPhone returned, for how many hours back, and how many of them were
   usable. "0 listed" alone did not tell an empty answer from the phone
