@@ -248,6 +248,11 @@
 
 ### Fixed
 
+- Catching up on missed messages: the log line now says how many entries
+  the iPhone returned, for how many hours back, and how many of them were
+  usable. "0 listed" alone did not tell an empty answer from the phone
+  from entries BlueFerry could not place (#280).
+
 - Optional phone calls: ignore an oFono `StartTime` without a UTC offset on
   Python 3.15, whose `strptime` `%z` now accepts a missing offset. This also
   fixes the test suite and the RPM `%check` on Fedora 45.
