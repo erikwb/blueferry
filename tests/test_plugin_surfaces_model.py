@@ -238,3 +238,59 @@ def test_stop_drops_a_pending_reload() -> None:
     assert work.timers[0].active
     model.stop()
     assert not work.timers[0].active and not work.pending
+
+
+def _glance_cards() -> list[surfaces.PluginCard]:
+    buds = surfaces.PluginCard("io.example.buds", "Buds", True, "", [
+        CardItem("buds", "Buds Pro", icon="audio-headphones", subtitle="Left 90 % · Right 80 %",
+                 glance="90 %"),
+        CardItem("case", "<b>Case</b>", glance="55 %"),
+        CardItem("third", "Third", glance="12 %"),  # a plugin gets two chips at most
+    ])
+    return [
+        buds,
+        surfaces.PluginCard("io.example.calendar", "Calendar", True, "", [
+            CardItem("next", "Dentist")]),  # no glance, no chip
+        surfaces.PluginCard("io.example.broken", "Broken", False, "Unavailable: timeout"),
+        surfaces.PluginCard("io.example.watch", "Watch", True, "", [
+            CardItem("watch", "Watch", icon="smartwatch", glance="100 %")]),
+        surfaces.PluginCard("io.example.ring", "Ring", True, "", [
+            CardItem("ring", "Ring", glance="40 %"), CardItem("r2", "Ring 2", glance="1 %")]),
+        surfaces.PluginCard("", "More plugins", False, "Not shown: …"),
+    ]
+
+
+def test_glance_rows_follow_the_card_order_with_caps_per_plugin_and_in_all() -> None:
+    rows = surfaces.glance_rows(_glance_cards())
+    assert surfaces.MAX_GLANCE_CHIPS == 4
+    assert [(row["pluginId"], row["itemId"], row["text"]) for row in rows] == [
+        ("io.example.buds", "buds", "90 %"), ("io.example.buds", "case", "55 %"),
+        ("io.example.watch", "watch", "100 %"), ("io.example.ring", "ring", "40 %")]
+    assert rows[0] == {
+        "pluginId": "io.example.buds", "itemId": "buds", "icon": "audio-headphones",
+        "text": "90 %", "title": "Buds Pro", "accessibleName": "Buds Pro: 90 %",
+        "tooltip": "Buds Pro\nLeft 90 % · Right 80 %",
+        "tooltipPlain": "Buds Pro\nLeft 90 % · Right 80 %"}
+    # The fallback icon of the card rows; Qt tooltips get escaped text.
+    assert rows[1]["icon"] == "preferences-plugin"
+    assert rows[1]["tooltip"] == "&lt;b&gt;Case&lt;/b&gt;"
+    assert rows[1]["tooltipPlain"] == rows[1]["title"] == "<b>Case</b>"
+    assert surfaces.glance_rows([]) == []
+
+
+def test_glances_come_with_the_card_load_and_go_with_the_plugin() -> None:
+    work = ManualRunner()
+    cards = _glance_cards()
+    model = _model(work, load_cards=lambda: cards)
+    assert model.state()["glances"] == []
+    model.reload()
+    work.run_tasks()
+    assert [row["itemId"] for row in model.state()["glances"]] == ["buds", "case", "watch", "ring"]
+    # Disabled plugins are no longer loaded: their chips go with the next load
+    # (CardChanged or the settings' reload), nothing polls.
+    cards[:] = cards[3:]
+    model.schedule_reload()
+    assert model._timer.delay == RELOAD_DELAY_MS
+    model.reload()
+    work.run_tasks()
+    assert [row["itemId"] for row in model.state()["glances"]] == ["watch", "ring", "r2"]

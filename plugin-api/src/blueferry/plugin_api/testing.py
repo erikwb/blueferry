@@ -138,6 +138,9 @@ class FakeHost:
     presses a ``[ConfigAction <id>]`` button; a checked ``open_uri`` lands
     in ``host.opened`` too.
 
+    ``host.glances()`` (ApiVersion 1.7) are the card items whose ``glance``
+    the clients show in the window's header, after the same validation.
+
     Phone battery (ApiVersion 1.7): on PhoneBatteryChanged the host calls
     GetPhoneBattery like BlueFerry does and appends the validated
     :class:`~blueferry.plugin_api.surfaces.PhoneBattery` to
@@ -186,6 +189,9 @@ class FakeHost:
 
     def card_items(self) -> list[surfaces.CardItem]:
         return self.client.card_items()
+
+    def glances(self) -> list[surfaces.CardItem]:
+        return surfaces.glance_items(self.card_items())
 
     def invoke(
         self, item_id: str, action_id: str, args: Mapping[str, object] | None = None,

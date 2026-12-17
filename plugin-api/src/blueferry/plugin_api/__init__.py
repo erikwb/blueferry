@@ -21,12 +21,10 @@ API_VERSION = 1
 # host fetches the popup with ``GetPendingNotification()`` (the 1.2 signal
 # ``Notify`` that carried the text on the bus is gone); 6 added buttons in
 # the settings form (``[ConfigAction <id>]`` with Plugin1.RunConfigAction)
-# and named help links (``HelpUrlLabel``); 7 added the capability
-# ``battery``: a plugin may report the paired iPhone's battery level and
-# charging state (``GetPhoneBattery()``, content-free
-# ``PhoneBatteryChanged()``), which BlueFerry uses as a fallback in its own
-# battery display. A manifest that needs a newer minor than this is ignored
-# with a message.
+# and named help links (``HelpUrlLabel``). Minor 7 adds the optional
+# ``glance`` field on card items and the ``battery`` capability for reporting
+# the paired iPhone's battery via GetPhoneBattery and PhoneBatteryChanged.
+# A manifest that needs a newer minor is ignored with a message.
 API_MINOR = 7
 SUPPORTED_API_VERSIONS = frozenset({1})
 

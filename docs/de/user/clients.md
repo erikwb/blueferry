@@ -56,7 +56,9 @@ anbieten, mit ihren Knöpfen, und **Send to…**; auf ein Geräte-Element
 gezogene Dateien gehen an dieses Gerät) und **Tools** (Bildschirm spiegeln,
 LocalSend, die Fotos des iPhones über USB). Der Bereich bleibt, wie du ihn
 verlassen hast, und klappt von selbst auf, wenn ein Plugin etwas Neues
-bringt, etwa eine laufende Übertragung.
+bringt, etwa eine laufende Übertragung. Stände, die Plugins auf einen Blick
+anbieten, etwa der Akku deiner AirPods oder deiner Uhr, bleiben neben dem
+Akku des iPhones im Kartenstreifen, auch wenn der Bereich zugeklappt ist.
 
 Zieh Dateien aus der Dateiverwaltung irgendwo aufs Fenster, um sie über ein
 Plugin mit **Send to…** wie LocalSend ans iPhone zu senden; siehe
@@ -405,6 +407,7 @@ kopiert seinen Pfad.
 | | Qt | GTK | TUI | Quickshell | CLI |
 |---|---|---|---|---|---|
 | Plugin-Karten mit ihren Knöpfen | ✓ | ✓ | ✓ iPhone-Übersicht | ✓ From Plugins, ohne Knöpfe, die Dateien senden | ✓ `blueferry cards` |
+| Plugin-Stände auf einen Blick (Symbol und Stand neben dem iPhone-Akku) | ✓ Telefon-Bereich, unter dem Akku (sichtbar mit dem Bereich) | ✓ Kartenstreifen, auch bei zugeklapptem Plugins & Tools | ✓ eine Textzeile in der iPhone-Übersicht; nicht in der Statuszeile des Hauptfensters, die dafür Plugins im Hintergrund starten müsste | ✓ eine Textzeile in der Kopfzeile, ohne Symbole (das Panel lädt kein Symbolthema) | ✓ `blueferry cards` hängt `[Stand]` an die Zeile des Eintrags |
 | Plugins verwalten und einstellen | ✓ | ✓ | ✓ Settings › Plugins | — | ✓ `blueferry plugins` |
 | Send to… | ✓ | ✓ | ✓ Dateipfade | — | ✓ `blueferry send` |
 | Dateien auf das Fenster oder einen Karteneintrag ziehen | ✓ | ✓ | — ein Terminal bekommt keine Dateien gezogen | — | — |

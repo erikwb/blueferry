@@ -1682,6 +1682,30 @@ def test_optional_phone_status_indicator_appears_only_with_known_values(
     assert window.findChild(QObject, "phoneStatusIndicator") is None
 
 
+def test_plugin_glance_chips_sit_in_the_phone_card_header(qml_engine, settings_window):
+    from blueferry import plugin_surfaces as surfaces
+    from blueferry.plugin_api.surfaces import CardItem
+
+    window, bridge = settings_window
+    card = window.findChild(QObject, "phoneCard")
+    chips = card.findChild(QObject, "pluginGlanceChips")
+    # The chips live in the phone panel, which the header button opens.
+    _settings_object(window, "messagesPage").setProperty("cardOpen", True)
+    QGuiApplication.processEvents()
+    assert chips is not None and chips.property("visible") is False
+    rows = surfaces.glance_rows([surfaces.PluginCard("io.example.buds", "Buds", True, "", [
+        CardItem("buds", "Buds Pro", icon="audio-headphones", glance="90 %")])])
+    # Without the phone's own battery (calls off) the chips still show.
+    bridge.setProperty("pluginSurfaces", {"cards": [], "glances": rows})
+    QGuiApplication.processEvents()
+    assert chips.property("visible") is True
+    chip = _visual_find(chips, "pluginGlance_buds")
+    assert _visual_find(chip, "pluginGlanceText").property("text") == "90 %"
+    bridge.setProperty("pluginSurfaces", {"cards": []})  # plugin disabled: gone
+    QGuiApplication.processEvents()
+    assert chips.property("visible") is False
+
+
 def test_phone_status_indicator_shows_the_usb_charging_state(qml_engine, settings_window):
     window, bridge = settings_window
     bridge.setProperty("status", {"phone_battery_level": 81, "phone_battery_source": "gatt"})
@@ -8921,6 +8945,29 @@ def test_quickshell_plugin_cards_render_the_bridge_reply(qml_engine) -> None:
         section.deleteLater()
         window.deleteLater()
         QGuiApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+
+
+def test_quickshell_plugin_glances_show_the_summary_as_plain_text(qml_engine) -> None:
+    from blueferry import plugin_surfaces as surfaces
+    from blueferry.plugin_api.surfaces import CardItem
+    from blueferry.quickshell_bridge import plugin_cards_reply
+
+    component = _component(qml_engine, "data/quickshell/QuickshellPluginGlances.qml")
+    theme = _BubbleTheme()
+    empty = component.createWithInitialProperties({"ferryTheme": theme})
+    assert empty is not None, component.errors()
+    assert empty.property("visible") is False and empty.property("summary") == ""
+    cards = [surfaces.PluginCard("io.example.buds", "Buds", True, "", [
+        CardItem("buds", "<b>Buds</b>", glance="90 %")])]
+    shown = component.createWithInitialProperties({"ferryTheme": theme, "view": plugin_cards_reply(
+        {"loaded": True, "cards": [], "glances": surfaces.glance_rows(cards)})})
+    assert shown.property("visible") is True
+    assert shown.property("text") == "<b>Buds</b> 90 %"  # FerryLabel: PlainText
+    # An older bridge without glanceSummary: nothing.
+    shown.setProperty("view", {"cards": []})
+    assert shown.property("summary") == ""
+    empty.deleteLater()
+    shown.deleteLater()
 
 
 def test_quickshell_plugin_cards_coalesce_changes_and_follow_the_watch(

@@ -165,6 +165,8 @@ def cards(
             line = terminal_text(item.title)
             if item.subtitle:
                 line += f" \u2014 {terminal_text(item.subtitle)}"
+            if item.glance:  # ApiVersion 1.7: the level the header shows
+                line += f"  [{terminal_text(item.glance)}]"
             typer.echo(f"  {line}")
             for action in item.actions:
                 sends = " (sends files: add FILE…)" if surfaces.send_target(card, action) else ""

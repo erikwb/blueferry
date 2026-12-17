@@ -8,8 +8,9 @@ is read only while its tab is visible to the user (see
 :meth:`MainWindow.sync_watches`); tabs are added with
 :meth:`MainWindow.add_tab`. What the Qt card shows below its switches,
 "From Plugins" and "Tools", unfolds below the card strip with
-**Plugins & Tools**. Files dropped anywhere on the window go to a "Send
-to…" target (``ui/file_drop.py``).
+**Plugins & Tools**; the plugins' glance chips (ApiVersion 1.7) sit next to
+the phone's battery in the card strip either way. Files dropped anywhere on
+the window go to a "Send to…" target (``ui/file_drop.py``).
 """
 
 from __future__ import annotations
@@ -156,6 +157,9 @@ class MainWindow(Adw.ApplicationWindow):
         )
         self.extras_button.connect("toggled", self._extras_toggled)
         self.phone_card.actions.append(self.extras_button)
+        # Levels plugins offer at a glance (AirPods, a watch): in the card
+        # strip next to the battery, also while the panel is folded.
+        self.phone_card.add_accessories(self.plugin_cards.glances)
         # The unfolded state is remembered; new card items unfold it too.
         self._ui_state.load(self._ui_state_loaded)
         self._plugin_set: tuple | None = None
