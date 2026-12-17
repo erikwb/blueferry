@@ -825,6 +825,13 @@ A change to these rules has to be made in both places.
   `settings.json`; a per-call choice is kept in memory and dropped when no
   call is left. Results carry a generation, so a finished call's check is
   ignored. Clients share `call_audio_view.py` for the wording.
+  The controller also passes whether a call is active and whether it was
+  answered through BlueFerry. After an 8 s grace period, missing local
+  streams trigger the `phone` hint. The remote route is unknown. The router
+  warns if a call answered here never produced local streams and logs other
+  missing streams at info level. BlueFerry cannot open the SCO link
+  itself: oFono allows `HandsfreeAudioCard.Connect` only for its audio
+  agent, PipeWire (PROTOCOL.md "Answering on the computer").
   Muting for the call sets `mute` in the `Props` of the phone's
   `bluez_output.<MAC>` stream with `pw-cli set-param`, after the same
   serial check. The request is in memory and ends when no call is left;

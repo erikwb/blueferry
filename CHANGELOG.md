@@ -125,6 +125,10 @@
   forwards `CardChanged` (through `plugin_card_watch`) as
   `plugin-cards-changed`. Buttons that send files are left out: the panel
   has no file picker.
+- When BlueFerry detects no local call audio after about 8 seconds, the call
+  view explains how to choose this computer on the iPhone. The `phone` state
+  in `Calls1.ListCalls` indicates missing local streams
+  ([#230](https://github.com/erikwb/blueferry/issues/230)).
 - A lasting desktop notification while an iPhone call is in progress, with
   the caller, the start time, an **On hold** state, and a **Hang up** button.
   Closing it never ends the call

@@ -129,6 +129,13 @@ laufen, wenn du sie hier annimmst, auch hier über Lautsprecher und Mikrofon.
 Schaltest du Anrufe aus (oder beendest das Backend), gibt BlueFerry diese
 Verbindung wieder frei, und das Gesprächsaudio geht zurück aufs Telefon.
 
+Wenn du einen Anruf am Computer annimmst, hörst du ihn normalerweise hier.
+Erkennt BlueFerry nach etwa 8 Sekunden keine lokalen Audiostreams, steht
+bei Lautsprecher und Mikrofon **No local audio**. BlueFerry kann nicht
+feststellen, welches Gerät den Ton wiedergibt. Wähle auf dem Anrufbildschirm
+des iPhones unter **Audio** diesen Computer. Sobald BlueFerry die Audiostreams
+erkennt, erscheinen die Gerätenamen.
+
 `blueferry calls` sollte dann `ready` zeigen, solange das iPhone verbunden
 ist.
 

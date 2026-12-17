@@ -520,8 +520,9 @@ class CallAudioRoute:
 
 @dataclass(frozen=True, slots=True)
 class CallAudio:
-    """ListCalls ``audio``: ``state`` is idle, waiting, ready or unavailable.
+    """ListCalls ``audio``: ``state`` is idle, waiting, ready, phone or unavailable.
 
+    ``phone``: no local streams detected after the active call's grace period.
     ``muted`` is True while this computer's microphone is muted for the
     running call; None for daemons that cannot mute a call.
     """
