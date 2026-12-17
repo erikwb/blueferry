@@ -35,10 +35,23 @@ flowchart LR
 | [Architecture](architecture.md) | [ARCHITECTURE.md](https://github.com/erikwb/blueferry/blob/main/ARCHITECTURE.md): module map, process boundaries, privacy rules |
 | [D-Bus API](dbus-api.md) | [`data/io.weirdware.BlueFerry.xml`](https://github.com/erikwb/blueferry/blob/main/data/io.weirdware.BlueFerry.xml) and `src/blueferry/protocol.py` |
 | [Testing](testing.md) | [TESTING.md](https://github.com/erikwb/blueferry/blob/main/TESTING.md) |
+| [Writing plugins](plugins.md) | [PLUGINS.md](https://github.com/erikwb/blueferry/blob/main/PLUGINS.md): the out-of-process plugin contract |
 | Bluetooth behavior | [PROTOCOL.md](https://github.com/erikwb/blueferry/blob/main/PROTOCOL.md): empirical iPhone and BlueZ findings |
 
 The documents in the repository root are authoritative. These pages give an
 entry point and link to them rather than copying them.
+
+## Related projects
+
+Maintained by others, outside this repository.
+
+- [bluedinghy](https://github.com/vbonduro/bluedinghy) by vbonduro: a Rust
+  library that sends and receives messages through a running BlueFerry over
+  its [D-Bus API](dbus-api.md), for building services and bots.
+
+The [plugin API](plugins.md) provides no messaging methods. Plugins run
+with your user permissions and can access session services separately,
+including BlueFerry’s D-Bus API.
 
 ## Repository layout
 

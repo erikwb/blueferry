@@ -29,6 +29,33 @@ blueferry tools photos
 blueferry tools eject
 ```
 
+## Finding plugins
+
+The store in **Settings › Plugins** and these two commands read a curated
+list, the [plugin index](https://github.com/joshii-h/blueferry-plugins-index):
+
+```bash
+blueferry plugins available
+blueferry plugins search photos
+```
+
+The index is a community repository, not part of BlueFerry. At the time of
+writing it lists:
+
+| Plugin | What it adds |
+| --- | --- |
+| [Immich photos](https://github.com/joshii-h/blueferry-plugin-immich) | Recent photos and videos from your own Immich server in the Photos tab |
+| [iOS Shortcuts bridge](https://github.com/joshii-h/blueferry-plugin-shortcuts) | Clipboard, links and battery from the iPhone through iOS Shortcuts, set up with a QR code |
+| [Calendar](https://github.com/joshii-h/blueferry-plugin-calendar) | Your CalDAV agenda or iCal links on the phone card |
+| [WebDAV files](https://github.com/joshii-h/blueferry-plugin-webdav) | Send files to WebDAV or Nextcloud and list uploads |
+| [LocalSend](https://github.com/joshii-h/blueferry-plugin-localsend) | Send and receive files and texts with LocalSend devices, without the LocalSend app |
+| [AirPods](https://github.com/joshii-h/blueferry-plugin-airpods) | Battery of your AirPods and Beats (left, right, case), read passively from what they broadcast |
+| [Apple Watch](https://github.com/joshii-h/blueferry-plugin-watch) | Battery of an Apple Watch paired with this computer (needs oFono) |
+
+The index itself is the current list. To have your own plugin listed, open a
+pull request there; plugins by other authors are welcome. You can also add
+another index with `blueferry plugins index add URL`.
+
 ## Installing a plugin
 
 Open **Settings › Plugins** in the GTK or KDE client. The store lists curated
