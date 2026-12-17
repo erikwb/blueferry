@@ -7,7 +7,8 @@ import org.kde.kirigami as Kirigami
 import "ui"
 
 // The header phone button opens the paired iPhone overview: name,
-// battery/signal, now playing and quick switches. Opt-in features that are
+// battery/signal with the plugins' glance chips, now playing and quick
+// switches. Opt-in features that are
 // off stay visible but disabled, with the setting that enables
 // them. Everything goes through the bridge; no I/O happens here.
 Controls.ScrollView {
@@ -74,6 +75,13 @@ Controls.ScrollView {
                         status: card.status
                         charging: card.charging
                     }
+                }
+                // Levels plugins offer at a glance (AirPods, a watch), from
+                // the same load as "From Plugins" further down.
+                PluginGlanceChips {
+                    Layout.fillWidth: true
+                    Layout.topMargin: Kirigami.Units.smallSpacing
+                    glances: (card.bridge.pluginSurfaces || ({})).glances || []
                 }
                 Controls.Label {
                     objectName: "phoneStatusHint"

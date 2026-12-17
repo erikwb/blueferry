@@ -10,6 +10,11 @@ row runs the primary one), a dimmed line for a plugin that failed, and
 sends them to that target; local files dropped on such an item go to the
 same target.
 
+Card items with a ``glance`` (ApiVersion 1.7) also show as small chips
+(:class:`PluginGlances`) that the window puts next to the phone's battery
+in the phone card, so they stay in sight while "Plugins & Tools" is
+folded; they come from the same load as the section.
+
 ``Plugin1.CardChanged`` is heard only from the enabled card plugins
 (:class:`blueferry.ui.card_watch.CardChangeWatcher`).
 Every text is plain; icons passed :func:`blueferry.plugin_api.surfaces.icon_name`.
@@ -20,7 +25,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Sequence
 
-from gi.repository import Adw, Gdk, Gio, GLib, Gtk
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango
 
 from blueferry.gio_dbus import GioBus
 from blueferry.i18n import _
@@ -81,6 +86,56 @@ def _icon(name: object, fallback: str) -> Gtk.Image:
     return Gtk.Image(icon_name=icon_name(name) or fallback)
 
 
+def _chip_icon(name: object) -> str:
+    """The symbolic variant of a plugin's icon when the theme has one, so the
+    chip matches the phone's battery and signal icons next to it."""
+    checked = icon_name(name) or "application-x-addon"
+    if checked.endswith("-symbolic"):
+        return checked
+    display = Gdk.Display.get_default()
+    if display is not None and Gtk.IconTheme.get_for_display(display).has_icon(
+            f"{checked}-symbolic"):
+        return f"{checked}-symbolic"
+    return checked
+
+
+class PluginGlances(Gtk.Box):
+    """The glance chips (ApiVersion 1.7): icon and short level per card item
+    with a ``glance``, in card order and already capped by the shared
+    :func:`blueferry.plugin_surfaces.glance_rows`. The item's title (and
+    subtitle) is the tooltip; every text is plain."""
+
+    def __init__(self) -> None:
+        super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=10,
+                         valign=Gtk.Align.CENTER, visible=False)
+        self._key = ""
+        self.chips: list[Gtk.Box] = []
+
+    def apply(self, glances: Sequence[dict]) -> None:
+        key = json.dumps(list(glances), sort_keys=True)
+        if key == self._key:
+            return
+        self._key = key
+        for chip in self.chips:
+            self.remove(chip)
+        self.chips = [self._chip(glance) for glance in glances]
+        for chip in self.chips:
+            self.append(chip)
+        self.set_visible(bool(self.chips))
+
+    @staticmethod
+    def _chip(glance: dict) -> Gtk.Box:
+        chip = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4,
+                       tooltip_text=str(glance.get("tooltipPlain") or "") or None)
+        chip.append(Gtk.Image(icon_name=_chip_icon(glance.get("icon"))))
+        chip.append(Gtk.Label(label=str(glance.get("text") or ""), use_markup=False,
+                              ellipsize=Pango.EllipsizeMode.END,
+                              css_classes=["numeric"]))
+        chip.update_property([Gtk.AccessibleProperty.LABEL],
+                             [str(glance.get("accessibleName") or "")])
+        return chip
+
+
 class PluginCardSection(Gtk.Box):
     def __init__(
         self,
@@ -105,6 +160,8 @@ class PluginCardSection(Gtk.Box):
         self._buttons: list[Gtk.Widget] = []
         self.drop_targets: dict[str, Gtk.DropTarget] = {}
         self._stopped = False
+        # Shown by the window in the phone card, next to the battery.
+        self.glances = PluginGlances()
 
         header = Gtk.Box(spacing=6)
         header.append(Gtk.Label(
@@ -243,6 +300,7 @@ class PluginCardSection(Gtk.Box):
         for widget in self._item_rows:
             widget.set_sensitive(not busy)
         self.set_visible(bool(cards) or can_share or bool(message))
+        self.glances.apply(state.get("glances") or [])
 
     def _build(self, cards: list[dict], loaded: bool) -> None:
         items = {(str(card["pluginId"]), str(item["id"]))

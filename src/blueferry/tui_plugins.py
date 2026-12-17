@@ -6,6 +6,10 @@
   and GTK cards: every enabled card plugin's items as headings with their
   actions below; Enter runs the highlighted action. A plugin that failed
   shows a dimmed line instead of its items.
+- Card items with a ``glance`` (ApiVersion 1.7): the panel posts
+  :class:`PluginCardsPanel.GlancesChanged` with the shared chip rows, and
+  the iPhone overview shows them as one line under the phone's battery and
+  signal (:func:`blueferry.plugin_surfaces.glance_summary`).
 - :class:`SendToScreen` is "Send to…": pick a target of a share plugin and
   type file paths (→ takes the path completion). A card action with
   ``sendTo`` (ApiVersion 1.4, for example "Send files…" on a LocalSend
@@ -33,6 +37,7 @@ from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Horizontal, Vertical
+from textual.message import Message
 from textual.screen import ModalScreen
 from textual.suggester import Suggester
 from textual.widgets import Button, Input, OptionList, Static
@@ -129,6 +134,14 @@ def default_surfaces(node: Any) -> SurfacesFactory:
 class PluginCardsPanel(Vertical):
     """"From Plugins" with "Send to…"; hidden while there is nothing to show."""
 
+    class GlancesChanged(Message):
+        """The glance chips changed (ApiVersion 1.7); ``glances`` are the
+        rows of :func:`blueferry.plugin_surfaces.glance_rows`."""
+
+        def __init__(self, glances: list[dict]) -> None:
+            super().__init__()
+            self.glances = glances
+
     def __init__(
         self,
         surfaces: SurfacesFactory | None = None,
@@ -145,6 +158,7 @@ class PluginCardsPanel(Vertical):
         self.model: PluginSurfacesModel | None = None
         self.card_actions: list[tuple] = []
         self._cards_key: object = None
+        self._glances_key: object = None
         self._stopped = False
 
     def compose(self) -> ComposeResult:
@@ -224,6 +238,10 @@ class PluginCardsPanel(Vertical):
         send.disabled = busy
         self.query_one("#plugin-cards-refresh", Button).disabled = busy
         self.display = bool(cards) or self.can_share or bool(message)
+        glances = list(state.get("glances") or [])
+        if repr(glances) != self._glances_key:
+            self._glances_key = repr(glances)
+            self.post_message(self.GlancesChanged(glances))
         screen = self.app.screen if self.app is not None else None
         if isinstance(screen, SendToScreen) and screen.model is self.model:
             screen.model_changed()

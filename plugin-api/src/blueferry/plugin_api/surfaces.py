@@ -25,6 +25,13 @@ ApiVersion 1.5 keeps popups off the bus: the plugin queues a
 host fetches it with ``GetPendingNotification()`` (:func:`pending_json`,
 :func:`parse_pending`). Every other process on the session bus sees only
 that something is waiting.
+
+ApiVersion 1.7 adds ``CardItem(..., glance=TEXT)``: a short level such as
+"100 %" that the clients also show next to the phone's battery in the
+window's header, with the item's icon, while the "From Plugins" section is
+folded away. It is plain text like every other field, cut to
+:data:`MAX_GLANCE` characters; the item's title names it. Older clients
+ignore the key.
 """
 from __future__ import annotations
 
@@ -42,6 +49,10 @@ MAX_ACTIONS = 3
 MAX_TITLE = 80
 MAX_SUBTITLE = 160
 MAX_LABEL = 40
+# ApiVersion 1.7: the short level shown in the header ("100 %", "L 90 · R 80"),
+# for at most this many items of one plugin (the first ones with a glance).
+MAX_GLANCE = 20
+MAX_GLANCES_PER_PLUGIN = 2
 MAX_MESSAGE = 200
 MAX_NOTIFY_BODY = 280
 MAX_SHARE_TARGETS = 16
@@ -81,6 +92,12 @@ def valid_id(value: object) -> bool:
 def icon_name(value: object) -> str:
     """A freedesktop icon name, or ``""`` for anything else."""
     return value if isinstance(value, str) and _ICON.fullmatch(value) else ""
+
+
+def glance_text(value: object) -> str:
+    """A card item's ``glance`` (ApiVersion 1.7): one short line of plain
+    text, or ``""`` for anything that is not a string."""
+    return plain(value, MAX_GLANCE).strip() if isinstance(value, str) else ""
 
 
 def _require_id(value: str, what: str) -> str:
@@ -128,13 +145,21 @@ class Action:
 
 @dataclass(frozen=True, slots=True)
 class CardItem:
-    """One row in the phone card's "From Plugins" section."""
+    """One row in the phone card's "From Plugins" section.
+
+    ``glance`` (ApiVersion 1.7) is a short level, e.g. ``"100 %"``, that the
+    clients also show in the window's header next to the phone's battery,
+    with ``icon``; ``title`` is its tooltip and accessible name. Plain text,
+    at most :data:`MAX_GLANCE` characters; leave it out for items that are
+    not a level worth a glance.
+    """
 
     id: str
     title: str
     icon: str = ""
     subtitle: str | None = None
     actions: Sequence[Action] = field(default_factory=tuple)
+    glance: str | None = None
 
     def __post_init__(self) -> None:
         _require_id(self.id, "CardItem.id")
@@ -148,12 +173,17 @@ class CardItem:
         return next((action.send_to for action in self.actions if action.send_to), None)
 
     def to_dict(self) -> dict[str, object]:
-        return {
+        data: dict[str, object] = {
             "id": self.id, "icon": icon_name(self.icon),
             "title": plain(self.title, MAX_TITLE),
             "subtitle": plain(self.subtitle, MAX_SUBTITLE) if self.subtitle else None,
             "actions": [action.to_dict() for action in self.actions],
         }
+        glance = glance_text(self.glance)
+        if glance:
+            # Only when set, like ``send_to``: an older host never sees it.
+            data["glance"] = glance
+        return data
 
 
 @dataclass(frozen=True, slots=True)
@@ -294,6 +324,7 @@ def _item(entry: object) -> CardItem | None:
     return CardItem(
         id=str(entry["id"]), title=title, icon=icon_name(entry.get("icon")),
         subtitle=plain(entry.get("subtitle"), MAX_SUBTITLE) or None, actions=tuple(actions),
+        glance=glance_text(entry.get("glance")) or None,
     )
 
 
@@ -313,6 +344,12 @@ def parse_card_items(reply: object) -> list[CardItem]:
         if len(items) == MAX_CARD_ITEMS:
             break
     return items
+
+
+def glance_items(items: Iterable[CardItem]) -> list[CardItem]:
+    """The items of one plugin whose ``glance`` the header shows (1.7): the
+    first :data:`MAX_GLANCES_PER_PLUGIN` with one, in card order."""
+    return [item for item in items if item.glance][:MAX_GLANCES_PER_PLUGIN]
 
 
 def parse_share_targets(reply: object) -> list[ShareTarget]:

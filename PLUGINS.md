@@ -45,7 +45,7 @@ Desktop-entry syntax, group `[BlueFerry Plugin]`:
 | `Id` | yes | Reverse-DNS id, e.g. `io.weirdware.blueferry.immich_photos`. |
 | `Name` | yes | Display name (plain text, ≤ 80 characters). |
 | `Version` | yes | The plugin's own version. |
-| `ApiVersion` | yes | Plugin contract version it implements: `MAJOR` or `MAJOR.MINOR` (currently `1.6`). Clients ignore unknown major versions, and a manifest that needs a newer minor than the running BlueFerry knows (`1.6` on a 1.5 BlueFerry) is ignored with a message. |
+| `ApiVersion` | yes | Plugin contract version it implements: `MAJOR` or `MAJOR.MINOR` (currently `1.7`). Clients ignore unknown major versions, and a manifest that needs a newer minor than the running BlueFerry knows (`1.7` on a 1.6 BlueFerry) is ignored with a message. |
 | `MinBlueFerry` | yes | Oldest BlueFerry release the plugin works with. |
 | `Capabilities` | yes | `;`-separated list. Known: `photos`, `card`, `share`, `notify` (1.2); reserved: `conversations`. Unknown entries are dropped; a manifest with none left is ignored. |
 | `Homepage`, `Source` | at least one | `https://` URLs. |
@@ -332,13 +332,13 @@ path; the manifest's capabilities decide which ones BlueFerry calls.
 `SIGNAL_CARD_CHANGED`, `SIGNAL_NOTIFY_CHANGED`).
 
 Every string is untrusted and shown as one line of plain text, cut to
-title 80, subtitle 160 and label 40 characters. Ids match
+title 80, subtitle 160, label 40 and glance 20 characters. Ids match
 `[A-Za-z0-9_.-]{1,64}` (no `:`; clients write `PLUGIN:ITEM:ACTION`), icons
 are freedesktop icon names (no paths).
 
 | Member | Capability | Signature | Meaning |
 | --- | --- | --- | --- |
-| `GetCardItems()` | `card` | `→ s` | JSON `{"items": [{"id", "icon", "title", "subtitle"?, "actions": [{"id", "label", "icon"?, "kind": "button"\|"primary"}]}]}`; at most 8 items with 3 actions each, more are dropped. |
+| `GetCardItems()` | `card` | `→ s` | JSON `{"items": [{"id", "icon", "title", "subtitle"?, "glance"?, "actions": [{"id", "label", "icon"?, "kind": "button"\|"primary"}]}]}`; at most 8 items with 3 actions each, more are dropped. `glance` since 1.7. |
 | `CardChanged()` | `card` | signal | Content-free: BlueFerry calls `GetCardItems` again (coalesced). |
 | `InvokeAction(s item_id, s action_id, s args_json)` | `card`, `notify` | `→ s` | JSON `{"ok", "message"?, "open_uri"?}`. `args_json` is a JSON object (at most 4 KiB, `{}` today). For a popup button `item_id` is `"notify"`. |
 | `ShareTargets()` | `share` | `→ s` | JSON `{"targets": [{"id", "label", "icon"}]}`, at most 16. |
@@ -352,7 +352,8 @@ Where it shows up:
   `blueferry cards [--run PLUGIN:ITEM:ACTION]`.
   A click on an item runs its `primary` action; the others are buttons. A
   plugin that crashes, times out or sends broken JSON shows a dimmed line
-  with the reason instead of its items.
+  with the reason instead of its items. Items with a `glance` (1.7) also
+  show as small chips in the phone header; see below.
 - **Share**: "Send to…" at the end of the card's "From Plugins" section (Qt
   and GTK) and `blueferry send FILE… [--to PLUGIN[:TARGET]] [--list]`
   (`PLUGIN` is the id or alias; without `--to` the only target is used).
@@ -464,6 +465,44 @@ button). Clients that only know 1.3 ignore the key and call
 In Python: `Action("send", "Send files…", "document-send", "primary",
 send_to=target_id)`.
 
+#### A glance in the phone header (ApiVersion 1.7)
+
+Some items are a level people want to see without unfolding the card, such
+as the battery of earbuds or a watch. Give such an item a `glance`:
+
+```json
+{"id": "buds", "icon": "audio-headphones", "title": "Buds Pro — Left 90 % · Right 80 %",
+ "glance": "90 %"}
+```
+
+The clients then also show the item's icon and the glance as a small chip
+next to the phone's battery and signal in the phone header, in card order,
+while the "From Plugins" section is folded away too. The item's `title` is
+the chip's tooltip and accessible name (the GTK and Qt tooltips add the
+subtitle on a second line). Rules:
+
+- Plain text like every other field: one line, at most 20 characters,
+  never markup (`<b>` shows as `<b>`); anything but a string is ignored.
+  Keep it to the value, e.g. `100 %` or `L 90 · R 80`; the icon says what
+  it belongs to.
+- At most two items per plugin get a chip (the first two with a `glance`),
+  and a client shows at most four chips in total; the item stays on the
+  card either way.
+- Chips change only with the card: send `CardChanged()` when the level
+  changes, no more often than the card would. There is no extra signal and
+  no polling, and like the rest of the card the text never travels on a
+  signal.
+- A disabled plugin, a plugin that failed or timed out, and a plugin beyond
+  the eight the card asks show no chips.
+
+Older clients ignore the key, and a BlueFerry before 1.7 shows the item on
+the card as before, so a plugin can send `glance` without raising its
+`ApiVersion` (BlueFerry does not check the minor for it). Declare
+`ApiVersion=1.7` only when the plugin should not load on an older
+BlueFerry at all. In Python: `CardItem("buds", title, icon=..., glance="90 %")`
+with `blueferry-plugin-api` 1.7 (a plain dict works with any version);
+`FakeHost.glances()` returns the items that get a chip.
+
 ### Browser sign-in: Nextcloud Login Flow v2 (ApiVersion 1.3)
 
 With `ConfigLogin=nextcloud` the Qt settings form shows **Sign in with
@@ -552,7 +591,10 @@ and `blueferry plugins log ID [--lines N] [--path]`.
 
 - Additive changes (a new optional JSON key, a new method, a new capability
   interface such as `Conversations1`) keep the major `ApiVersion` and raise
-  the minor (`1.6`). Clients ignore keys they do not know.
+  the minor (`1.7`). Clients ignore keys they do not know.
+- 1.7 added the optional `glance` of a card item, a short level shown in
+  the phone header. An older BlueFerry ignores the key and shows the item
+  on the card as before.
 - 1.6 added settings buttons (`[ConfigAction <id>]`,
   `RunConfigAction`) and `HelpUrlLabel`. An older BlueFerry skips both, so
   a plugin keeps working there without them.
@@ -641,7 +683,8 @@ surfaces (see above) and the 1.3 settings helpers: `host.test_config(values)`,
 state; the opened URL lands in `host.opened`), `host.cancel_sign_in(id)`,
 `host.get_config()` and `host.set_config(values)`, and since 1.6
 `host.config_action(id)` (a settings button; a checked `open_uri` lands in
-`host.opened` too).
+`host.opened` too), and since 1.7 `host.glances()` (the card items that get a
+chip in the phone header).
 
 ### Plugin from its own repository
 
@@ -667,7 +710,7 @@ Rules: import only `blueferry.plugin_api` from BlueFerry and depend on the
 
 ```toml
 dependencies = [
-  "blueferry-plugin-api @ git+https://github.com/erikwb/blueferry@plugin-api-v1.6.0#subdirectory=plugin-api",
+  "blueferry-plugin-api @ git+https://github.com/erikwb/blueferry@plugin-api-v1.7.0#subdirectory=plugin-api",
 ]
 ```
 
@@ -677,7 +720,8 @@ Pin the dependency to a `plugin-api-v<version>` tag (the `version` in
 fix shipped with BlueFerry 0.9.0. Plugins still pinned to the earlier
 `joshii-h/blueferry` fork tag should update their dependency to the upstream
 repository and rebuild their environments. Plugins using settings actions
-need the upstream `plugin-api-v1.6.0` release. Declare a
+need the upstream `plugin-api-v1.6.0` release, and `CardItem(glance=…)`
+needs `plugin-api-v1.7.0`. Declare a
 `[project.scripts]` entry point that serves the plugin and name it in `Exec=`
 (and `Cli=`). Ship exactly one manifest, in `data/` or as package data in
 `src/<package>/`.

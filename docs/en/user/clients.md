@@ -62,7 +62,9 @@ its switches: **From Plugins** (the items [plugins](plugins.md) offer, with
 their buttons, and **Send to…**; files dropped on a device item are sent to
 it) and **Tools** (screen mirroring, LocalSend, the iPhone's photos over
 USB). It stays as you left it and unfolds by itself when a plugin brings
-something new, such as a running transfer.
+something new, such as a running transfer. Levels plugins offer at a
+glance, such as your AirPods' or watch's battery, stay in the card strip
+next to the iPhone's battery while the panel is folded.
 
 Drag files from the file manager anywhere onto the window to send them to
 the iPhone through a **Send to…** plugin such as LocalSend; see
@@ -396,6 +398,7 @@ enabled) lists the newest items of that plugin; Enter opens one in your image vi
 | | Qt | GTK | TUI | Quickshell | CLI |
 |---|---|---|---|---|---|
 | Plugin cards with their buttons | ✓ | ✓ | ✓ iPhone overview | ✓ From Plugins, without buttons that send files | ✓ `blueferry cards` |
+| Plugin levels at a glance (icon and level next to the iPhone's battery) | ✓ phone panel, under the battery (shown with the panel) | ✓ card strip, also with Plugins & Tools folded | ✓ one text line in the iPhone overview; not in the main status line, which would have to start plugins in the background | ✓ one text line in the header, no icons (the panel loads no icon theme) | ✓ `blueferry cards` ends the item's line with `[level]` |
 | Plugin management and settings | ✓ | ✓ | ✓ Settings › Plugins | — | ✓ `blueferry plugins` |
 | Send to… | ✓ | ✓ | ✓ file paths | — | ✓ `blueferry send` |
 | Dropping files on the window or a card item | ✓ | ✓ | — a terminal gets no file drops | — | — |

@@ -9,7 +9,8 @@ the daemon status for the Calls and Notifications tabs (see
 (:meth:`PhoneCard.set_watched`). Every label takes iPhone text (the phone's
 name, track titles, the operator) verbatim, never as Pango markup. The
 Quick Settings button holds the sound and away lock switches
-(``ui/quick_switches.py``).
+(``ui/quick_switches.py``). The window adds the plugins' glance chips after
+the battery and signal (:meth:`PhoneCard.add_accessories`).
 """
 
 from __future__ import annotations
@@ -97,6 +98,7 @@ class PhoneCard(Gtk.Box):
         self._status: dict = BackendStatus().to_dict()
         self._now_playing: dict = {}
         self._listeners: list[Callable[[dict], None]] = []
+        self._accessories: Gtk.Widget | None = None
         self._status_read = CoalescedRead(
             client.get_status_async, self._status_loaded,
             lambda _message: self._status_loaded(BackendStatus()),
@@ -226,6 +228,18 @@ class PhoneCard(Gtk.Box):
     def status(self) -> dict:
         return self._status
 
+    def add_accessories(self, widget: Gtk.Widget) -> None:
+        """Put ``widget`` (the plugins' glance chips) right after the
+        phone's battery and signal, so it shows and hides with the card."""
+        self.status_box.insert_child_after(widget, self.status_chips)
+        self._accessories = widget
+        widget.connect("notify::visible", lambda *_args: self._show_status_box())
+
+    def _show_status_box(self) -> None:
+        # The plugins' levels show without the phone's own battery too.
+        accessories = self._accessories is not None and self._accessories.get_visible()
+        self.status_box.set_visible(self.status_chips.get_visible() or accessories)
+
     def add_status_listener(self, listener: Callable[[dict], None]) -> None:
         """Call ``listener(status)`` with every status read (``to_dict``)."""
         self._listeners.append(listener)
@@ -291,8 +305,8 @@ class PhoneCard(Gtk.Box):
             item.append(Gtk.Image(icon_name=chip.icon))
             item.append(Gtk.Label(label=chip.text, use_markup=False, ellipsize=_END))
             self.status_chips.append(item)
-        self.status_box.set_visible(bool(state.chips))
         self.status_chips.set_visible(bool(state.chips))
+        self._show_status_box()
         self.status_chips.set_tooltip_text(state.summary or None)
         self.status_chips.update_property([Gtk.AccessibleProperty.LABEL], [state.summary])
         self.status_hint.set_label(state.hint)
