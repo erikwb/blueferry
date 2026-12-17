@@ -51,9 +51,11 @@ Von anderen gepflegt, außerhalb dieses Repositorys.
 
 - [bluedinghy](https://github.com/vbonduro/bluedinghy) von vbonduro: eine
   Rust-Bibliothek, die über die D-Bus-API eines laufenden BlueFerry
-  Nachrichten sendet und empfängt, für eigene Dienste und Bots. Kein
-  Plugin: Plugins ergänzen Karten, Fotos und „Send to“-Ziele und haben
-  keinen Zugriff auf Nachrichten.
+  Nachrichten sendet und empfängt, für eigene Dienste und Bots.
+
+Die Plugin-API bietet keine Methoden für Nachrichten. Plugins laufen mit
+deinen Benutzerrechten und können unabhängig davon auf Sitzungsdienste
+zugreifen, darunter die D-Bus-API von BlueFerry.
 
 ## Aufbau des Repositorys
 

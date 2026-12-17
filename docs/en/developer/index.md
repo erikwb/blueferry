@@ -47,9 +47,11 @@ Maintained by others, outside this repository.
 
 - [bluedinghy](https://github.com/vbonduro/bluedinghy) by vbonduro: a Rust
   library that sends and receives messages through a running BlueFerry over
-  its [D-Bus API](dbus-api.md), for building services and bots. Not a
-  plugin: [plugins](plugins.md) add cards, photos and "Send to" targets and
-  have no access to messages.
+  its [D-Bus API](dbus-api.md), for building services and bots.
+
+The [plugin API](plugins.md) provides no messaging methods. Plugins run
+with your user permissions and can access session services separately,
+including BlueFerry’s D-Bus API.
 
 ## Repository layout
 

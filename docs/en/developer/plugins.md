@@ -8,7 +8,9 @@
 A plugin is its own program in its own Git repository. BlueFerry starts it
 through D-Bus activation on the session bus and asks it for photos, card
 items, "Send to" targets or popups. It imports only `blueferry.plugin_api`,
-never BlueFerry's internals, and has no access to the iPhone connection.
+never BlueFerry's internals. The plugin API does not expose the iPhone
+connection or messages. Plugins run with your user permissions and can
+call other services on the session bus, including BlueFerry itself.
 
 ## What to read
 
