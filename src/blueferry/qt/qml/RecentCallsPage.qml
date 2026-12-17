@@ -113,7 +113,16 @@ ColumnLayout {
                 text: callsPage.bridge.callHistoryError !== ""
                     ? qsTr("Call history is unavailable")
                     : (callsPage.missedOnly ? qsTr("No missed calls") : qsTr("No recent calls"))
-                explanation: callsPage.bridge.callHistoryError
+                explanation: callsPage.bridge.callHistoryError || (callsPage.missedOnly
+                    ? "" : qsTr("Calls from your iPhone will appear here."))
+                helpfulAction: callsPage.missedOnly && !callsPage.bridge.callHistoryError
+                    && (callsPage.bridge.callHistoryRows.all || []).length ? showAll : null
+                Kirigami.Action {
+                    id: showAll
+                    objectName: "showAllRecentCalls"
+                    text: qsTr("Show All Calls")
+                    onTriggered: callsPage.missedOnly = false
+                }
             }
 
             delegate: ListRow {
@@ -121,7 +130,9 @@ ColumnLayout {
                 required property var modelData
                 required property int index
                 partPrefix: "call"
-                density: "compact"
+                avatarSize: Kirigami.Units.gridUnit * 2
+                bold: true
+                pinActions: callsPage.width >= Kirigami.Units.gridUnit * 26
                 highlighted: callRow.index === callsPage.focusedRow
                 Accessible.name: callRow.modelData.direction_label
                     + ", " + callRow.modelData.caller + ", " + callRow.modelData.clock
@@ -133,6 +144,7 @@ ColumnLayout {
                 leading: Component {
                     ContactAvatar {
                         bridge: callsPage.bridge
+                        displayName: callRow.modelData.known ? callRow.modelData.caller : ""
                         address: callRow.modelData.address || ""
                     }
                 }

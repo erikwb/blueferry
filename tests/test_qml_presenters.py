@@ -38,7 +38,7 @@ from PySide6.QtQml import QQmlComponent, QQmlEngine, qmlEngine
 from PySide6.QtQuick import QQuickWindow
 from PySide6.QtTest import QTest
 
-from blueferry import doctor_report, features_view
+from blueferry import doctor_report, features_view, usb_charging_view
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -84,6 +84,10 @@ class _BubbleTheme(QObject):
         return QColor("#222222")
 
     @Property(QColor, constant=True)
+    def alternate(self) -> QColor:
+        return QColor("#292929")
+
+    @Property(QColor, constant=True)
     def raisedSurface(self) -> QColor:
         return QColor("#222222")
 
@@ -106,6 +110,10 @@ class _BubbleTheme(QObject):
     @Property(str, constant=True)
     def fontFamily(self) -> str:
         return "Sans Serif"
+
+    @Property(int, constant=True)
+    def bodySmallSize(self) -> int:
+        return 11
 
     @Property(int, constant=True)
     def captionSize(self) -> int:
@@ -286,6 +294,12 @@ def test_quickshell_long_message_is_truncated_to_the_timeline_height(
     assert bubble.property("bodyTruncated") is True
     assert bubble.property("showSenderChrome") is True
     assert bubble.property("showTimestampChrome") is True
+
+    assert bubble.setProperty("expandBody", True)
+    QGuiApplication.processEvents()
+    assert bubble.property("height") > 220
+    assert body.property("height") >= body.property("contentHeight")
+    assert not overflow.property("visible")
     bubble.deleteLater()
 
 
@@ -571,6 +585,29 @@ def test_quickshell_phone_status_shows_only_known_battery_and_signal(qml_engine)
     assert stepped.property("text") == "BATTERY ~40 %"
     stepped.deleteLater()
 
+    charging = component.createWithInitialProperties({
+        "ferryTheme": theme,
+        "status": {"phone_battery_level": 81,
+                   "usb_charging_view": {"state": "charging", "text": "charging"}},
+    })
+    assert charging.property("text") == "BATTERY 81 %, CHARGING"
+    # The exact level read over USB carries no "~".
+    usb = component.createWithInitialProperties({
+        "ferryTheme": theme,
+        "status": {"phone_battery_level": 82, "phone_battery_source": "usb",
+                   "usb_charging_view": {"state": "charging", "text": "charging"}},
+    })
+    assert usb.property("text") == "BATTERY 82 %, CHARGING"
+    usb.deleteLater()
+    full = component.createWithInitialProperties({
+        "ferryTheme": theme,
+        "status": {"usb_charging_view": {"state": "full", "text": "fully charged"}},
+    })
+    assert full.property("visible") is True
+    assert full.property("text") == "BATTERY FULLY CHARGED"
+    charging.deleteLater()
+    full.deleteLater()
+
     malformed = component.createWithInitialProperties({
         "ferryTheme": theme,
         "status": {"phone_battery_level": "60", "phone_signal_strength": 400},
@@ -606,6 +643,65 @@ def test_quickshell_thread_preview_stays_inside_one_line(qml_engine) -> None:
     assert preview.property("truncated") is True
     assert preview.property("height") == preview.property("implicitHeight")
     preview.deleteLater()
+
+
+def test_qt_switching_threads_keeps_drafts_and_handles_late_send(settings_window):
+    window, bridge = settings_window
+    threads = [dict(key=key, name=key, is_group=False, recipients=[key], messages=[],
+                    reply_ready=True, starred=False) for key in ("Alice", "Bob")]
+    bridge.setProperty("threads", threads)
+    composer = window.findChild(QObject, "messageComposer")
+    window.setProperty("selectedThreadKey", "Alice")
+    composer.setProperty("text", "private\nreply")
+    window.setProperty("selectedThreadKey", "Bob")
+    assert composer.property("text") == ""
+    composer.setProperty("text", "for Bob")
+    bridge.setProperty("threads", list(reversed(threads)))
+    assert composer.property("text") == "for Bob"
+    window.setProperty("selectedThreadKey", "Alice")
+    assert composer.property("text") == "private\nreply"
+    bridge.threadSendSucceeded.emit("Bob", "for Bob")
+    assert composer.property("text") == "private\nreply"
+    window.setProperty("selectedThreadKey", "Bob")
+    assert composer.property("text") == ""
+    bridge.setProperty("threads", [])
+    bridge.setProperty("threads", threads)
+    window.setProperty("selectedThreadKey", "Alice")
+    assert composer.property("text") == ""
+
+
+def test_qt_inbox_filter_keeps_current_draft_and_combines_with_starred(settings_window):
+    window, bridge = settings_window
+    bridge.setProperty("threads", [
+        dict(key="one", name="Alex", recipients=["111"], messages=[],
+             starred=False, is_group=False, reply_ready=True),
+        dict(key="two", name="Sam Lee", recipients=["222"], starred=True, is_group=False,
+             reply_ready=True, messages=[dict(body="Lunch at noon", outgoing=False)]),
+    ])
+    window.setProperty("selectedThreadKey", "one")
+    composer = _settings_object(window, "messageComposer")
+    composer.setProperty("text", "Alex's draft")
+    search = _settings_object(window, "conversationFilter")
+    inbox = _settings_object(window, "threadList")
+    search.setProperty("text", " LEE   noon 22 ")
+    assert inbox.property("count") == 1
+    assert window.property("selectedThreadKey") == "one"
+    assert composer.property("text") == "Alex's draft"
+    search.accepted.emit()
+    assert window.property("selectedThreadKey") == "two"
+    assert composer.property("text") == ""
+    window.setProperty("threadFilter", "starred")
+    search.setProperty("text", "alex")
+    assert inbox.property("count") == 0
+    search.accepted.emit()
+    assert window.property("selectedThreadKey") == "two"
+    window.setProperty("threadFilter", "all")
+    search.accepted.emit()
+    assert composer.property("text") == "Alex's draft"
+    search.forceActiveFocus()
+    QTest.keyClick(window, Qt.Key_Escape)
+    assert search.property("text") == ""
+    assert inbox.property("count") == 2
 
 
 def test_qt_thread_preview_stays_inside_one_line(qml_engine, settings_window) -> None:
@@ -766,6 +862,7 @@ def settings_window(qml_engine):
             property var nowPlaying: ({})
             property var featureHints: ({})
             property var phoneAudio: ({})
+            property var usbCharging: ({})
             property string phoneName: "Test iPhone"
             property string phoneConnection: "Not connected"
             // phone_link_view.DIAL_KEYS and simplified stand-ins for the
@@ -1129,10 +1226,20 @@ def _find(window, name):
     return obj
 
 
+def _wait_for_settings_page(page):
+    # Kirigami temporarily disables every control during a full-width page push.
+    deadline = time.monotonic() + 2
+    while not page.isEnabled() and time.monotonic() < deadline:
+        QTest.qWait(10)
+    assert page.isEnabled()
+
+
 def _settings_object(window, name):
     """Find a control on the settings page, opening the category that holds it."""
     obj = _find(window, name)
     page = window.findChild(QObject, "phoneSettingsPage")
+    if page is not None and page.isVisible():
+        _wait_for_settings_page(page)
     if obj is None and page is not None:
         for category in SETTINGS_CATEGORIES:
             page.setProperty("category", category)
@@ -1187,6 +1294,8 @@ def test_qt_pairing_checkbox_reaches_the_helper(
         bridge.setupLoadedChanged.emit()
         QGuiApplication.processEvents()
         checkbox = _settings_object(window, "explicitPairingCheckBox")
+        assert not checkbox.property("visible")
+        _click_control(window, _settings_object(window, "pairingOptions"))
         assert checkbox.property("checked") is not explicit
         _click_control(window, checkbox)
         assert checkbox.property("checked") is explicit
@@ -1563,6 +1672,59 @@ def test_optional_phone_status_indicator_appears_only_with_known_values(
     # The Loader releases its item with deleteLater().
     QGuiApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     assert window.findChild(QObject, "phoneStatusIndicator") is None
+
+
+def test_phone_status_indicator_shows_the_usb_charging_state(qml_engine, settings_window):
+    window, bridge = settings_window
+    bridge.setProperty("status", {"phone_battery_level": 81, "phone_battery_source": "gatt"})
+    bridge.setProperty("usbCharging", {"state": "charging", "text": "charging"})
+    QGuiApplication.processEvents()
+    indicator = _settings_object(window, "phoneStatusIndicator")
+    assert indicator.property("batteryIconName") == "battery-080-charging"
+    assert indicator.property("summary") == "iPhone battery 81 % · charging"
+    charging = _settings_object(window, "phoneChargingLabel")
+    assert charging.property("text") == "charging"
+
+    bridge.setProperty("usbCharging", {"state": "full", "text": "fully charged"})
+    QGuiApplication.processEvents()
+    assert indicator.property("batteryIconName") == "battery-100-charging"
+    assert indicator.property("summary") == "iPhone battery 81 % · fully charged"
+
+    # The exact level read over USB: no "about".
+    bridge.setProperty("status", {"phone_battery_level": 82, "phone_battery_source": "usb"})
+    bridge.setProperty("usbCharging", {"state": "charging", "text": "charging"})
+    QGuiApplication.processEvents()
+    assert indicator.property("batteryExact") is True
+    assert indicator.property("summary") == "iPhone battery 82 % · charging"
+
+    # Charging known while the Bluetooth level is not: the indicator loads.
+    bridge.setProperty("status", {})
+    bridge.setProperty("usbCharging", {"state": "charging", "text": "charging"})
+    QGuiApplication.processEvents()
+    indicator = _settings_object(window, "phoneStatusIndicator")
+    assert indicator.property("batteryIconName") == "battery-050-charging"
+    assert indicator.property("summary") == "charging"
+
+    bridge.setProperty("usbCharging", {"state": "", "text": ""})
+    QGuiApplication.processEvents()
+    QGuiApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    assert window.findChild(QObject, "phoneStatusIndicator") is None
+
+
+def test_qt_first_run_opens_phone_setup_and_back_returns_to_categories(qml_engine, settings_window):
+    window, bridge = settings_window
+    window.resize(420, 600)
+    bridge.setProperty("setupLoaded", True)
+    QGuiApplication.processEvents()
+    page = window.property("iphoneSettingsPage")
+    _wait_for_settings_page(page)
+    assert page.property("narrow") and page.property("drilled")
+    assert page.property("category") == "phone"
+    _evaluate(qml_engine, "testWindow.pageStack.goBack()")
+    assert not page.property("drilled")
+    assert window.property("iphoneSettingsPage") == page
+    _evaluate(qml_engine, "testWindow.pageStack.goBack()")
+    assert window.property("iphoneSettingsPage") is None
 
 
 def test_phone_settings_first_run_and_reopening_keep_the_page_alive(qml_engine, settings_window):
@@ -2530,6 +2692,8 @@ def test_quickshell_pairing_checkbox_reaches_the_helper(
         quickshell_setup.setProperty("targetSaved", replace)
         quickshell_setup.setProperty("configuredMac", "OLD" if replace else "")
         checkbox = _settings_object(page, "explicitPairingCheckBox")
+        assert not checkbox.property("visible")
+        _click_control(window, _settings_object(page, "pairingOptions"))
         assert checkbox.property("checked") is not explicit
         _click_control(window, checkbox)
         assert checkbox.property("checked") is explicit
@@ -4039,6 +4203,21 @@ Item {
       keyClick(Qt.Key_Down);
       expect(root.selectedThreadKey, "thread:4", "Down follows the refreshed order");
 
+      threadSearch.forceActiveFocus();
+      threadSearch.text = "  PERSON1@  ";
+      compare(threadList.count, 1);
+      compare(root.selectedThreadKey, "thread:4", "typing keeps the current conversation");
+      keyClick(Qt.Key_Return);
+      compare(root.selectedThreadKey, "thread:1");
+      threadSearch.text = "Person 1";
+      threadList.forceActiveFocus();
+      keyClick(Qt.Key_Up);
+      compare(root.selectedThreadKey, "thread:10", "navigate only matching rows");
+      threadSearch.forceActiveFocus();
+      keyClick(Qt.Key_Escape);
+      compare(threadList.count, threads.length);
+      root.selectedThreadKey = "thread:4";
+
       // Arrow keys remain text-editing keys while the composer has focus,
       // including when a history refresh rebuilds the delegates.
       composer.text = "first line\nsecond line";
@@ -4083,9 +4262,46 @@ Item {
       wait(50);
       keyClick(Qt.Key_Down);
       compare(root.selectedThreadKey, "thread:0", "Down starts at the first thread");
+
+      // Omarchy launches the activation helper. The running bridge forwards
+      // its handle even if ListThreads has not caught up with the popup.
+      composer.text = "parked";
+      threadSearch.forceActiveFocus();
+      backendBridge.eventReceived("open-message", "new");
+      wait(20);
+      verify(!editor.activeFocus, "do not type into the previous conversation");
+      threads[3].messages = [{handle: "new", body: "Hello", sender: "Person 3"}];
+      backendBridge.response("threads", root.threadsRequestId, threads);
+      wait(50);
+      compare(root.selectedThreadKey, "thread:3");
+      verify(editor.activeFocus, "a delayed message must focus the text area");
+      keyClick(Qt.Key_A);
+      compare(composer.text, "a");
+      threadList.forceActiveFocus();
+      root.reload();
+      backendBridge.response("threads", root.threadsRequestId, threads);
+      wait(20);
+      verify(threadList.activeFocus, "a refresh must not steal focus");
+      backendBridge.eventReceived("open-message", "new");
+      wait(20);
+      keyClick(Qt.Key_B);
+      compare(composer.text, "ab", "repeat click preserves the draft and focuses it");
+      root.selectedThreadKey = "thread:0";
+      compare(composer.text, "parked");
+      threadList.forceActiveFocus();
       root.selectedThreadKey = "";
       keyClick(Qt.Key_Up);
       compare(root.selectedThreadKey, "thread:19", "Up starts at the last thread");
+      const recovery = {available: true, offered: true, attention: true, hint: "Waiting"};
+      root.backendStatus = {daemon: true, reconnect_view: recovery};
+      wait(50);
+      verify(reconnectBanner.visible && reconnectNow.visible);
+      mouseClick(reconnectNow, reconnectNow.width / 2, reconnectNow.height / 2);
+      verify(root.reconnectBusy && !reconnectNow.enabled);
+      root.backendStatus = {daemon: true, reconnect_view: recovery, bluez_unresponsive: true};
+      verify(reconnectBanner.visible && !reconnectNow.visible);
+      root.backendStatus = {daemon: true};
+      verify(!reconnectBanner.visible);
       console.log("BLUEFERRY_THREAD_NAVIGATION_OK");
     }
   }
@@ -4266,8 +4482,17 @@ Item {
           && sends()[0].args.expected_group_token === saved.confirmation_token,
           "reply was not bound to the displayed roster");
         check(!sendMessageButton.enabled, "duplicate send allowed");
+        root.threads = [saved, Object.assign({}, saved, {key: "other"})];
+        root.selectedThreadKey = "other";
+        check(composer.text === "" && conversationLogic.hasDraft("crew"), "draft leaked");
+        composer.text = "other conversation";
         backendBridge.response("send_to_thread", 1, "transfer");
+        check(composer.text === "other conversation", "late send cleared another reply");
+        root.selectedThreadKey = "crew";
         check(composer.text === "", "successful reply did not clear draft");
+        root.selectedThreadKey = "other";
+        check(composer.text === "other conversation", "lost draft");
+        root.selectedThreadKey = "crew";
 
         composer.text = "next reply";
         const oldRead = latestRead();
@@ -4635,6 +4860,7 @@ def test_now_playing_bar_is_absent_until_media_is_available(
     qml_engine, settings_window,
 ) -> None:
     window, _bridge = settings_window
+    _open_phone_panel(window)
     assert window.findChild(QObject, "nowPlayingBar") is None
 
     _evaluate(qml_engine, """testBridge.nowPlaying = {
@@ -5548,6 +5774,7 @@ def _open_category(qml_engine, window, category):
     _evaluate(qml_engine, "testWindow.openPhoneSettings()")
     QGuiApplication.processEvents()
     page = window.findChild(QObject, "phoneSettingsPage")
+    _wait_for_settings_page(page)
     QMetaObject.invokeMethod(page, "open", Q_ARG("QVariant", category))
     QGuiApplication.processEvents()
     return page
@@ -5599,6 +5826,34 @@ def test_settings_categories_switch_features_and_ask_for_a_restart(qml_engine, s
     _evaluate(qml_engine, "testWindow.closePhoneSettings()")
 
 
+def test_usb_charging_switch_in_calls_and_audio_uses_the_shared_wording(
+    qml_engine, settings_window,
+):
+    window, bridge = settings_window
+    bridge.setProperty("status", {"daemon": True, "phone_usb_charging": "unavailable"})
+    bridge.setProperty("usbCharging", usb_charging_view.view({"phone_usb_charging": "unavailable"}))
+    bridge.setProperty("features", features_view.view({"loaded": True, "available": True, "items": {
+        "usb_charging_state": {
+            "value": True, "running": True, "source": "settings",
+            "variable": "BLUEFERRY_USB_CHARGING_STATE", "restart_required": False,
+            "prerequisite_missing": True,
+        },
+    }}))
+    _open_category(qml_engine, window, "calls")
+    switch = _settings_object(window, "feature_usb_charging_state")
+    assert switch.property("text") == "Show Charging over USB"
+    assert switch.property("checked") is True and switch.property("enabled") is True
+    subtitle = switch.property("subtitle")
+    assert "data cable" in subtitle and "Trust This Computer" in subtitle
+    assert "anywhere else" in subtitle and "is not installed" in subtitle
+    QMetaObject.invokeMethod(switch, "toggle")
+    QMetaObject.invokeMethod(switch, "toggled")
+    assert _evaluate(qml_engine, "testBridge.calls")[-1] == {
+        "method": "setFeature", "args": ["usb_charging_state", False],
+    }
+    _evaluate(qml_engine, "testWindow.closePhoneSettings()")
+
+
 def test_settings_drill_down_in_a_narrow_window(qml_engine, settings_window):
     window, _bridge = settings_window
     page = _open_category(qml_engine, window, "phone")
@@ -5641,6 +5896,7 @@ def test_settings_run_the_doctor_and_show_its_report_as_plain_text(qml_engine, s
 
 def test_active_calls_do_not_offer_media_routing_as_call_audio(qml_engine, settings_window):
     window, bridge = settings_window
+    _open_phone_panel(window)
     _evaluate(qml_engine, "testWindow.currentTab = testWindow.callsTab")
     bridge.setProperty("status", {"calls_enabled": True})
     bridge.setProperty("callsState", "ready")
@@ -5904,6 +6160,21 @@ def test_notifications_tab_loads_while_shown_and_renders_plain_text(qml_engine, 
     assert _settings_object(window, "notificationContentHint").property("visible") is True
     source = (ROOT / "src/blueferry/qt/qml/NotificationsTab.qml").read_text()
     assert source.count("Controls.Label {") == source.count("textFormat: Text.PlainText")
+    records = [
+        dict(app="Mail", time="", body="", key="a", can_pin=True, pinned=True),
+        dict(app="Chat", time="", body="", key="b", can_pin=True, pinned=False),
+    ]
+    _bridge.setProperty("notifications", records)
+    QTest.qWait(30)
+    listing = _settings_object(window, "notificationList")
+    assert listing.property("count") == 2
+    _click_control(window, _visual_find(window.contentItem(), "pinnedNotifications", qml_engine))
+    assert listing.property("count") == 1
+    _bridge.setProperty("notifications", records[1:])
+    QGuiApplication.processEvents()
+    assert placeholder.property("text") == "No pinned notifications"
+    _click_control(window, _visual_find(window.contentItem(), "allNotifications", qml_engine))
+    assert listing.property("count") == 1
 
     _evaluate(qml_engine, "testWindow.currentTab = testWindow.messagesTab")
     QGuiApplication.processEvents()
@@ -5938,6 +6209,28 @@ def test_dial_field_preserves_invalid_input_and_never_offers_a_call(
     assert not [call for call in calls if call["method"] == "dialCall"]
     QMetaObject.invokeMethod(dialog, "close")
     _wait_closed(dialog)
+
+
+def test_notification_focuses_reply_after_loading_and_on_repeat(qml_engine, settings_window):
+    window, bridge = settings_window
+    window.requestActivate()
+    window.setProperty("currentTab", 3)
+    bridge.messageOpenRequested.emit("new")
+    bridge.setProperty("threads", [{
+        "key": "one", "name": "Alice", "recipients": ["alice@example.org"],
+        "messages": [{"handle": "new", "body": "Hello", "sender": "Alice"}],
+        "is_group": False, "reply_ready": True, "starred": False,
+    }])
+    QTest.qWait(40)
+    editor = _settings_object(window, "messageComposer")
+    assert window.property("selectedThreadKey") == "one"
+    QTest.keyClick(window, Qt.Key_A)
+    assert editor.property("text") == "a"
+    _settings_object(window, "sendButton").forceActiveFocus()
+    bridge.messageOpenRequested.emit("new")
+    QTest.qWait(20)
+    QTest.keyClick(window, Qt.Key_B)
+    assert editor.property("text") == "ab"
 
 
 @pytest.mark.parametrize("tab", [1, 2])
@@ -6020,8 +6313,16 @@ def test_covered_conversation_waits_to_mark_new_messages_read(qml_engine, settin
     assert {"method": "markThreadRead", "args": ["one"]} in _evaluate(qml_engine, "testBridge.calls")
 
 
+def _open_phone_panel(window):
+    assert not _settings_object(window, "phoneCard").property("visible")
+    _settings_object(window, "phonePanelAction").trigger(None)
+    QGuiApplication.processEvents()
+    assert _settings_object(window, "phoneCard").property("visible")
+
+
 def test_phone_card_greys_out_opt_ins_and_switches_audio_explicitly(qml_engine, settings_window):
     window, bridge = settings_window
+    _open_phone_panel(window)
     card = _settings_object(window, "phoneCard")
     assert card.property("visible") is True
     assert _settings_object(window, "phoneCardName").property("text") == "Test iPhone"
@@ -6079,6 +6380,33 @@ def test_phone_card_greys_out_opt_ins_and_switches_audio_explicitly(qml_engine, 
     assert _evaluate(qml_engine, "testBridge.calls")[-1] == {
         "method": "setProximityLock", "args": [True, 60],
     }
+
+
+def test_ringing_call_reveals_controls_once_without_disturbing_dial_pad(qml_engine, settings_window):
+    window, bridge = settings_window
+    window.resize(420, 480)
+    bridge.setProperty("status", {"calls_enabled": True})
+    bridge.setProperty("callsState", "ready")
+    _evaluate(qml_engine, "testWindow.currentTab = testWindow.callsTab")
+    QTest.qWait(70)
+    field = _settings_object(window, "dialPadField")
+    field.setProperty("text", "123")
+    scroll = _settings_object(window, "dialerScroll")
+    viewport = scroll.property("contentItem")
+    assert viewport.property("contentHeight") > scroll.height()
+    viewport.setProperty("contentY", 150)
+    call = {"call_id": "new", "state": "incoming", "display_peer": "Alex", "ringing": True}
+    bridge.setProperty("phoneCalls", [call])
+    QTest.qWait(90)
+    answer = _visual_find(window.contentItem(), "activeCallAnswer")
+    assert answer.width() > 50 and answer.isEnabled()
+    assert 0 <= answer.mapToItem(scroll, QPointF(0, answer.height())).y() <= scroll.height()
+    viewport.setProperty("contentY", 100)
+    bridge.setProperty("phoneCalls", [{**call, "display_peer": "Alex Chen"}])
+    QTest.qWait(50)
+    assert viewport.property("contentY") == 100
+    assert field.property("text") == "123"
+    assert "answerCall" not in _bridge_methods(qml_engine)
 
 
 def test_running_calls_show_as_cards_with_answer_hold_and_hang_up(qml_engine, settings_window):
@@ -6546,6 +6874,7 @@ def _delegate_value(engine, window, list_name, child, expression):
 
 def test_phone_card_tools_grey_out_missing_tools_and_run_actions(qml_engine, settings_window):
     window, bridge = settings_window
+    _open_phone_panel(window)
     assert bridge.property("companionRefreshes") >= 1  # probed when the card appears
     bridge.setProperty("companionTools", _COMPANION_TOOLS)
     QGuiApplication.processEvents()
@@ -6590,6 +6919,7 @@ def test_phone_card_tools_grey_out_missing_tools_and_run_actions(qml_engine, set
 def test_phone_card_tools_poll_only_while_the_window_is_active(qml_engine,
                                                                settings_window):
     window, bridge = settings_window
+    _open_phone_panel(window)
     bridge.setProperty("companionTools", _COMPANION_TOOLS)
     QGuiApplication.processEvents()
     section = _settings_object(window, "companionTools")
@@ -6648,6 +6978,20 @@ def test_photos_tab_loads_while_shown_and_hints_without_a_plugin(qml_engine, set
     assert _settings_object(window, "photosGrid").property("enabled") is True
     assert _settings_object(window, "photosRefresh").property("enabled") is True
     assert _settings_object(window, "photosBusyIndicator").property("running") is False
+    grid = _settings_object(window, "photosGrid")
+    window.resize(420, 680)
+    QTest.qWait(40)
+    assert grid.property("columns") == 2
+    assert 0 <= grid.width() - grid.property("cellWidth") * 2 < 2
+    tab = _settings_object(window, "photosTab")
+    tab.setProperty("filter", "videos")
+    assert grid.property("count") == 1
+    _evaluate(qml_engine, """testBridge.photos = Object.assign({}, testBridge.photos,
+        {items: [testBridge.photos.items[0]]})""")
+    assert placeholder.property("text") == "No videos"
+    action = _settings_object(window, "showAllPhotos")
+    QMetaObject.invokeMethod(action, "trigger")
+    assert tab.property("filter") == "all" and grid.property("count") == 1
 
     _evaluate(qml_engine, "testWindow.currentTab = testWindow.messagesTab")
     QGuiApplication.processEvents()
@@ -7271,6 +7615,26 @@ def _quickshell_features(**items):
     return features_reply(state)
 
 
+def test_quickshell_settings_navigation_and_confirmation(qml_engine, quickshell_setup):
+    page, _calls, close = _quickshell_settings_page(qml_engine, quickshell_setup, {"daemon": True})
+    window = page.window()
+    window.resize(720, 480)
+    page.setWidth(720)
+    page.setHeight(480)
+    scroll = page.findChild(QObject, "settingsScroll")
+    try:
+        for category, index in (("notifications", 1), ("phone", 0), ("about", 4)):
+            _click_control(window, _visual_find(page, f"jump_{category}Category"))
+            assert scroll.property("activeSection") == index
+        quickshell_setup.setProperty("pairingConfirmationPending", True)
+        QTest.qWait(60)
+        confirmation = page.findChild(QObject, "pairingConfirmation")
+        assert confirmation.isVisible()
+        assert _scene_y(scroll) <= _scene_y(confirmation) < window.height() - 60
+    finally:
+        close()
+
+
 def test_quickshell_settings_follow_the_other_clients_categories(qml_engine, quickshell_setup):
     from blueferry.tui_options import categories
 
@@ -7335,6 +7699,34 @@ def test_quickshell_feature_switches_save_and_offer_the_restart(qml_engine, quic
     page.setProperty("busy", {})
     QGuiApplication.processEvents()
     assert mark_read.property("checked") is False  # the reloaded view decides
+    close()
+
+
+def test_quickshell_usb_charging_switch_uses_the_bridge_wording(qml_engine, quickshell_setup):
+    from blueferry.quickshell_bridge import features_reply
+
+    status = {"daemon": True, "phone_usb_charging": "unavailable"}
+    status["usb_charging_view"] = usb_charging_view.view(status)
+    page, calls, close = _quickshell_settings_page(qml_engine, quickshell_setup, status)
+    state = features_view.loaded(features_view.initial(), {"usb_charging_state": {
+        "value": True, "running": True, "source": "settings",
+        "variable": "BLUEFERRY_USB_CHARGING_STATE", "restart_required": False,
+        "prerequisite_missing": True,
+    }})
+    page.setProperty("features", features_reply(state))
+    QGuiApplication.processEvents()
+    boxes = [box for box in _quickshell_items(page, "feature_usb_charging_state")
+             if box.property("visible")]
+    # Worded once: no second row from the switches the shell has no text for.
+    assert len(boxes) == 1
+    box = boxes[0]
+    assert box.property("text") == "Show Charging over USB"
+    assert box.property("checked") is True and box.property("enabled") is True
+    note = page.findChild(QObject, "featureNote_usb_charging_state").property("text")
+    assert "data cable" in note and "Trust This Computer" in note
+    assert "anywhere else" in note and "is not installed" in note
+    _quickshell_click(box)
+    assert calls[-1] == ("set_feature", {"name": "usb_charging_state", "enabled": False})
     close()
 
 
@@ -7590,6 +7982,14 @@ def test_quickshell_notification_list_pins_rows_and_dims_removed_and_muted_ones(
     error = page.findChild(QObject, "notificationPinError")
     assert error.property("visible") is True
     assert error.property("text") == "This notification is no longer in the list."
+
+    _quickshell_press(page.findChild(QObject, "pinnedNotifications"))
+    _settle()
+    assert len(_quickshell_items(page, "notificationPin0")) == 1
+    assert not _quickshell_items(page, "notificationPin1")
+    _quickshell_press(page.findChild(QObject, "allNotifications"))
+    _settle()
+    assert len(_quickshell_items(page, "notificationPin1")) == 1
 
     # An older daemon without keys: no pin control at all.
     page.setProperty("notificationList", notifications_reply({
@@ -7895,12 +8295,66 @@ Item {
     assert "ReferenceError" not in log and "TypeError" not in log, log
 
 
+def test_hyprland_activation_waits_only_for_our_window(qml_engine, tmp_path):
+    # Model the two Quickshell singletons on an offscreen display. The window
+    # may already be known or arrive with the compositor's asynchronous reply.
+    (tmp_path / "qmldir").write_text(
+        "singleton Hyprland 1.0 Hyprland.qml\nsingleton Quickshell 1.0 Quickshell.qml\n"
+    )
+    (tmp_path / "Quickshell.qml").write_text(
+        "pragma Singleton\nimport QtQuick\nQtObject { property int processId: 65 }"
+    )
+    (tmp_path / "Hyprland.qml").write_text("""pragma Singleton
+import QtQuick
+QtObject {
+    property bool ready: false
+    property int calls: 0
+    property var toplevels: ({values: [
+        {lastIpcObject: {pid: 66}, wayland: {activate: () => calls += 100}},
+        {lastIpcObject: {pid: 65}, wayland: ready ? {activate: () => calls++} : null}
+    ]})
+    function refreshToplevels() {}
+}""")
+    source = (ROOT / "data/quickshell/HyprlandFocus.qml").read_text()
+    (tmp_path / "HyprlandFocus.qml").write_text(
+        source.replace("import Quickshell\nimport Quickshell.Hyprland", "")
+    )
+    component = QQmlComponent(qml_engine)
+    component.setData(b"""import QtQuick
+        HyprlandFocus {
+            property int calls: Hyprland.calls
+            property bool available: false
+            onAvailableChanged: Hyprland.ready = available
+        }""", QUrl.fromLocalFile(str(tmp_path / "Test.qml")))
+    assert not component.isError(), component.errorString()
+    focus = component.create()
+    try:
+        focus.activate()
+        _settle()
+        assert focus.property("calls") == 0
+        focus.setProperty("available", True)
+        _settle()
+        assert focus.property("calls") == 1
+        focus.activate()
+        _settle()
+        assert focus.property("calls") == 2
+        focus.setProperty("available", False)
+        focus.activate()
+        QTest.qWait(600)
+        focus.setProperty("available", True)
+        _settle()
+        assert focus.property("calls") == 2
+    finally:
+        focus.deleteLater()
+
+
 def test_quickshell_empty_activation_only_presents_the_window(qml_engine) -> None:
     source = (ROOT / "data/quickshell/shell.qml").read_text()
     functions = _qml_functions(source, ("openMessage",))
     script = '''(function() {
         var calls = [];
-        var pendingMessageHandle = "earlier";
+        var pendingMessageHandle = "earlier", pendingThreadKey = "";
+        var threadList = {forceActiveFocus: function() {}};
         function presentWindow() { calls.push("present"); }
         function selectMessage(handle) { calls.push("select:" + handle); return false; }
         function reload() { calls.push("reload"); }
@@ -7918,6 +8372,7 @@ def test_now_playing_bar_shows_the_cover_art(qml_engine, settings_window, tmp_pa
     from PySide6.QtGui import QColor, QImage
 
     window, _bridge = settings_window
+    _open_phone_panel(window)
     image = QImage(200, 200, QImage.Format.Format_RGB32)
     image.fill(QColor("darkred"))
     path = tmp_path / "cover-abc-1000001.jpg"
@@ -8019,6 +8474,26 @@ def _contact_card():
         ],
         "emails": [{"kind": "work", "value": "ana@example.com"}],
     })
+
+
+def test_quickshell_card_returns_to_the_previous_list_position(qml_engine):
+    contacts = _contact_page()
+    contacts["rows"] *= 12
+    panel, _signals, close = _quickshell_search(
+        qml_engine, contactsSupported=True, contacts=contacts,
+    )
+    try:
+        QTest.qWait(50)
+        view = panel.findChild(QObject, "contactSearchScroll").property("contentItem")
+        view.setProperty("contentY", 280)
+        panel.setProperty("card", _contact_card())
+        QTest.qWait(50)
+        assert view.property("contentY") == 0
+        panel.setProperty("card", {})
+        QTest.qWait(50)
+        assert view.property("contentY") == 280
+    finally:
+        close()
 
 
 def test_quickshell_search_lists_contacts_and_opens_a_card_with_call_and_message(
@@ -8747,6 +9222,24 @@ CONTACT_CARD = {
              "actions": ["mail", "message", "copy"]}]},
     ],
 }
+
+
+def test_narrow_contact_card_leaves_room_for_actions_and_details(qml_engine, settings_window):
+    window, bridge = settings_window
+    window.resize(410, 650)
+    bridge.setProperty("contactsSupported", True)
+    bridge.setProperty("contacts", _contacts_view())
+    bridge.setProperty("contactCard", {**CONTACT_CARD, "title": "Alexandra Chen"})
+    _evaluate(qml_engine, "testWindow.currentTab = testWindow.contactsTab")
+    QTest.qWait(60)
+    subtitle = _settings_object(window, "contactSubtitle")
+    call = _settings_object(window, "contactCallButton")
+    message = _settings_object(window, "contactMessageButton")
+    assert subtitle.width() > window.width() * 0.8
+    assert _scene_y(call) >= _scene_y(subtitle) + subtitle.height()
+    assert _scene_y(message) == _scene_y(call)
+    value = _visual_find(window.contentItem(), "contactDetailValue")
+    assert _scene_y(message) + message.height() < _scene_y(value) < window.height()
 
 
 def test_contacts_tab_reads_only_while_shown_and_opens_cards(qml_engine, settings_window):

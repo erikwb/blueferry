@@ -67,11 +67,11 @@ Rectangle {
   readonly property var reconnect: root.status.reconnect_view || ({})
   readonly property bool featuresAllowed: root.setup.configured
     && root.status.daemon === true && !root.busy.features
-  readonly property var knownFeatures: ["show_notification_content", "mark_read_on_dismiss", "notification_history"]
+  readonly property var knownFeatures: ["show_notification_content", "mark_read_on_dismiss", "notification_history", "usb_charging_state"]
   readonly property var theme: ferryTheme
   readonly property var connectionStatus: root.setup.pairing
     ? root.setup.pairingTransports : root.status
-  readonly property bool showIphoneSetup: root.setup.compatibilityLoaded
+  readonly property bool showIphoneSetup: root.setup.compatibilityLoaded && !root.reconnect.attention
     && onboarding.stage === "iphone-settings" && onboarding.pendingIphoneSetupTasks().length > 0
   signal closeRequested
   signal pairingIssueRequested
@@ -141,15 +141,74 @@ Rectangle {
 
   color: root.theme.windowSurface
   radius: root.theme.panelRadius
-  border.color: root.theme.divider
+
+  readonly property var sections: [phoneSection, notificationsSection, callsSection,
+    securitySection, aboutSection]
+
+  function jumpTo(index) {
+    const view = iphoneScroll.viewport
+    const last = Math.max(0, view.contentHeight - view.height)
+    view.contentY = index === 0 ? 0 : Math.min(last, sections[index].y)
+  }
 
   ColumnLayout {
     anchors.fill: parent
     anchors.margins: root.theme.scaled(10)
     spacing: root.theme.scaled(6)
 
+    RowLayout {
+      Layout.fillWidth: true
+      Layout.maximumWidth: root.theme.scaled(660)
+      Layout.alignment: Qt.AlignHCenter
+      spacing: root.theme.scaled(4)
+      FerryButton {
+        ferryTheme: root.theme
+        text: "‹ Messages"
+        bare: true
+        Accessible.name: "Back to messages"
+        onClicked: root.closeRequested()
+      }
+      Item { Layout.fillWidth: true }
+      RowLayout {
+        visible: root.width >= root.theme.scaled(650)
+        spacing: root.theme.scaled(2)
+        Repeater {
+          model: root.sections
+          delegate: FerryButton {
+            required property var modelData
+            required property int index
+            objectName: "jump_" + modelData.objectName
+            ferryTheme: root.theme
+            text: modelData.text
+            checked: iphoneScroll.activeSection === index
+            bare: !checked
+            labelBold: checked
+            onClicked: root.jumpTo(index)
+          }
+        }
+      }
+      FerryComboBox {
+        ferryTheme: root.theme
+        visible: root.width < root.theme.scaled(650)
+        Accessible.name: "Settings category"
+        model: root.sections.map(section => section.text)
+        currentIndex: iphoneScroll.activeSection
+        onActivated: index => root.jumpTo(index)
+      }
+    }
     ScrollView {
       id: iphoneScroll
+      objectName: "settingsScroll"
+      readonly property Flickable viewport: contentItem as Flickable
+      readonly property int activeSection: {
+        if (!viewport) return 0
+        if (viewport.atYEnd && viewport.contentY > 0) return root.sections.length - 1
+        for (let index = root.sections.length - 1; index > 0; index--) {
+          if (viewport.contentY + 1 >= root.sections[index].y) return index
+        }
+        return 0
+      }
+      clip: true
       Layout.fillWidth: true
       Layout.fillHeight: true
       contentWidth: availableWidth
@@ -159,22 +218,6 @@ Rectangle {
         x: Math.max(0, (iphoneScroll.availableWidth - width) / 2)
         spacing: root.theme.scaled(12)
 
-        FerrySectionLabel {
-          ferryTheme: root.theme
-          text: "iPhone settings"
-          topPadding: 0
-        }
-        FerryLabel {
-          ferryTheme: root.theme
-          text: root.setup.configured ? "Your iPhone" : "Connect an iPhone"
-          font.pixelSize: root.theme.displaySize
-          font.bold: true
-        }
-        Rectangle {
-          Layout.fillWidth: true
-          implicitHeight: 1
-          color: root.theme.divider
-        }
         // A switch that needs a restart: features_view's notice.
         RowLayout {
           objectName: "restartNotice"
@@ -196,9 +239,21 @@ Rectangle {
           }
         }
         FerryCategoryHeading {
+          id: phoneSection
           objectName: "phoneCategory"
           ferryTheme: root.theme
           text: "Phone"
+          visible: false // The pinned category bar names this section.
+        }
+        FerryLabel {
+          ferryTheme: root.theme
+          Layout.fillWidth: true
+          Layout.topMargin: root.theme.scaled(14)
+          text: root.setup.configured
+            ? root.setup.configuredPairingDevice()?.name || "Your iPhone" : "Connect an iPhone"
+          font.pixelSize: root.theme.displaySize
+          font.bold: true
+          elide: Text.ElideRight
         }
         FerryLabel {
           ferryTheme: root.theme
@@ -219,21 +274,18 @@ Rectangle {
         }
         FerryLabel {
           ferryTheme: root.theme
-          text: onboarding.stage === "ready" ? "Bluetooth services and iPhone permissions have been verified." : onboarding.stage === "ready-without-ancs" ? (root.ancsLimited() ? root.ancsExpectedDetail() : "Messages and contacts have been verified. System notifications are unavailable, so group texts may appear as individual conversations.") : onboarding.stage === "iphone-settings" ? onboarding.mapConnectionRefused() ? "Cannot retrieve or send messages - are you connected to another computer? We will reconnect once your phone is free" : "Connected. Finish the remaining iPhone permissions below." : "Controller: " + (root.setup.adapterName || "checking…")
+          visible: !root.reconnect.attention && root.setup.pairingReady
+          text: !root.setup.configured
+            ? "Keep your iPhone unlocked with Settings → Bluetooth open."
+            : onboarding.stage === "ready" ? "Bluetooth services and iPhone permissions have been verified."
+            : onboarding.stage === "ready-without-ancs"
+              ? (root.ancsLimited() ? root.ancsExpectedDetail()
+                : "Messages and contacts are ready. Without system notifications, group texts may appear as individual conversations.")
+            : onboarding.stage === "starting" ? "Waiting for the background service…"
+            : root.showIphoneSetup ? "Finish the remaining permissions on your iPhone."
+            : "Waiting for iPhone…"
           wrapMode: Text.Wrap
           Layout.fillWidth: true
-        }
-        FerrySectionLabel {
-          ferryTheme: root.theme
-          text: "Pair an iPhone"
-          visible: !root.setup.configured
-        }
-        FerryLabel {
-          ferryTheme: root.theme
-          text: "Open Bluetooth settings on your iPhone, scan, and select it below. Choose Pair and confirm that the codes match. Pairing can take about 15 seconds."
-          wrapMode: Text.Wrap
-          Layout.fillWidth: true
-          visible: !root.setup.configured
         }
         FerryCheckBox {
           id: confirmBluetoothRestart
@@ -267,29 +319,91 @@ Rectangle {
               root.setup.loadCompatibility(option.name);
           }
         }
-        FerryButton {
-          ferryTheme: root.theme
-          visible: !root.setup.configured
-          objectName: "scanButton"
-          text: root.setup.scanning ? "Cancel scan" : "Scan for iPhone"
-          enabled: root.setup.compatibilityLoaded && !root.setup.changingPhone && !root.setup.activating
-          onClicked: root.setup.scanning ? root.setup.cancelScan() : root.setup.loadDevices(true)
-        }
-        FerryComboBox {
-          id: pairingDeviceCombo
-          ferryTheme: root.theme
-          objectName: "phoneSelector"
+        Rectangle {
           visible: !root.setup.configured
           Layout.fillWidth: true
-          model: root.setup.pairingDevices
-          textRole: "label"
-          currentIndex: root.setup.selectedDeviceIndex
-          onActivated: root.setup.selectedDeviceIndex = currentIndex
+          color: root.theme.control
+          radius: root.theme.panelRadius
+          implicitHeight: steps.implicitHeight + root.theme.scaled(32)
+          ColumnLayout {
+            id: steps
+            anchors.fill: parent
+            anchors.margins: root.theme.scaled(16)
+            spacing: root.theme.scaled(12)
+            RowLayout {
+              Layout.fillWidth: true
+              FerryLabel {
+                ferryTheme: root.theme
+                Layout.fillWidth: true
+                text: "1. Find your iPhone"
+                font.bold: true
+                wrapMode: Text.Wrap
+              }
+              FerryButton {
+                ferryTheme: root.theme
+                highlighted: !root.setup.scanning && !root.setup.selectedPairingDevice()
+                objectName: "scanButton"
+                text: root.setup.scanning ? "Cancel scan" : root.setup.selectedPairingDevice() ? "Scan again" : "Scan for iPhone"
+                enabled: root.setup.compatibilityLoaded && !root.setup.changingPhone && !root.setup.activating
+                onClicked: root.setup.scanning ? root.setup.cancelScan() : root.setup.loadDevices(true)
+              }
+            }
+            FerryComboBox {
+              id: pairingDeviceCombo
+              ferryTheme: root.theme
+              objectName: "phoneSelector"
+              visible: count > 0
+              Layout.fillWidth: true
+              model: root.setup.pairingDevices
+              textRole: "label"
+              currentIndex: root.setup.selectedDeviceIndex
+              onActivated: root.setup.selectedDeviceIndex = currentIndex
+            }
+            Rectangle {
+              Layout.fillWidth: true
+              implicitHeight: 1
+              color: root.theme.divider
+            }
+            FerryLabel {
+              ferryTheme: root.theme
+              text: "2. Confirm the pairing code"
+              font.bold: true
+              Layout.fillWidth: true
+              wrapMode: Text.Wrap
+            }
+            FerryLabel {
+              ferryTheme: root.theme
+              text: root.setup.selectedPairingDevice()?.paired
+                ? "This phone is already paired. You can use its existing connection."
+                : "Check that both devices show the same code. It can take about 15 seconds to appear."
+              Layout.fillWidth: true
+              wrapMode: Text.Wrap
+            }
+            FerryButton {
+              ferryTheme: root.theme
+              highlighted: enabled
+              text: root.setup.pairing ? "Pairing…" : root.setup.selectedPairingDevice() && root.setup.selectedPairingDevice().paired ? "Use existing pairing" : "Pair selected iPhone"
+              objectName: "pairPhoneButton"
+              enabled: root.setup.canPair
+              onClicked: {
+                root.setup.requestPairing();
+              }
+            }
+          }
+        }
+        FerryButton {
+          id: pairingOptions
+          objectName: "pairingOptions"
+          visible: !root.setup.configured
+          ferryTheme: root.theme
+          checkable: true
+          bare: true
+          text: checked ? "⌄ Pairing options" : "› Pairing options"
         }
         FerryCheckBox {
           id: compatibilityMode
           ferryTheme: root.theme
-          visible: !root.setup.configured
+          visible: !root.setup.configured && pairingOptions.checked
           text: "Compatibility pairing for iOS 18 or earlier"
           checked: root.setup.compatibilityLoaded && (!root.setup.notificationsSupported || root.setup.compatibilityModeOverride)
           enabled: root.setup.compatibilityLoaded && root.setup.notificationsSupported && !root.setup.pairing
@@ -299,11 +413,17 @@ Rectangle {
           id: explicitPairing
           objectName: "explicitPairingCheckBox"
           ferryTheme: root.theme
-          visible: !root.setup.configured
+          visible: !root.setup.configured && pairingOptions.checked
           text: "Use explicit Bluetooth pairing"
           checked: root.setup.explicitPairing
           enabled: root.setup.compatibilityLoaded && !root.setup.pairing
           onClicked: root.setup.setExplicitPairing(checked)
+        }
+        FerryLabel {
+          ferryTheme: root.theme
+          visible: !root.setup.configured && pairingOptions.checked
+          text: "Bluetooth controller: " + (root.setup.adapterName || "Checking…")
+          color: root.theme.muted
         }
         FerryLabel {
           ferryTheme: root.theme
@@ -314,22 +434,23 @@ Rectangle {
         }
         FerryButton {
           ferryTheme: root.theme
-          visible: !root.setup.configured
-          text: root.setup.pairing ? "Pairing…" : root.setup.selectedPairingDevice() && root.setup.selectedPairingDevice().paired ? "Use existing pairing" : "Pair selected iPhone"
-          objectName: "pairPhoneButton"
-          enabled: root.setup.canPair
-          onClicked: {
-            root.setup.requestPairing();
-          }
-        }
-        FerryButton {
-          ferryTheme: root.theme
           visible: root.setup.pairingIssueReport !== ""
           text: "Report Pairing Issue"
           onClicked: root.pairingIssueRequested()
         }
         FerryLabel {
           ferryTheme: root.theme
+          id: confirmation
+          objectName: "pairingConfirmation"
+          onVisibleChanged: {
+            // Pairing can finish while the user is looking at another category.
+            if (visible) Qt.callLater(() => {
+              if (!confirmation.visible) return
+              const view = iphoneScroll.viewport
+              view.contentY = Math.max(0, Math.min(confirmation.y - root.theme.scaled(12),
+                view.contentHeight - view.height))
+            })
+          }
           text: root.setup.pairingConfirmationPurpose === "forget" ? "Confirm unpairing" : root.setup.pairingPasskey === "" ? "Pairing confirmation" : root.setup.pairingPasskey
           font.bold: true
           font.pixelSize: root.setup.pairingPasskey === "" ? root.theme.baseFontSize : root.theme.headingSize
@@ -358,24 +479,6 @@ Rectangle {
             }
           }
         }
-        RowLayout {
-          visible: root.setup.targetSaved
-          Layout.fillWidth: true
-          FerryLabel {
-            ferryTheme: root.theme
-            Layout.fillWidth: true
-            text: root.setup.configuredPairingDevice() ? root.setup.configuredPairingDevice().name : "iPhone"
-            font.bold: true
-          }
-          FerryButton {
-            ferryTheme: root.theme
-            text: root.setup.forgetting ? "Removing…" : root.setup.bondStateKnown && !root.setup.targetBonded ? "Clear Saved Phone" : "Unpair"
-            enabled: root.setup.configuredMac !== "" && !root.setup.changingPhone && !root.setup.activating
-            onClicked: {
-              root.setup.forgetPhone();
-            }
-          }
-        }
         FerrySectionLabel {
           ferryTheme: root.theme
           objectName: "iphoneSetupHeading"
@@ -390,13 +493,40 @@ Rectangle {
           Layout.fillWidth: true
           visible: root.showIphoneSetup
         }
+        // Manual reconnect, as in the other clients: the automatic backoff
+        // can wait up to ten minutes. Hint and outcome are the shared
+        // reconnect_view texts the bridge adds to the status.
+        RowLayout {
+          objectName: "reconnectRow"
+          Layout.fillWidth: true
+          visible: root.setup.configured && root.reconnect.available === true
+          FerryLabel {
+            objectName: "reconnectHint"
+            ferryTheme: root.theme
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            color: root.reconnect.attention === true ? root.theme.warning : root.theme.windowText
+            text: String(root.reconnect.hint || "")
+          }
+          FerryButton {
+            objectName: "reconnectButton"
+            highlighted: root.reconnect.attention === true
+            ferryTheme: root.theme
+            visible: root.reconnect.offered === true && root.status.bluez_unresponsive !== true
+            text: root.busy.reconnect ? "Reconnecting…" : "Reconnect"
+            enabled: root.setup.configured && !root.busy.reconnect
+            onClicked: root.operationRequested("reconnect_phone", {})
+          }
+        }
         FerrySectionLabel {
           ferryTheme: root.theme
           text: "Connection health"
+          visible: root.setup.configured || root.setup.pairing
         }
         FerryInfoRow {
           ferryTheme: root.theme
           objectName: "messagesConnection"
+          visible: root.setup.configured || root.setup.pairing
           label: "Messages"
           value: onboarding.mapConnectionRefused() ? "Connection refused" : root.connectionStatus.map ? "Connected" : "Unavailable"
           Layout.fillWidth: true
@@ -413,6 +543,7 @@ Rectangle {
         FerryInfoRow {
           ferryTheme: root.theme
           objectName: "contactsConnection"
+          visible: root.setup.configured || root.setup.pairing
           label: "Contacts"
           value: root.connectionStatus.pbap ? "Connected" : "Unavailable"
           Layout.fillWidth: true
@@ -420,6 +551,7 @@ Rectangle {
         FerryInfoRow {
           ferryTheme: root.theme
           objectName: "notificationsConnection"
+          visible: root.setup.configured || root.setup.pairing
           label: "Notifications"
           value: root.connectionStatus.ancs ? "Connected" : "Unavailable"
           Layout.fillWidth: true
@@ -434,32 +566,9 @@ Rectangle {
         }
         FerryLabel {
           ferryTheme: root.theme
+          visible: root.setup.configured || pairingOptions.checked
           text: !root.setup.notificationsSupported ? "Bluetooth support: not required" : root.setup.bluezActive ? "Bluetooth support: active" : "Bluetooth support: restart required before pairing"
           color: root.setup.bluezActive || !root.setup.notificationsSupported ? root.theme.surfaceText : root.theme.warning
-        }
-        // Manual reconnect, as in the other clients: the automatic backoff
-        // can wait up to ten minutes. Hint and outcome are the shared
-        // reconnect_view texts the bridge adds to the status.
-        RowLayout {
-          objectName: "reconnectRow"
-          Layout.fillWidth: true
-          visible: root.reconnect.available === true
-          FerryLabel {
-            objectName: "reconnectHint"
-            ferryTheme: root.theme
-            Layout.fillWidth: true
-            wrapMode: Text.Wrap
-            color: root.reconnect.attention === true ? root.theme.warning : root.theme.windowText
-            text: String(root.reconnect.hint || "")
-          }
-          FerryButton {
-            objectName: "reconnectButton"
-            ferryTheme: root.theme
-            visible: root.reconnect.offered === true
-            text: root.busy.reconnect ? "Reconnecting…" : "Reconnect"
-            enabled: root.setup.configured && !root.busy.reconnect
-            onClicked: root.operationRequested("reconnect_phone", {})
-          }
         }
         FerryCheckBox {
           objectName: "autoProfileResetCheckBox"
@@ -557,7 +666,7 @@ Rectangle {
           ferryTheme: root.theme
           Layout.fillWidth: true
           wrapMode: Text.Wrap
-          text: "Checks the Bluetooth controller, the BlueZ OBEX service, the configured iPhone and the notification link, like the command blueferry doctor."
+          text: "Check Bluetooth, your iPhone connection and notification access."
         }
         FerryButton {
           objectName: "runDoctorButton"
@@ -596,8 +705,10 @@ Rectangle {
         FerrySectionLabel {
           ferryTheme: root.theme
           text: "Contacts"
+          visible: root.setup.configured
         }
         RowLayout {
+          visible: root.setup.configured
           Layout.fillWidth: true
           FerryButton {
             objectName: "syncContactsButton"
@@ -645,7 +756,26 @@ Rectangle {
           visible: root.status.saved_opt_ins === true && root.status.contact_photos_state === "unknown"
           text: "Unavailable while settings.json cannot be read."
         }
+        RowLayout {
+          visible: root.setup.targetSaved
+          Layout.fillWidth: true
+          FerryLabel {
+            ferryTheme: root.theme
+            Layout.fillWidth: true
+            text: root.setup.configuredPairingDevice() ? root.setup.configuredPairingDevice().name : "iPhone"
+            font.bold: true
+          }
+          FerryButton {
+            ferryTheme: root.theme
+            text: root.setup.forgetting ? "Removing…" : root.setup.bondStateKnown && !root.setup.targetBonded ? "Clear Saved Phone" : "Unpair"
+            enabled: root.setup.configuredMac !== "" && !root.setup.changingPhone && !root.setup.activating
+            onClicked: {
+              root.setup.forgetPhone();
+            }
+          }
+        }
         FerryCategoryHeading {
+          id: notificationsSection
           objectName: "notificationsCategory"
           ferryTheme: root.theme
           text: "Notifications"
@@ -892,6 +1022,7 @@ Rectangle {
           onPinRequested: (key, pinned) => root.operationRequested("set_notification_pinned", {key: key, pinned: pinned})
         }
         FerryCategoryHeading {
+          id: callsSection
           objectName: "callsCategory"
           ferryTheme: root.theme
           text: "Calls & Audio"
@@ -1165,6 +1296,17 @@ Rectangle {
           wrapMode: Text.Wrap
           text: "One desktop notification per discharge, at " + (Number(root.status.phone_battery_warning_percent) || 20) + " % or less."
         }
+        // A feature switch; its wording comes from the bridge (usb_charging_view).
+        FerryFeatureSwitch {
+          ferryTheme: root.theme
+          features: root.features
+          pending: root.featurePending
+          allowed: root.featuresAllowed
+          feature: "usb_charging_state"
+          text: root.status.usb_charging_view ? String(root.status.usb_charging_view.title || "") : ""
+          description: root.status.usb_charging_view ? String(root.status.usb_charging_view.description || "") : ""
+          onToggledTo: (feature, enabled) => root.operationRequested("set_feature", {name: feature, enabled: enabled})
+        }
         // Only daemons that report the audio-route keys can switch the sound.
         // An action, not a saved preference: it follows the reported route.
         FerrySectionLabel {
@@ -1243,6 +1385,7 @@ Rectangle {
           text: "Like any desktop music player, every application in your session can then read the title, artist and album."
         }
         FerryCategoryHeading {
+          id: securitySection
           objectName: "securityCategory"
           ferryTheme: root.theme
           text: "Security"
@@ -1358,6 +1501,7 @@ Rectangle {
           }
         }
         FerryCategoryHeading {
+          id: aboutSection
           objectName: "aboutCategory"
           ferryTheme: root.theme
           text: "About"
@@ -1390,25 +1534,5 @@ Rectangle {
       }
     }
 
-    RowLayout {
-      Layout.fillWidth: true
-      FerryButton {
-        ferryTheme: root.theme
-        text: "‹ MESSAGES"
-        labelSize: root.theme.captionSize
-        labelBold: true
-        labelLetterSpacing: 1
-        bare: true
-        subtle: true
-        leftPadding: root.theme.scaled(4)
-        Accessible.name: "Back to messages"
-        ToolTip.visible: hovered
-        ToolTip.text: "Back to messages"
-        onClicked: root.closeRequested()
-      }
-      Item {
-        Layout.fillWidth: true
-      }
-    }
   }
 }

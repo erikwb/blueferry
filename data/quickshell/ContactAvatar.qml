@@ -7,8 +7,7 @@ Rectangle {
   required property var ferryTheme
   required property var photos
   property var thread: null
-  property bool highlighted: false
-  property int avatarSize: ferryTheme.scaled(26)
+  property int avatarSize: ferryTheme.scaled(36)
   readonly property int decodeSize: Math.min(512, Math.ceil(avatarSize * Screen.devicePixelRatio))
   readonly property string address: thread && !thread.is_group
     && thread.reply_ready !== false
@@ -18,8 +17,10 @@ Rectangle {
   implicitWidth: avatarSize
   implicitHeight: avatarSize
   radius: ferryTheme.controlRadius
-  color: ferryTheme.control
-  border.color: ferryTheme.divider
+  readonly property string name: String(thread && thread.name || "?").trim() || "?"
+  readonly property color tint: Qt.hsla((name.length * 0.17 + name.charCodeAt(0) * 0.31) % 1,
+                                       0.68, 0.54, 0.25)
+  color: Qt.tint(ferryTheme.control, tint)
   clip: true
 
   // Requesting a photo mutates the bridge's request counter. Keep that work
@@ -35,10 +36,18 @@ Rectangle {
   Text {
     anchors.centerIn: parent
     visible: !avatar.photoReady
-    text: avatar.thread && avatar.thread.is_group ? "#"
-      : String(avatar.thread ? avatar.thread.name || "?" : "?").charAt(0).toUpperCase()
+    text: {
+      if (avatar.thread && avatar.thread.is_group) return "#"
+      const words = avatar.name.split(/\s+/)
+      const last = words.length > 1 ? Array.from(words[words.length - 1])[0] : ""
+      return String(Array.from(words[0])[0] + last).toUpperCase()
+    }
+    width: parent.width * 0.9
+    horizontalAlignment: Text.AlignHCenter
+    fontSizeMode: Text.HorizontalFit
+    minimumPixelSize: 8
     textFormat: Text.PlainText
-    color: avatar.highlighted ? avatar.ferryTheme.accent : avatar.ferryTheme.muted
+    color: avatar.ferryTheme.windowText
     font.family: avatar.ferryTheme.fontFamily
     font.pixelSize: avatar.ferryTheme.baseFontSize
     font.bold: true

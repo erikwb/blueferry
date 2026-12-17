@@ -42,7 +42,8 @@ NETWORK_STATUSES = frozenset({
 _REGISTERED = frozenset({"registered", "roaming"})
 
 # Where phone_battery_level came from: oFono's HFP battchg indicator
-# (20 % steps). The LE sources are named in ``blueferry.phone_battery``.
+# (20 % steps). The LE sources are named in ``blueferry.phone_battery``, the
+# opt-in USB fallback (``usb``, exact) in ``blueferry.usb_charging``.
 SOURCE_HFP = "hfp"
 
 PHONE_STATUS_KEYS = (

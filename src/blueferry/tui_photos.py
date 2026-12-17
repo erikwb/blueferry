@@ -156,21 +156,41 @@ class PhotosScreen(ModalScreen[None]):
         else:
             hint.update(Text(_plain(state.get("hint")), style="dim"))
         hint.display = not state.get("loaded") or bool(state.get("hint"))
-        self.query_one("#photos-filter", Static).update(Text(" · ".join(
-            f"[{filter_label(key)}]" if key == self.filter else filter_label(key)
-            for key in FILTERS)))
+        filters = Text()
+        for key in FILTERS:
+            if key == self.filter:
+                filters.append(f"[{filter_label(key)}]", style="bold #7dd3fc")
+            else:
+                filters.append(filter_label(key), style="dim")
+            filters.append("   ")
+        bar = self.query_one("#photos-filter", Static)
+        bar.update(filters)
+        bar.display = bool(state.get("ready"))
+        selected = self._selected()
         self.items = shown_items(list(state.get("items") or []), self.filter)
         listing = self.query_one("#photos-list", OptionList)
-        highlighted = listing.highlighted
         listing.clear_options()
-        listing.add_options([
-            Option(Text(f"{_plain(item.get('label'))}{'  ✓' if item.get('original') else ''}"))
-            for item in self.items
-        ])
+        options = []
+        highlighted = 0
+        for index, item in enumerate(self.items):
+            if selected and item["id"] == selected["id"]:
+                highlighted = index
+            video = item.get("video")
+            line = Text("▶   " if video else "▧   ", style="bold #7dd3fc" if video else "#94a3b8")
+            line.append(_plain(item.get("label")), style="#f8fafc")
+            if item.get("original"):
+                line.append("  ·  " + _("Downloaded") + " ✓", style="#86efac")
+            options.append(Option(line))
+        listing.add_options(options)
         listing.display = bool(self.items)
         if self.items:
-            listing.highlighted = (highlighted if highlighted is not None
-                                   and highlighted < len(self.items) else 0)
+            listing.highlighted = highlighted
+        elif state.get("ready"):
+            empty = _("No videos") if self.filter == "videos" else _("No photos")
+            if state.get("items"):
+                empty += " · " + _("Press f to change the filter.")
+            hint.update(Text(empty))
+            hint.display = True
 
     def _selected(self) -> Mapping[str, Any] | None:
         index = self.query_one("#photos-list", OptionList).highlighted

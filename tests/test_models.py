@@ -39,6 +39,19 @@ def test_status_defaults_missing_fields_and_preserves_new_fields():
     assert status.to_dict()["future_capability"] == "supported"
 
 
+def test_thread_timeline_shows_dates_once_and_preserves_unknown_times():
+    timestamps = ["2020-03-03T09:15", "2020-03-03T10:30", "2020-03-04T11:00", "unknown"]
+    thread = Thread.from_dict({"key": "t", "messages": [
+        {"timestamp": stamp, "display_day": "untrusted"} for stamp in timestamps
+    ]})
+    rendered = thread.to_dict()["messages"]
+    assert [(m["display_day"], m["display_time"]) for m in rendered] == [
+        ("Mar 3, 2020", "9:15 AM"), ("", "10:30 AM"), ("Mar 4, 2020", "11:00 AM"), ("", ""),
+    ]
+    assert rendered[-1]["display_timestamp"] == "unknown"
+    assert Thread.from_dict(thread.to_dict()) == thread
+
+
 def test_thread_normalizes_nested_messages(monkeypatch):
     monkeypatch.setattr(
         models_module,

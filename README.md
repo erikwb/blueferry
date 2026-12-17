@@ -317,7 +317,7 @@ conversations; the full Quickshell client handles pairing, messages, and
 preferences.
 
 The Quickshell client follows Omarchy's active palette and system monospace
-font, with compact controls and thin frames. Sent message bubbles stay blue
+font, with a tinted conversation list and compact controls. Sent message bubbles stay blue
 across themes. Outside Omarchy, it uses the desktop palette. Its iPhone
 settings use the same categories as the other clients (Phone, Notifications,
 Calls & Audio, Security, About), with the restart-required feature switches
@@ -872,11 +872,10 @@ blueferry phone-status --json
 blueferry phone-status --warn   # or --no-warn
 ```
 
-The Qt client shows a small battery and signal indicator next to
-"Conversations" (hover for the network name), the GTK client shows battery,
-signal and network on its phone card; the terminal client and the
-Quickshell header add battery and signal to their connection line, and the
-terminal client's **iPhone Overview** also shows the network.
+Click the phone button in the Qt header to see battery and signal. Hover
+over the indicator for the network name. GTK shows all three on its phone
+card. Quickshell and the terminal show battery and signal in the header.
+The terminal client's **iPhone Overview** also shows the network.
 
 An optional low-battery warning (off by default) fires once per discharge
 when the battery reaches the threshold, and again only after the phone has
@@ -892,9 +891,14 @@ the phone for its own number (`AT+CNUM`). BlueFerry discards that number and
 never stores, logs, or returns it.
 
 The values are part of the private `GetStatus` reply (keys
-`phone_battery_level`, `phone_battery_source` = `bluez`/`gatt`/`hfp`,
+`phone_battery_level`, `phone_battery_source` = `bluez`/`gatt`/`usb`/`hfp`,
 `phone_signal_strength`, `phone_network_name`, `phone_network_status`, all
-`null` when unknown, plus `phone_battery_warning`). Changes are announced
+`null` when unknown, plus `phone_battery_warning`). The opt-in charging state
+over USB adds `phone_usb_charging` (`off`, `unavailable`, `unplugged`,
+`unmatched`, `matched`) and the booleans `phone_battery_charging` and
+`phone_battery_full` (`null` unless the paired iPhone is on this computer's
+USB); its exact level fills in `phone_battery_level` with source `usb` when
+Bluetooth has none; see [Phone battery, signal, and network](docs/en/user/phone-status.md). Changes are announced
 with the argument-free `StatusChanged` signal, only when a shown value
 changed and at most every 10 seconds; no value is ever broadcast, and the
 logs never contain the levels or the operator name.

@@ -52,7 +52,7 @@ class PhotosTabModel:
 
     @property
     def state(self) -> dict[str, Any]:
-        """present, ready, loaded, hint and items (id, label, video, thumbnail, original)."""
+        """Load state and items with id, label, taken, video, thumbnail and original."""
         return self._state
 
     @property

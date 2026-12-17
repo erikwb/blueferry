@@ -140,6 +140,7 @@ from blueferry.storage_preparation import PreparedStorage, prepare_storage
 from blueferry.storage_security import StorageSecurity
 from blueferry.tether import NetworkLinkWatch, TetherController, TetherSettings
 from blueferry.tether_backends import choose_backend
+from blueferry.usb_charging import SOURCE_USB, STATE_UNAVAILABLE, UsbChargingMonitor
 from blueferry.wireplumber_policy import LegacyPhoneAudioPolicy, PhoneAudioAutoConnectPolicy
 
 if TYPE_CHECKING:
@@ -463,6 +464,17 @@ class Daemon:
         # The phone's battery over LE (GATT Battery Service or BlueZ's
         # Battery1), independent of calls and HFP. Construction does no I/O.
         self.phone_battery = PhoneBattery(device_path, on_change=self._phone_status_changed)
+        # Opt-in: whether the phone charges while it is on this computer's
+        # USB (libimobiledevice). sysfs reads and tool runs stay on its worker.
+        self._usb_charging_worker = BackgroundWorker("blueferry-usb-charging", maximum=1)
+        self.usb_charging = UsbChargingMonitor(
+            enabled=config.USB_CHARGING_STATE,
+            mac=config.IPHONE_MAC,
+            submit=self._usb_charging_worker.submit,
+            schedule=GLib.timeout_add_seconds,
+            cancel=GLib.source_remove,
+            on_change=self._phone_status_changed,
+        )
         # Opt-in: one low-battery warning per discharge cycle.
         self.battery_warning = BatteryWarningSettings()
         self.low_battery = LowBatteryMonitor(config.PHONE_BATTERY_LOW_PERCENT)
@@ -872,9 +884,11 @@ class Daemon:
         """GetStatus keys for the phone's battery, signal and network.
 
         The battery comes from LE (exact percent) whenever the phone is
-        connected and offers it, otherwise from oFono's HFP indicator
-        (20 % steps) while calls are on. Signal and network exist only
-        through HFP, so only while calls are on.
+        connected and offers it. Without it, the opt-in USB monitor's exact
+        level fills in while the phone is matched on the cable (source
+        ``usb``, even without a Bluetooth link), and only then oFono's HFP
+        indicator (20 % steps) while calls are on. Signal and network exist
+        only through HFP, so only while calls are on.
         """
         bearers = self.bearers
         present = bool(
@@ -887,16 +901,28 @@ class Daemon:
             self._exact_battery_seen = True
         hfp = self.calls.phone_status if self.calls.enabled else PhoneStatus()
         fields = hfp.to_status()
+        usb_level = self.usb_charging.battery_percent if le_level is None else None
         if le_level is not None:
             fields["phone_battery_level"] = le_level
             fields["phone_battery_source"] = self.phone_battery.source
+        elif usb_level is not None:
+            fields["phone_battery_level"] = usb_level
+            fields["phone_battery_source"] = SOURCE_USB
         else:
             fields["phone_battery_source"] = (
                 SOURCE_HFP if fields["phone_battery_level"] is not None else None
             )
         fields["phone_battery_warning"] = self.battery_warning.enabled
         fields["phone_battery_warning_percent"] = self.low_battery.threshold
+        # Over USB, independent of the Bluetooth link.
+        fields.update(self.usb_charging.snapshot())
         return fields
+
+    def _missing_feature_tools(self) -> frozenset[str]:
+        """Feature switches that run without the programs they need."""
+        if self.usb_charging.state == STATE_UNAVAILABLE:
+            return frozenset({"usb_charging_state"})
+        return frozenset()
 
     def _phone_status_changed(self) -> None:
         """Battery, signal or network may have changed: warn, then publish."""
@@ -920,8 +946,19 @@ class Daemon:
             # The LE level dropped out while HFP remains: an exact 23 % must
             # not read as the 20 % step and warn. Treat it as unknown, which
             # neither fires nor re-arms, until the exact level returns.
+            # The USB level does not count as "seen": an unplugged cable
+            # does not come back by itself, and muting the steps would
+            # silence the warning for the rest of the connection.
             percent = None
-        due = self.low_battery.observe(percent, enabled=self.battery_warning.enabled)
+        # On this computer's cable and charging (or full): no warning, but a
+        # level above the re-arm mark still re-arms.
+        charging = (
+            fields.get("phone_battery_charging") is True
+            or fields.get("phone_battery_full") is True
+        )
+        due = self.low_battery.observe(
+            percent, enabled=self.battery_warning.enabled and not charging,
+        )
         if due and percent is not None and self.battery_warning.enabled:
             log.info("iPhone battery is low; showing a desktop warning")
             exact = fields.get("phone_battery_source") != SOURCE_HFP
@@ -1073,7 +1110,7 @@ class Daemon:
                 phone_audio=self.audio_preference,
                 notification_log=self.notification_log,
                 notification_content=config.SHOW_NOTIFICATION_CONTENT,
-                features=FeatureSettings(),
+                features=FeatureSettings(missing=self._missing_feature_tools),
                 contact_photos=self._contact_photos_enabled,
                 set_contact_photos=self._set_contact_photos,
                 set_otp_autocopy=self._set_otp_autocopy,
@@ -1589,6 +1626,7 @@ class Daemon:
         # messaging, and a missing oFono is retried in the background.
         self.calls.start()
         self.phone_battery.start()
+        self.usb_charging.start()
         self.phone_audio_route.start()
         self.cover_art.start()
 
@@ -2334,6 +2372,8 @@ class Daemon:
         self.call_audio.stop()
         self._call_audio_worker.close()
         self.phone_battery.stop()
+        self.usb_charging.stop()
+        self._usb_charging_worker.close()
         self.audio_preference.stop()
         self.phone_audio_route.stop()
         self.cover_art.stop()

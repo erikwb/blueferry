@@ -158,6 +158,11 @@ class ContactsPage(Gtk.Box):
         self.list_placeholder = Adw.StatusPage(
             icon_name="avatar-default-symbolic", css_classes=["compact"], vexpand=True,
         )
+        self.clear_search = Gtk.Button(
+            label=_("Clear Search"), halign=Gtk.Align.CENTER, css_classes=["pill"],
+        )
+        self.clear_search.connect("clicked", self._clear_search)
+        self.list_placeholder.set_child(self.clear_search)
         self.list_stack = Gtk.Stack(vexpand=True)
         self.list_stack.add_named(self.list_scroll, "list")
         self.list_stack.add_named(self.list_placeholder, "placeholder")
@@ -171,42 +176,51 @@ class ContactsPage(Gtk.Box):
         # ---- right: the open card --------------------------------------
         right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True, vexpand=True)
         header = Gtk.Box(
-            orientation=Gtk.Orientation.HORIZONTAL, spacing=12,
-            margin_top=12, margin_bottom=12, margin_start=12, margin_end=12,
+            orientation=Gtk.Orientation.VERTICAL, spacing=8,
+            margin_top=16, margin_bottom=14, margin_start=12, margin_end=12,
         )
         self.back_button = Gtk.Button(
             icon_name="go-previous-symbolic", tooltip_text=_("Back to Contacts"),
-            valign=Gtk.Align.CENTER, visible=False,
+            valign=Gtk.Align.START, visible=False,
         )
         self.back_button.update_property(
             [Gtk.AccessibleProperty.LABEL], [_("Back to Contacts")],
         )
         self.back_button.connect("clicked", lambda _b: self._back())
-        header.append(self.back_button)
-        self.avatar = Adw.Avatar(size=64, show_initials=True)
-        header.append(self.avatar)
+        self.back_button.set_halign(Gtk.Align.START)
+        self.back_button.add_css_class("circular")
+        self.avatar = Adw.Avatar(size=72, show_initials=True, halign=Gtk.Align.CENTER)
+        portrait = Gtk.Overlay(child=self.avatar)
+        portrait.add_overlay(self.back_button)
+        header.append(portrait)
         titles = Gtk.Box(
             orientation=Gtk.Orientation.VERTICAL, hexpand=True, valign=Gtk.Align.CENTER,
         )
         self.title_label = Gtk.Label(
-            xalign=0, css_classes=["title-2"], ellipsize=_END, selectable=True,
+            xalign=0.5, css_classes=["title-2"], ellipsize=_END, selectable=True,
         )
         self.subtitle_label = Gtk.Label(
-            xalign=0, css_classes=["dim-label"], ellipsize=_END, selectable=True,
+            xalign=0.5, css_classes=["dim-label"], ellipsize=_END, selectable=True,
         )
         titles.append(self.title_label)
         titles.append(self.subtitle_label)
         header.append(titles)
+        actions = Gtk.Box(spacing=10, homogeneous=True, halign=Gtk.Align.CENTER, margin_top=4)
         self.call_button = Gtk.Button(
-            label=_("Call"), valign=Gtk.Align.CENTER, css_classes=["suggested-action"],
+            child=Adw.ButtonContent(icon_name="call-start-symbolic", label=_("Call")),
+            css_classes=["pill"],
         )
         self.call_button.connect("clicked", lambda _b: self._run(
             contacts_view.ACTION_DIAL, primary_number(self.book.card)))
-        header.append(self.call_button)
-        self.message_button = Gtk.Button(label=_("Message"), valign=Gtk.Align.CENTER)
+        actions.append(self.call_button)
+        self.message_button = Gtk.Button(
+            child=Adw.ButtonContent(icon_name="mail-message-new-symbolic", label=_("Message")),
+            css_classes=["pill", "suggested-action"],
+        )
         self.message_button.connect("clicked", lambda _b: self._run(
             contacts_view.ACTION_MESSAGE, primary_number(self.book.card)))
-        header.append(self.message_button)
+        actions.append(self.message_button)
+        header.append(actions)
         right.append(header)
         self.card_banner = Adw.Banner(use_markup=False, button_label=_("Reload"))
         self.card_banner.connect("button-clicked", lambda _b: self._reload_after_stale())
@@ -218,19 +232,21 @@ class ContactsPage(Gtk.Box):
         self.card_stack = Gtk.Stack(vexpand=True)
         self.card_stack.add_named(Adw.StatusPage(
             icon_name="avatar-default-symbolic", title=_("Select a Contact"),
+            description=_("Choose a name to see their numbers, email and addresses."),
             css_classes=["compact"], vexpand=True,
         ), "empty")
-        self.card_stack.add_named(Gtk.ScrolledWindow(
+        self.card_scroll = Gtk.ScrolledWindow(
             hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True,
-            child=Adw.Clamp(maximum_size=720, child=self.sections),
-        ), "card")
+            child=Adw.Clamp(maximum_size=600, child=self.sections),
+        )
+        self.card_stack.add_named(self.card_scroll, "card")
         self.card_header = header
         right.append(self.card_stack)
         content_page = Adw.NavigationPage(child=right, title=_("Contact"))
 
         self.split_view = Adw.NavigationSplitView(
             sidebar=sidebar_page, content=content_page,
-            min_sidebar_width=220, max_sidebar_width=340,
+            min_sidebar_width=240, max_sidebar_width=360, sidebar_width_fraction=0.34,
             hexpand=True, vexpand=True,
         )
         self.unsupported = Adw.StatusPage(
@@ -332,6 +348,10 @@ class ContactsPage(Gtk.Box):
         if position == Gtk.PositionType.BOTTOM:
             self.book.load_more()
 
+    def _clear_search(self, _button) -> None:
+        self.search_entry.set_text("")
+        self.search_entry.grab_focus()
+
     def _back(self) -> None:
         self.split_view.set_show_content(False)
         self.book.close()
@@ -386,6 +406,7 @@ class ContactsPage(Gtk.Box):
             self.list_stack.set_visible_child_name("loading")
         else:
             title = _("No Matching Contacts") if view["query"] else _("No Contacts Yet")
+            self.clear_search.set_visible(bool(view["query"]))
             self.list_placeholder.set_title(title if view["hint"] else "")
             self.list_placeholder.set_description(
                 GLib.markup_escape_text(view["hint"]) or None
@@ -427,6 +448,8 @@ class ContactsPage(Gtk.Box):
         card = self.book.card
         if card is self._shown_card:
             return
+        if not self._shown_card or card.get("id") != self._shown_card.get("id"):
+            self.card_scroll.get_vadjustment().set_value(0)
         self._shown_card = card
         self.card_banner.set_title(card["error"])
         self.card_banner.set_revealed(card["open"] and bool(card["error"]))
@@ -489,7 +512,6 @@ class ContactsPage(Gtk.Box):
             title=item["value"], subtitle=item["label"], use_markup=False,
             title_lines=0, title_selectable=True,
         )
-        row.add_css_class("property")
         for action in item["actions"]:
             label = _action_label(action)
             button = Gtk.Button(
@@ -497,7 +519,7 @@ class ContactsPage(Gtk.Box):
                 tooltip_text=label, valign=Gtk.Align.CENTER,
                 css_classes=["flat", "circular"],
             )
-            button.update_property([Gtk.AccessibleProperty.LABEL], [label])
+            button.update_property([Gtk.AccessibleProperty.LABEL], [f"{label} {item['value']}"])
             target = item["target"]
             button.connect("clicked", lambda _b, a=action, t=target: self._run(a, t))
             row.add_suffix(button)

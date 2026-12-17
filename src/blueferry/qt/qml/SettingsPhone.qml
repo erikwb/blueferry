@@ -44,19 +44,72 @@ ColumnLayout {
     property bool compatibilityModeOverride: false
     property var explicitPairingOverrides: ({})
 
-
-    Kirigami.Heading {
-        text: iphonePage.bridge.configured
-            ? qsTr("Your iPhone") : qsTr("Connect an iPhone")
-        level: 2
+    component SetupButton: Controls.Button {
+        id: actionButton
+        property bool primary: true
+        implicitHeight: Kirigami.Units.gridUnit * 2.2
+        horizontalPadding: Kirigami.Units.largeSpacing * 2
+        contentItem: Controls.Label {
+            text: actionButton.text
+            color: !actionButton.enabled ? Kirigami.Theme.disabledTextColor
+                : actionButton.primary ? "white" : Kirigami.Theme.textColor
+            font.weight: Font.DemiBold
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+        }
+        background: Rectangle {
+            radius: Kirigami.Units.cornerRadius * 2
+            color: actionButton.enabled && actionButton.primary
+                ? actionButton.down ? "#183f7c" : actionButton.hovered ? "#306ecb" : "#245baf"
+                : Qt.alpha(Kirigami.Theme.highlightColor, actionButton.hovered ? 0.22 : 0.10)
+            border.width: actionButton.visualFocus ? 2 : 0
+            border.color: Kirigami.Theme.focusColor
+        }
     }
-    Controls.Label {
+
+    readonly property bool needsPairing: !bridge.configured
+    readonly property var recovery: bridge.reconnect || ({})
+    readonly property bool needsAttention: bridge.configured && recovery.attention === true
+    readonly property bool choosing: needsPairing && effectiveStage === "select-device"
+
+    RowLayout {
         Layout.fillWidth: true
-        wrapMode: Text.Wrap
-        visible: !iphonePage.bridge.configured
-        text: qsTr("Keep the iPhone unlocked with its Bluetooth settings open during pairing.")
+        Layout.topMargin: Kirigami.Units.largeSpacing
+        spacing: Kirigami.Units.largeSpacing * 1.5
+        Rectangle {
+            implicitWidth: Kirigami.Units.gridUnit * 3
+            implicitHeight: implicitWidth
+            radius: width / 2
+            color: Qt.alpha(Kirigami.Theme.highlightColor, 0.17)
+            Kirigami.Icon {
+                anchors.centerIn: parent
+                source: "smartphone"
+                implicitWidth: Kirigami.Units.iconSizes.medium
+                implicitHeight: implicitWidth
+            }
+        }
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: Kirigami.Units.smallSpacing
+            Kirigami.Heading {
+                Layout.fillWidth: true
+                level: 1
+                text: iphonePage.needsPairing ? qsTr("Connect an iPhone")
+                    : iphonePage.configuredDevice?.name || iphonePage.bridge.phoneName || qsTr("Your iPhone")
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                visible: iphonePage.choosing || !iphonePage.needsPairing
+                text: iphonePage.choosing ? qsTr("Keep your iPhone unlocked with Settings → Bluetooth open.")
+                    : iphonePage.bridge.phoneConnection || ""
+                textFormat: Text.PlainText
+                color: Qt.alpha(Kirigami.Theme.textColor, 0.76)
+                wrapMode: Text.Wrap
+            }
+        }
     }
-
     Connections {
         target: iphonePage.bridge
         function onCompatibilityChanged() { iphonePage.syncAdapterCombo() }
@@ -68,6 +121,8 @@ ColumnLayout {
 
     OnboardingSummary {
         id: onboardingSummary
+        visible: !iphonePage.choosing
+            && !(iphonePage.needsAttention && iphonePage.effectiveStage === "iphone-settings")
         Layout.fillWidth: true
         stage: compatibilityMode.checked
             && iphonePage.effectiveStage === "activate-bluetooth"
@@ -82,20 +137,12 @@ ColumnLayout {
 
     Kirigami.FormLayout {
         Layout.fillWidth: true
-        visible: !iphonePage.bridge.configured
-
-        Controls.Label {
-            Kirigami.FormData.label: qsTr("Controller:")
-            visible: !iphonePage.hasMultipleAdapters
-            text: iphonePage.bridge.compatibility.adapter || qsTr("Checking…")
-            textFormat: Text.PlainText
-        }
-
+        visible: iphonePage.needsPairing && iphonePage.hasMultipleAdapters
         Controls.ComboBox {
             id: adapterCombo
             objectName: "adapterSelector"
             Kirigami.FormData.label: qsTr("Controller:")
-            visible: iphonePage.hasMultipleAdapters
+            visible: iphonePage.needsPairing && iphonePage.hasMultipleAdapters
             model: iphonePage.bridge.compatibility.adapters || []
             textRole: "label"
             valueRole: "name"
@@ -105,6 +152,188 @@ ColumnLayout {
                     iphonePage.bridge.selectAdapter(currentValue)
             }
             Component.onCompleted: iphonePage.syncAdapterCombo()
+        }
+
+    }
+
+    RowLayout {
+        visible: !iphonePage.bridge.configured
+        Controls.Button {
+            // BlueFerry cannot switch LE on by itself (#192): with
+            // ControllerMode = bredr, bluetoothd starts no LE advertising
+            // manager, so the user edits main.conf, restarts bluetoothd
+            // and checks again here.
+            objectName: "recheckLowEnergyButton"
+            visible: iphonePage.bridge.compatibility.le_disabled === true
+                && !compatibilityMode.checked
+            text: qsTr("Check Again")
+            icon.name: "view-refresh"
+            enabled: !iphonePage.bridge.busy
+            onClicked: iphonePage.bridge.loadSetupState()
+        }
+        Controls.Button {
+            visible: iphonePage.bridge.compatibility.notifications_supported === true
+                && !iphonePage.bridge.bluetoothActive
+                && !compatibilityMode.checked
+            text: qsTr("Restart Bluetooth")
+            icon.name: "network-bluetooth"
+            enabled: !iphonePage.bridge.busy
+            onClicked: iphonePage.bluetoothRestartRequested()
+        }
+    }
+
+    Rectangle {
+        visible: iphonePage.needsPairing
+        Layout.fillWidth: true
+        implicitHeight: steps.implicitHeight + Kirigami.Units.largeSpacing * 4
+        radius: Kirigami.Units.cornerRadius * 3
+        color: Kirigami.Theme.alternateBackgroundColor
+        ColumnLayout {
+            id: steps
+            anchors.fill: parent
+            anchors.margins: Kirigami.Units.largeSpacing * 2
+            spacing: Kirigami.Units.largeSpacing
+            RowLayout {
+                Layout.fillWidth: true
+                Kirigami.Heading {
+                    Layout.fillWidth: true
+                    level: 3
+                    text: qsTr("1. Find your iPhone")
+                    wrapMode: Text.Wrap
+                }
+                Controls.BusyIndicator {
+                    running: iphonePage.bridge.busy
+                    visible: running
+                    Layout.preferredHeight: Kirigami.Units.gridUnit * 1.5
+                    Layout.preferredWidth: Layout.preferredHeight
+                }
+                SetupButton {
+                    objectName: "scanPhoneButton"
+                    primary: !iphonePage.device
+                    text: iphonePage.device ? qsTr("Scan Again") : qsTr("Scan for iPhone")
+                    enabled: !iphonePage.bridge.busy
+                    onClicked: iphonePage.bridge.loadDevices(true)
+                }
+            }
+            Controls.ComboBox {
+                id: deviceCombo
+                objectName: "phoneSelector"
+                visible: count > 0
+                Accessible.name: qsTr("Found iPhone")
+                Layout.fillWidth: true
+                model: iphonePage.bridge.devices
+                textRole: "display_name"
+                valueRole: "mac"
+                enabled: !iphonePage.bridge.busy
+                // org.kde.desktop paints displayText in the StyleItem
+                // background. A contentItem Label would overlay a second copy.
+                delegate: Controls.ItemDelegate {
+                    id: deviceOption
+                    required property var modelData
+                    width: deviceCombo.width
+                    Accessible.name: deviceOption.modelData.display_name
+                    contentItem: Controls.Label {
+                        text: deviceOption.modelData.display_name
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                    }
+                }
+                onCurrentIndexChanged: iphonePage.selectedDevice = currentIndex
+            }
+            Kirigami.Separator { Layout.fillWidth: true }
+            Kirigami.Heading {
+                Layout.fillWidth: true
+                level: 3
+                text: qsTr("2. Confirm the pairing code")
+                wrapMode: Text.Wrap
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: iphonePage.device?.paired ? qsTr("This phone is already paired. You can use its existing connection.")
+                    : qsTr("Check that both devices show the same code. It can take about 15 seconds to appear.")
+            }
+            RowLayout {
+                visible: !iphonePage.bridge.configured
+                SetupButton {
+                    objectName: "pairPhoneButton"
+                    text: iphonePage.device !== null && iphonePage.device.paired
+                        ? qsTr("Use Existing Pairing") : qsTr("Pair Selected iPhone")
+                    enabled: iphonePage.device !== null
+                        && iphonePage.bridge.compatibilityLoaded
+                        && iphonePage.bridge.compatibility.pairing_ready !== false
+                        && !iphonePage.bridge.busy
+                    onClicked: {
+                        iphonePage.pairingRequested(
+                            iphonePage.device.mac, iphonePage.device.paired,
+                            compatibilityMode.checked, explicitPairing.checked
+                        )
+                    }
+                }
+                Controls.Button {
+                    visible: iphonePage.device?.paired === true
+                    text: qsTr("Forget")
+                    icon.name: "edit-delete-remove"
+                    enabled: iphonePage.device !== null
+                        && iphonePage.device.paired && !iphonePage.bridge.busy
+                    onClicked: {
+                        iphonePage.forgetRequested(iphonePage.device.mac)
+                    }
+                }
+            }
+
+        }
+    }
+
+    Controls.ToolButton {
+        id: options
+        objectName: "pairingOptions"
+        visible: iphonePage.needsPairing
+        checkable: true
+        text: qsTr("Pairing Options")
+        icon.name: checked ? "arrow-down" : "arrow-right"
+    }
+    Controls.CheckBox {
+        id: compatibilityMode
+        Layout.fillWidth: true
+        visible: iphonePage.needsPairing && options.checked
+        text: qsTr("Compatibility pairing for iOS 18 or earlier")
+        checked: iphonePage.bridge.compatibilityLoaded
+            && (iphonePage.bridge.compatibility.notifications_supported !== true
+                || iphonePage.compatibilityModeOverride)
+        enabled: iphonePage.bridge.compatibilityLoaded
+            && iphonePage.bridge.compatibility.notifications_supported === true
+            && !iphonePage.bridge.busy
+        onClicked: iphonePage.compatibilityModeOverride = checked
+        Accessible.description: qsTr("Connect messages and contacts without iPhone notifications.")
+    }
+
+    Controls.CheckBox {
+        id: explicitPairing
+        objectName: "explicitPairingCheckBox"
+        Layout.fillWidth: true
+        visible: iphonePage.needsPairing && options.checked
+        text: qsTr("Use explicit Bluetooth pairing")
+        checked: iphonePage.explicitPairingOverrides[iphonePage.bridge.compatibility.adapter]
+            ?? (iphonePage.bridge.compatibility.explicit_pairing_default === true)
+        enabled: iphonePage.bridge.compatibilityLoaded && !iphonePage.bridge.busy
+        onClicked: {
+            const overrides = Object.assign({}, iphonePage.explicitPairingOverrides)
+            overrides[iphonePage.bridge.compatibility.adapter] = checked
+            iphonePage.explicitPairingOverrides = overrides
+        }
+        Accessible.description: qsTr("Skips the initial Bluetooth connection attempt and calls Pair immediately. Try this for controllers that cancel normal pairing.")
+    }
+
+    Kirigami.FormLayout {
+        Layout.fillWidth: true
+        visible: iphonePage.needsPairing && options.checked
+
+        Controls.Label {
+            Kirigami.FormData.label: qsTr("Controller:")
+            visible: !iphonePage.hasMultipleAdapters
+            text: iphonePage.bridge.compatibility.adapter || qsTr("Checking…")
+            textFormat: Text.PlainText
         }
 
         Controls.Label {
@@ -141,213 +370,109 @@ ColumnLayout {
         }
     }
 
-    RowLayout {
-        visible: !iphonePage.bridge.configured
-        Controls.Button {
-            // BlueFerry cannot switch LE on by itself (#192): with
-            // ControllerMode = bredr, bluetoothd starts no LE advertising
-            // manager, so the user edits main.conf, restarts bluetoothd
-            // and checks again here.
-            objectName: "recheckLowEnergyButton"
-            visible: iphonePage.bridge.compatibility.le_disabled === true
-                && !compatibilityMode.checked
-            text: qsTr("Check Again")
-            icon.name: "view-refresh"
-            enabled: !iphonePage.bridge.busy
-            onClicked: iphonePage.bridge.loadSetupState()
-        }
-        Controls.Button {
-            visible: iphonePage.bridge.compatibility.notifications_supported === true
-                && !iphonePage.bridge.bluetoothActive
-                && !compatibilityMode.checked
-            text: qsTr("Restart Bluetooth")
-            icon.name: "network-bluetooth"
-            enabled: !iphonePage.bridge.busy
-            onClicked: iphonePage.bluetoothRestartRequested()
-        }
-        Controls.Button {
-            text: qsTr("1. Scan for iPhone")
-            icon.name: "edit-find"
-            enabled: !iphonePage.bridge.busy
-            onClicked: iphonePage.bridge.loadDevices(true)
-        }
-        Controls.BusyIndicator {
-            running: iphonePage.bridge.busy
-            visible: running
-        }
-    }
-
-    Kirigami.FormLayout {
-        Layout.fillWidth: true
-        visible: !iphonePage.bridge.configured
-
-        Controls.ComboBox {
-            id: deviceCombo
-            objectName: "phoneSelector"
-            Kirigami.FormData.label: qsTr("Found iPhone:")
-            model: iphonePage.bridge.devices
-            textRole: "display_name"
-            valueRole: "mac"
-            enabled: !iphonePage.bridge.busy
-            // org.kde.desktop paints displayText in the StyleItem
-            // background. A contentItem Label would overlay a second copy.
-            delegate: Controls.ItemDelegate {
-                id: deviceOption
-                required property var modelData
-                width: deviceCombo.width
-                Accessible.name: deviceOption.modelData.display_name
-                contentItem: Controls.Label {
-                    text: deviceOption.modelData.display_name
-                    textFormat: Text.PlainText
-                    elide: Text.ElideRight
-                }
-            }
-            onCurrentIndexChanged: iphonePage.selectedDevice = currentIndex
-        }
-    }
-
-    Controls.CheckBox {
-        id: compatibilityMode
-        Layout.fillWidth: true
-        visible: !iphonePage.bridge.configured
-        text: qsTr("Compatibility pairing for iOS 18 or earlier")
-        checked: iphonePage.bridge.compatibilityLoaded
-            && (iphonePage.bridge.compatibility.notifications_supported !== true
-                || iphonePage.compatibilityModeOverride)
-        enabled: iphonePage.bridge.compatibilityLoaded
-            && iphonePage.bridge.compatibility.notifications_supported === true
-            && !iphonePage.bridge.busy
-        onClicked: iphonePage.compatibilityModeOverride = checked
-        Accessible.description: qsTr("Sets up Messages and Contacts without connecting ANCS.")
-    }
-
-    Controls.CheckBox {
-        id: explicitPairing
-        objectName: "explicitPairingCheckBox"
-        Layout.fillWidth: true
-        visible: !iphonePage.bridge.configured
-        text: qsTr("Use explicit Bluetooth pairing")
-        checked: iphonePage.explicitPairingOverrides[iphonePage.bridge.compatibility.adapter]
-            ?? (iphonePage.bridge.compatibility.explicit_pairing_default === true)
-        enabled: iphonePage.bridge.compatibilityLoaded && !iphonePage.bridge.busy
-        onClicked: {
-            const overrides = Object.assign({}, iphonePage.explicitPairingOverrides)
-            overrides[iphonePage.bridge.compatibility.adapter] = checked
-            iphonePage.explicitPairingOverrides = overrides
-        }
-        Accessible.description: qsTr("Skips the initial Bluetooth connection attempt and calls Pair immediately. Try this for controllers that cancel normal pairing.")
-    }
-
-    RowLayout {
-        visible: !iphonePage.bridge.configured
-        Controls.Button {
-            objectName: "pairPhoneButton"
-            text: iphonePage.device !== null && iphonePage.device.paired
-                ? qsTr("Use Existing Pairing") : qsTr("2. Pair Selected iPhone")
-            icon.name: "network-connect"
-            enabled: iphonePage.device !== null
-                && iphonePage.bridge.compatibilityLoaded
-                && iphonePage.bridge.compatibility.pairing_ready !== false
-                && !iphonePage.bridge.busy
-            onClicked: {
-                iphonePage.pairingRequested(
-                    iphonePage.device.mac, iphonePage.device.paired,
-                    compatibilityMode.checked, explicitPairing.checked
-                )
-            }
-        }
-        Controls.Button {
-            text: qsTr("Forget")
-            icon.name: "edit-delete-remove"
-            enabled: iphonePage.device !== null
-                && iphonePage.device.paired && !iphonePage.bridge.busy
-            onClicked: {
-                iphonePage.forgetRequested(iphonePage.device.mac)
-            }
-        }
-    }
-
     Controls.Label {
         Layout.fillWidth: true
         visible: !iphonePage.bridge.configured && compatibilityMode.checked
             && iphonePage.bridge.compatibility.pairing_ready !== false
         wrapMode: Text.Wrap
-        text: qsTr("BlueFerry will still advertise ANCS solicitation so the iPhone exposes its Messages and Contacts permissions, but it will not connect system notifications.")
+        text: qsTr("Messages and contacts will work without system notifications. Group texts may appear as individual messages.")
     }
 
 
-    RowLayout {
+    Rectangle {
+        objectName: "reconnectRow"
         Layout.fillWidth: true
-        visible: iphonePage.bridge.configured
-
-        Controls.Label {
-            Layout.fillWidth: true
-            text: iphonePage.configuredDevice !== null
-                ? iphonePage.configuredDevice.name
-                : qsTr("iPhone")
-            textFormat: Text.PlainText
-        }
-        Controls.Button {
-            text: qsTr("Unpair")
-            icon.name: "network-disconnect"
-            enabled: !iphonePage.bridge.busy
-            onClicked: {
-                iphonePage.forgetRequested(iphonePage.bridge.configuredMac)
-            }
-        }
-    }
-
-    Kirigami.Heading { text: qsTr("Connection Health"); level: 2 }
-    Kirigami.FormLayout {
-        Layout.fillWidth: true
-
-        Controls.Label {
-            Kirigami.FormData.label: qsTr("Background Service:")
-            text: iphonePage.bridge.status.daemon ? qsTr("Running") : qsTr("Unavailable")
-        }
-        Controls.Label {
-            Kirigami.FormData.label: qsTr("Messages:")
-            Layout.fillWidth: iphonePage.bridge.status.map_connection_refused === true
-            wrapMode: Text.Wrap
-            text: iphonePage.bridge.status.map_connection_refused === true
-                ? qsTr("iPhone is refusing message connections; is it connected to another computer?")
-                : iphonePage.bridge.status.map ? qsTr("Connected") : qsTr("Unavailable")
-        }
-        Controls.Label {
-            Kirigami.FormData.label: qsTr("Contacts:")
-            text: iphonePage.bridge.status.pbap ? qsTr("Connected") : qsTr("Unavailable")
-        }
-        Controls.Label {
-            Kirigami.FormData.label: qsTr("iPhone Notifications:")
-            text: iphonePage.bridge.status.ancs ? qsTr("Connected") : qsTr("Unavailable")
-        }
-        Controls.Label {
-            Kirigami.FormData.label: qsTr("Contact Destinations:")
-            text: iphonePage.bridge.status.contacts || "0"
-        }
-        // Manual reconnect: the automatic Classic backoff can wait up to
-        // ten minutes, and a stuck profile needs a device reset.
+        visible: !iphonePage.needsPairing && iphonePage.recovery.available === true
+            && (iphonePage.recovery.offered || !iphonePage.bridge.status.map)
+        implicitHeight: reconnectContent.implicitHeight + Kirigami.Units.largeSpacing * 3
+        color: Qt.alpha(iphonePage.needsAttention
+            ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.highlightColor, 0.12)
+        radius: Kirigami.Units.cornerRadius * 2
         RowLayout {
-            objectName: "reconnectRow"
-            Kirigami.FormData.label: qsTr("iPhone Link:")
-            Layout.fillWidth: true
-            visible: (iphonePage.bridge.reconnect || ({})).available === true
-            spacing: Kirigami.Units.smallSpacing
+            id: reconnectContent
+            anchors.fill: parent
+            anchors.margins: Kirigami.Units.largeSpacing * 1.5
+            spacing: Kirigami.Units.largeSpacing
             Controls.Label {
                 objectName: "reconnectHint"
                 Layout.fillWidth: true
-                text: (iphonePage.bridge.reconnect || ({})).hint || ""
+                text: iphonePage.recovery.hint || ""
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
             }
-            Controls.Button {
+            SetupButton {
                 objectName: "reconnectButton"
-                visible: (iphonePage.bridge.reconnect || ({})).offered === true
+                visible: iphonePage.recovery.offered === true
                     && iphonePage.bridge.status.bluez_unresponsive !== true
                 text: qsTr("Reconnect")
-                icon.name: "view-refresh"
                 onClicked: iphonePage.bridge.reconnectPhone()
             }
+        }
+    }
+
+    component HealthRow: RowLayout {
+        id: health
+        required property string label
+        required property string value
+        property bool active: false
+        Layout.fillWidth: true
+        Layout.minimumHeight: Kirigami.Units.gridUnit * 1.6
+        Controls.Label {
+            Layout.fillWidth: true
+            text: health.label
+            wrapMode: Text.Wrap
+        }
+        Rectangle {
+            implicitWidth: Kirigami.Units.smallSpacing * 2
+            implicitHeight: implicitWidth
+            radius: width / 2
+            color: health.active ? Kirigami.Theme.positiveTextColor : Kirigami.Theme.disabledTextColor
+        }
+        Controls.Label {
+            Layout.maximumWidth: Kirigami.Units.gridUnit * 12
+            text: health.value
+            horizontalAlignment: Text.AlignRight
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+        }
+    }
+
+    Kirigami.Heading {
+        Layout.topMargin: Kirigami.Units.largeSpacing
+        visible: !iphonePage.needsPairing
+        text: qsTr("Connection Health")
+        level: 2
+    }
+    ColumnLayout {
+        Layout.fillWidth: true
+        visible: !iphonePage.needsPairing
+        spacing: Kirigami.Units.smallSpacing
+        HealthRow {
+            label: qsTr("Background Service")
+            active: iphonePage.bridge.status.daemon === true
+            value: active ? qsTr("Running") : qsTr("Unavailable")
+        }
+        HealthRow {
+            label: qsTr("Messages")
+            active: iphonePage.bridge.status.map === true
+            value: iphonePage.bridge.status.map_connection_refused === true
+                ? qsTr("iPhone is refusing message connections. Is it connected to another computer?")
+                : active ? qsTr("Connected") : qsTr("Unavailable")
+        }
+        HealthRow {
+            label: qsTr("Contacts")
+            active: iphonePage.bridge.status.pbap === true
+            value: active ? qsTr("Connected") : qsTr("Unavailable")
+        }
+        HealthRow {
+            label: qsTr("iPhone Notifications")
+            active: iphonePage.bridge.status.ancs === true
+            value: active ? qsTr("Connected") : qsTr("Unavailable")
+        }
+        HealthRow {
+            label: qsTr("Contact Destinations")
+            active: Number(iphonePage.bridge.status.contacts) > 0
+            value: String(iphonePage.bridge.status.contacts || 0)
         }
         // Only daemons with the profile reset report its state.
         Controls.CheckBox {
@@ -378,7 +503,7 @@ ColumnLayout {
     Controls.Label {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
-        text: qsTr("Checks the Bluetooth controller, the BlueZ OBEX service, the configured iPhone and the notification link, like the command blueferry doctor.")
+        text: qsTr("Check Bluetooth, your iPhone connection and notification access.")
     }
     RowLayout {
         Controls.Button {
@@ -420,8 +545,9 @@ ColumnLayout {
         text: (iphonePage.bridge.doctor || ({})).text || ""
     }
 
-    Kirigami.Heading { text: qsTr("Contacts"); level: 2 }
+    Kirigami.Heading { visible: !iphonePage.needsPairing; text: qsTr("Contacts"); level: 2 }
     RowLayout {
+        visible: !iphonePage.needsPairing
         Controls.Button {
             text: qsTr("Sync Contacts")
             icon.name: "view-refresh"
@@ -439,6 +565,27 @@ ColumnLayout {
         visible: active
         sourceComponent: ContactPhotoSettings {
             bridge: iphonePage.bridge
+        }
+    }
+    Kirigami.Separator { Layout.fillWidth: true; visible: !iphonePage.needsPairing }
+    RowLayout {
+        Layout.fillWidth: true
+        visible: iphonePage.bridge.configured
+
+        Controls.Label {
+            Layout.fillWidth: true
+            text: iphonePage.configuredDevice !== null
+                ? iphonePage.configuredDevice.name
+                : qsTr("iPhone")
+            textFormat: Text.PlainText
+        }
+        Controls.Button {
+            text: qsTr("Unpair")
+            icon.name: "network-disconnect"
+            enabled: !iphonePage.bridge.busy
+            onClicked: {
+                iphonePage.forgetRequested(iphonePage.bridge.configuredMac)
+            }
         }
     }
 }

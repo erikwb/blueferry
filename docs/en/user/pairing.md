@@ -14,9 +14,9 @@ The terminal wizard `blueferry pair-setup` offers the same flow.
 
 1. On the iPhone, keep **Settings → Bluetooth** open and the phone unlocked.
 2. Let BlueFerry check your Bluetooth controller.
-3. In BlueFerry, choose **Scan**, select the iPhone, and choose **Pair**.
-   BlueFerry starts the request; you don't need to tap the computer under
-   **Other Devices** on the phone.
+3. Choose **Scan for iPhone**, select your phone and choose **Pair Selected
+   iPhone**. If BlueFerry already knows the phone, choose **Use Existing
+   Pairing**. You can leave **Other Devices** on the iPhone alone.
 4. When the request appears on the iPhone, approve it and check that both
    devices show the same code. It can take around 15 seconds to appear.
 5. On the iPhone, tap **ⓘ** next to the computer and turn on the switches
@@ -48,7 +48,8 @@ settings. iOS shows them in your phone's language:
 
 ## Pairing options
 
-Most people should leave both options off.
+Expand **Pairing Options** below the pairing button to find these settings.
+Most people can keep the defaults for their Bluetooth controller.
 
 - **Compatibility pairing for iOS 18 or earlier** keeps the signal that makes
   the Messages and Contacts switches appear, but doesn't connect iPhone

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
@@ -12,7 +12,7 @@ from blueferry.events import canonical_address
 from blueferry.i18n import _
 from blueferry.message_links import linkify_message
 from blueferry.recipients import group_confirmation_token
-from blueferry.time_display import format_message_timestamp
+from blueferry.time_display import day_and_clock, format_message_timestamp, inbox_timestamp
 
 
 def _bool(value: Any, default: bool = False) -> bool:
@@ -70,6 +70,17 @@ def _audio_playing(value: Any) -> str | None:
 
 
 CONTACT_PHOTO_STATES = frozenset({"on", "off", "unknown"})
+# ``phone_usb_charging``: see blueferry.usb_charging.
+USB_CHARGING_STATES = frozenset({"off", "unavailable", "unplugged", "unmatched", "matched"})
+
+
+def _optional_bool(value: Any) -> bool | None:
+    return value if isinstance(value, bool) else None
+
+
+def _usb_charging(value: Any) -> str | None:
+    """A known ``phone_usb_charging`` state; None when absent or newer."""
+    return value if value in USB_CHARGING_STATES else None
 
 
 def _contact_photos_state(value: Any) -> str | None:
@@ -113,11 +124,18 @@ class BackendStatus:
     # None while calls are off or the daemon predates the setting.
     calls_audio_output: str | None = None
     calls_audio_input: str | None = None
-    # None means unknown. The battery comes over LE ("bluez"/"gatt", exact)
-    # or from HFP ("hfp", 20 % steps); signal and network only from HFP.
+    # None means unknown. The battery comes over LE ("bluez"/"gatt", exact),
+    # over this computer's USB ("usb", exact, opt-in fallback) or from HFP
+    # ("hfp", 20 % steps); signal and network only from HFP.
     phone_battery_level: int | None = None
     phone_battery_source: str | None = None
     phone_battery_warning: bool = False
+    # Opt-in, only while the phone is on this computer's USB and proven to
+    # be the configured one; None when unknown.
+    phone_battery_charging: bool | None = None
+    phone_battery_full: bool | None = None
+    # The opt-in's state (blueferry.usb_charging); None from older daemons.
+    phone_usb_charging: str | None = None
     phone_signal_strength: int | None = None
     phone_network_name: str | None = None
     phone_network_status: str | None = None
@@ -177,6 +195,9 @@ class BackendStatus:
             "phone_battery_level",
             "phone_battery_source",
             "phone_battery_warning",
+            "phone_battery_charging",
+            "phone_battery_full",
+            "phone_usb_charging",
             "phone_signal_strength",
             "phone_network_name",
             "phone_network_status",
@@ -224,6 +245,9 @@ class BackendStatus:
             phone_battery_level=_percent(value.get("phone_battery_level")),
             phone_battery_source=_optional_str(value.get("phone_battery_source")),
             phone_battery_warning=_bool(value.get("phone_battery_warning")),
+            phone_battery_charging=_optional_bool(value.get("phone_battery_charging")),
+            phone_battery_full=_optional_bool(value.get("phone_battery_full")),
+            phone_usb_charging=_usb_charging(value.get("phone_usb_charging")),
             phone_signal_strength=_percent(value.get("phone_signal_strength")),
             phone_network_name=_optional_str(value.get("phone_network_name")),
             phone_network_status=_optional_str(value.get("phone_network_status")),
@@ -261,6 +285,9 @@ class BackendStatus:
             reported["calls_audio_output"] = self.calls_audio_output
         if self.calls_audio_input is not None:
             reported["calls_audio_input"] = self.calls_audio_input
+        # Absent for daemons without the USB charging opt-in.
+        if self.phone_usb_charging is not None:
+            reported["phone_usb_charging"] = self.phone_usb_charging
         return {
             **self.extra,
             **reported,
@@ -292,6 +319,8 @@ class BackendStatus:
             "phone_battery_level": self.phone_battery_level,
             "phone_battery_source": self.phone_battery_source,
             "phone_battery_warning": self.phone_battery_warning,
+            "phone_battery_charging": self.phone_battery_charging,
+            "phone_battery_full": self.phone_battery_full,
             "phone_signal_strength": self.phone_signal_strength,
             "phone_network_name": self.phone_network_name,
             "phone_network_status": self.phone_network_status,
@@ -311,6 +340,32 @@ CALLS_STATE_TEXT: Mapping[str, str] = {
 """Plain-text call-state explanations shared by the CLI and TUI."""
 
 
+def charging_state(status: BackendStatus) -> str:
+    """``full``, ``charging``, ``plugged`` or "" (unknown).
+
+    ``plugged``: the phone is on this computer's cable and says it is not
+    charging, as it does while it holds a charge limit (seen at 86 % with
+    ``ExternalConnected`` true). The flags are only ever booleans while the
+    phone is matched on USB, so False means exactly that.
+    """
+    if status.phone_battery_full is True:
+        return "full"
+    if status.phone_battery_charging is True:
+        return "charging"
+    if status.phone_battery_charging is False:
+        return "plugged"
+    return ""
+
+
+def charging_text(status: BackendStatus) -> str:
+    """The word every client shows next to the battery; "" when nothing."""
+    return {
+        "full": _("fully charged"),
+        "charging": _("charging"),
+        "plugged": _("plugged in, not charging"),
+    }.get(charging_state(status), "")
+
+
 def phone_status_fields(
     status: BackendStatus, *, include_network: bool = True,
 ) -> list[tuple[str, str]]:
@@ -321,11 +376,18 @@ def phone_status_fields(
     e.g. for a compact header. Shared by the CLI and the TUI.
     """
     fields: list[tuple[str, str]] = []
+    charging = charging_text(status)
     if status.phone_battery_level is not None:
-        # HFP reports the battery in 20 % steps, hence "about"; LE is exact.
+        # HFP reports the battery in 20 % steps, hence "about"; LE and USB
+        # are exact.
         stepped = status.phone_battery_source == "hfp"
         template = _("about {percent} %") if stepped else _("{percent} %")
-        fields.append((_("Battery"), template.format(percent=status.phone_battery_level)))
+        battery = template.format(percent=status.phone_battery_level)
+        if charging:
+            battery = _("{battery}, {charging}").format(battery=battery, charging=charging)
+        fields.append((_("Battery"), battery))
+    elif charging:
+        fields.append((_("Battery"), charging))
     if status.phone_signal_strength is not None:
         fields.append((
             _("Signal"),
@@ -520,6 +582,7 @@ class ThreadMessage:
     def from_dict(cls, value: Mapping[str, Any]) -> ThreadMessage:
         known = {
             "handle", "body", "body_markup", "timestamp", "display_timestamp", "outgoing",
+            "display_day", "display_time",
             "sender", "read",
         }
         return cls(
@@ -575,6 +638,7 @@ class Thread:
             "reply_ready",
             "messages",
             "last_ts",
+            "inbox_timestamp",
             "group_origin",
             "participants_required",
             "roster_changed",
@@ -686,6 +750,14 @@ class Thread:
                 draft[identity] = (names.get(text, ""), text)
         return tuple(draft.values())
 
+    def timeline(self) -> Iterator[tuple[ThreadMessage, str, str]]:
+        """Show the local date once per run of messages, and a clock on each."""
+        previous = ""
+        for message in self.messages:
+            day, clock = day_and_clock(message.timestamp)
+            yield message, day if day != previous else "", clock
+            previous = day
+
     def to_dict(self) -> dict[str, Any]:
         return {
             **self.extra,
@@ -694,8 +766,12 @@ class Thread:
             "is_group": self.is_group,
             "recipients": list(self.recipients),
             "reply_ready": self.reply_ready,
-            "messages": [message.to_dict() for message in self.messages],
+            "messages": [
+                {**message.to_dict(), "display_day": day, "display_time": clock}
+                for message, day, clock in self.timeline()
+            ],
             "last_ts": self.last_ts,
+            "inbox_timestamp": inbox_timestamp(self.last_ts),
             "group_origin": self.group_origin,
             "participants_required": self.participants_required,
             "roster_changed": self.roster_changed,

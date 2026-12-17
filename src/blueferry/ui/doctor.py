@@ -84,9 +84,7 @@ class DoctorSection:
         self.group = Adw.PreferencesGroup(
             title=_("Diagnostics"),
             description=_(
-                "Checks the Bluetooth controller, the BlueZ OBEX service, the "
-                "configured iPhone and the notification link, like the command "
-                "blueferry doctor."
+                "Check Bluetooth, your iPhone connection and notification access."
             ),
         )
         self.run_row = Adw.ActionRow(title=_("Run Diagnostics"), use_markup=False)

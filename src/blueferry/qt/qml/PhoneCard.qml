@@ -6,7 +6,7 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import "ui"
 
-// Fixed overview of the paired iPhone on the left of the main window: name,
+// The header phone button opens the paired iPhone overview: name,
 // battery/signal, now playing and quick switches. Opt-in features that are
 // off stay visible but disabled, with the setting that enables
 // them. Everything goes through the bridge; no I/O happens here.
@@ -19,8 +19,10 @@ Controls.ScrollView {
     readonly property var hints: card.bridge.featureHints || ({})
     readonly property var audio: card.bridge.phoneAudio || ({})
     readonly property var nowPlaying: card.bridge.nowPlaying || ({})
+    readonly property var charging: card.bridge.usbCharging || ({})
     readonly property bool hasPhoneStatus: typeof card.status.phone_battery_level === "number"
         || typeof card.status.phone_signal_strength === "number"
+        || (typeof card.charging.state === "string" && card.charging.state !== "")
 
     contentWidth: availableWidth
     Controls.ScrollBar.horizontal.policy: Controls.ScrollBar.AlwaysOff
@@ -70,6 +72,7 @@ Controls.ScrollView {
                     sourceComponent: PhoneStatusIndicator {
                         objectName: "phoneStatusIndicator"
                         status: card.status
+                        charging: card.charging
                     }
                 }
                 Controls.Label {
