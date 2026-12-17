@@ -37,6 +37,7 @@ flowchart LR
 | [Testing](testing.md) | [TESTING.md](https://github.com/erikwb/blueferry/blob/main/TESTING.md) |
 | [Writing plugins](plugins.md) | [PLUGINS.md](https://github.com/erikwb/blueferry/blob/main/PLUGINS.md): the out-of-process plugin contract |
 | Bluetooth behavior | [PROTOCOL.md](https://github.com/erikwb/blueferry/blob/main/PROTOCOL.md): empirical iPhone and BlueZ findings |
+| Plugins | [PLUGINS.md](https://github.com/erikwb/blueferry/blob/main/PLUGINS.md): manifest, bus contract and capabilities (`ApiVersion`). A plugin with `battery` (1.7) feeds BlueFerry's own battery display and low-battery warning; BlueFerry cannot verify that its value is the paired iPhone's |
 
 The documents in the repository root are authoritative. These pages give an
 entry point and link to them rather than copying them.

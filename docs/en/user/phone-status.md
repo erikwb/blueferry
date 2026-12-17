@@ -94,6 +94,30 @@ terminal client, Quickshell header and `blueferry phone-status` as words).
 - While the iPhone charges (or is full) on this computer's cable, the
   low-battery warning stays quiet.
 
+## Battery from a plugin
+
+A [plugin](plugins.md) with the capability `battery` may report the
+iPhone's battery level and whether it charges, for example one that reads
+your iPhone over Wi-Fi. Without such a plugin nothing changes.
+
+- **Order**: an exact Bluetooth LE level comes first, then the level over
+  USB, then the plugin's level, and only then the hands-free 20 % steps.
+  The plugin's level is shown as exact, without "about"
+  (`phone_battery_source` `plugin`). Its "charging" or "fully charged"
+  shows when USB says nothing; a plugin can only add these words, never
+  "plugged in, not charging".
+- **Trust**: BlueFerry cannot check that the plugin reads your paired
+  iPhone and not another device; that is up to the plugin. A plugin with
+  this capability can change what the battery display and the low-battery
+  warning say. `blueferry phone-status` names the plugin
+  (`phone_battery_plugin` in `--json`) and `blueferry doctor` lists it.
+- **Freshness**: a value counts for three minutes after the plugin read it,
+  like the level over USB. It goes at once when the plugin stops or you
+  disable it, and within 30 seconds when it is removed. With several such
+  plugins, the enabled one whose ID sorts first is used.
+- **Warning**: the plugin's level warns like an exact level, once per
+  discharge cycle; not while the plugin says the iPhone charges or is full.
+
 ## Settings
 
 The warning choice is saved in `settings.json`. In
@@ -139,5 +163,8 @@ BLUEFERRY_PHONE_BATTERY_LOW_PERCENT=20      # 0-80, default 20
 - Charging over USB: the clients get only the state and two yes/no values
   (`phone_usb_charging`, `phone_battery_charging`, `phone_battery_full`),
   plus the level as `phone_battery_level` while it is the fallback.
+- Battery from a plugin: the status carries the plugin's level, its
+  charging words and the plugin's name (`phone_battery_plugin`), nothing
+  else.
   The iPhone's serial (UDID), addresses and name, which the tools print, are
   never stored, logged or passed on.

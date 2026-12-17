@@ -1255,6 +1255,22 @@ later needs a new plug-in. BlueFerry never pairs beyond what `ideviceinfo`
 does when asked for a value. The matching and parsing are tested against
 fakes only.
 
+## Battery from a plugin
+
+Not verified on hardware; the daemon side is tested against a fake bus
+only. A plugin with the capability `battery` (plugin API 1.7, PLUGINS.md)
+may know the iPhone's battery through a channel BlueFerry does not use
+itself, for example lockdown over Wi-Fi (the same `com.apple.mobile.battery`
+domain as over USB, reached through usbmuxd's network discovery). That is
+the case this exists for: when the LE link fails as described above and
+only the HFP step "about 100 %" is left, a plugin that reads the phone over
+Wi-Fi has the exact level and the charging flag. BlueFerry reads only the
+plugin's answer (`percent`, `charging`, `full`, `age_seconds`) and cannot
+tell which device the plugin asked: unlike the USB path, there is no
+Bluetooth address to compare, and the plugin API does not expose the
+phone's address. The plugin is responsible for reading only the paired
+iPhone.
+
 ## Call audio devices
 
 With `bluez5.hfphsp-backend = "ofono"`, PipeWire does not show a running call

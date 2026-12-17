@@ -91,8 +91,10 @@ def test_capabilities_and_minor_version_are_known() -> None:
 
 
 def test_a_manifest_needing_a_newer_minor_is_ignored_with_a_reason() -> None:
-    with pytest.raises(ManifestError, match=r"needs plugin API 1\.8; this BlueFerry supports 1\.7"):
-        _manifest(version="1.8")
+    newer = f"1.{API_MINOR + 1}"
+    expected = rf"needs plugin API {newer}; this BlueFerry supports 1\.{API_MINOR}"
+    with pytest.raises(ManifestError, match=expected):
+        _manifest(version=newer)
 
 
 def test_value_types_reject_bad_ids_early() -> None:

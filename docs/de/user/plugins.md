@@ -142,6 +142,20 @@ blueferry plugins config ID --action ACTION  # einen davon drücken
 - **Karteneinträge und Send to** auf der Kommandozeile: `blueferry cards`
   und `blueferry send`.
 - **Popups**, die deinen Mitteilungseinstellungen folgen.
+- **Den Akku des iPhones** (Fähigkeit `battery`): Ein Plugin, das dein
+  iPhone auf anderem Weg liest, etwa über WLAN, kann seinen Akkustand
+  melden und ob es lädt. BlueFerry zeigt diesen Stand genau (ohne „etwa“),
+  aber nur, wenn Bluetooth LE keinen genauen Stand hat und das iPhone nicht
+  am USB-Kabel dieses Computers hängt, anstelle der 20-%-Stufen der
+  Freisprechverbindung; sein „charging“ oder „fully charged“ erscheint, wenn
+  USB nichts sagt. Auch die Warnung bei niedrigem Akku richtet sich danach. Du
+  vertraust dem Plugin damit deine Akkuanzeige und die Warnung an:
+  BlueFerry kann nicht prüfen, ob der Wert wirklich von deinem gekoppelten
+  iPhone stammt. `blueferry phone-status` und `blueferry doctor` nennen das
+  Plugin, solange sein Wert angezeigt wird. Ohne ein solches Plugin ändert
+  sich nichts; bei mehreren gilt das mit der alphabetisch ersten ID.
+  Schaltest du das Plugin aus, verschwindet sein Wert sofort (spätestens
+  nach 30 Sekunden), und kein Wert ist älter als drei Minuten.
 - **Photos**: ein Plugin mit Fotos, etwa das Immich-Plugin, listet die
   neuesten und füllt den Reiter **Photos**. Immich liefert Vorschaubilder
   als WebP. Der GTK-Client dekodiert sie mit GdkPixbuf, das dafür einen

@@ -891,14 +891,15 @@ the phone for its own number (`AT+CNUM`). BlueFerry discards that number and
 never stores, logs, or returns it.
 
 The values are part of the private `GetStatus` reply (keys
-`phone_battery_level`, `phone_battery_source` = `bluez`/`gatt`/`usb`/`hfp`,
+`phone_battery_level`, `phone_battery_source` = `bluez`/`gatt`/`usb`/`plugin`/`hfp`,
 `phone_signal_strength`, `phone_network_name`, `phone_network_status`, all
 `null` when unknown, plus `phone_battery_warning`). The opt-in charging state
 over USB adds `phone_usb_charging` (`off`, `unavailable`, `unplugged`,
 `unmatched`, `matched`) and the booleans `phone_battery_charging` and
 `phone_battery_full` (`null` unless the paired iPhone is on this computer's
 USB); its exact level fills in `phone_battery_level` with source `usb` when
-Bluetooth has none; see [Phone battery, signal, and network](docs/en/user/phone-status.md). Changes are announced
+Bluetooth has none. A plugin with the capability `battery` comes after USB
+(source `plugin`, exact; `phone_battery_plugin` names it); see [Phone battery, signal, and network](docs/en/user/phone-status.md). Changes are announced
 with the argument-free `StatusChanged` signal, only when a shown value
 changed and at most every 10 seconds; no value is ever broadcast, and the
 logs never contain the levels or the operator name.

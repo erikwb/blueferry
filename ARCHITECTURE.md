@@ -224,6 +224,7 @@ All paths are relative to `src/blueferry/` unless noted.
 | `plugin_surfaces_model.py` | Toolkit-neutral state of "From Plugins" and "Send to…", shared by Qt, GTK and the terminal client (`tui_plugins.py`): coalesced card reloads, the glance chips (`glances`) from the same load, actions that re-resolve the plugin before opening a page, one send at a time (a `SendGate` the client shares with the window's drop zone), targets resolved on the worker; it names the bus names the client must watch for `CardChanged`. `qt/plugin_surfaces.py` adds the `QThreadPool`, `QTimer`, URL conversion and QtDBus watching; `ui/plugin_cards.py` and `ui/card_watch.py` are the GTK side. |
 | `file_drop_view.py` | Presenter for the drop zones of the Qt main window (`qt/qml/FileDropLayer.qml`) and the GTK main window (`ui/file_drop.py`), toolkit-neutral: keeps local `file://` URIs only, skips folders and non-regular files (`stat` on the worker), enforces the share API's 1 to 64 files, then sends to the only "Send to…" target, offers a picker for several (the session's last pick preselected) or explains that a `share` plugin such as LocalSend is needed; it sends only while it holds the client's `SendGate`. All wording lives here; the clients draw the overlay, picker and notices. |
 | `plugin_notify.py` | Daemon side of the `notify` capability: watches the content-free `Plugin1.NotifyChanged`, accepts it only from the owner of an enabled notify plugin's bus name running as the same user, fetches the popup with `GetPendingNotification` from that connection, rate-limits, and hands it to the libnotify sink; the popup button calls `InvokeAction` asynchronously. |
+| `plugin_battery.py` | Daemon side of the `battery` capability (plugin API 1.7): follows the owner of the first enabled battery plugin's bus name (by `Id`), checks its Unix user, calls `GetPhoneBattery` on that unique connection when it appears and on each content-free `PhoneBatteryChanged` from it (coalesced, rate-limited, never activating or polling), validates the reply strictly and keeps the value for 180 s after the plugin read it; `Daemon._phone_status` uses it as source `plugin`. |
 | `photos_view.py`, `photos_model.py`, `cli_photos.py`, `qt/qml/PhotosTab.qml` | Client side of the `photos` capability: plugin lookup, loads for worker threads, plain-text labels and the tab's state map; `read_thumbnail` reads a thumbnail's bytes without waiting on a FIFO, and the image loaders of both clients get those bytes, never the path; `photos_model.py` is the toolkit-neutral Photos tab shared by Qt and GTK (a private worker queue and local busy state, coalesced reloads, generation guards across tab/plugin changes, and originals fetched only from the current plugin); `blueferry photos`, the Qt Photos tab and the GTK one (`ui/photos.py`). |
 | `cli_plugins.py` | `blueferry plugins …` and `blueferry plugins ALIAS …` (exec of the plugin's own CLI; refused for a disabled plugin). |
 | `desktop_open.py` | Opens a checked URI with the desktop's default handler for the CLIs. |
@@ -869,7 +870,13 @@ A change to these rules has to be made in both places.
   `_phone_status`, so clients need no code of their own (any source but
   `hfp` is exact). The low-battery warning stays quiet while the phone
   charges on the cable, and the USB level does not mute the later HFP
-  steps the way a seen LE level does. The unit's `RestrictAddressFamilies=AF_UNIX` rules out a
+  steps the way a seen LE level does. A plugin with the `battery`
+  capability (`plugin_battery.py`) comes next, after USB and before HFP,
+  as source `plugin` (exact); its "charging"/"fully charged" (only ever
+  `true`) fills `phone_battery_charging`/`phone_battery_full` when USB
+  leaves them `null`, and `phone_battery_plugin` names it. The warning
+  treats it like the USB level. BlueFerry cannot verify that a plugin's
+  value is the paired iPhone's. The unit's `RestrictAddressFamilies=AF_UNIX` rules out a
   netlink uevent socket, so a plug-in is noticed by a 5 s sysfs check on the
   feature's worker, which runs only while the feature is on. The opt-in low-battery warning (saved in
   `settings.json`, `Messages1.SetPhoneBatteryWarning`) goes to sinks through

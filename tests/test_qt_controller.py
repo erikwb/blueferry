@@ -2091,6 +2091,17 @@ def test_usb_charging_view_carries_the_shared_wording():
     assert "libimobiledevice" in controller.usbCharging["note"]
 
 
+def test_usb_charging_view_carries_a_plugins_charging_word():
+    controller = BridgeController(backend=object(), setup=object(), subscribe=False, autostart=False)
+    controller._status = {
+        "phone_usb_charging": "off", "phone_battery_level": 91,
+        "phone_battery_source": "plugin", "phone_battery_charging": True,
+    }
+    assert (controller.usbCharging["state"], controller.usbCharging["text"]) == (
+        "charging", "charging",
+    )
+
+
 def test_notification_failure_stays_in_the_tab(monkeypatch):
     controller = _inline_controller(monkeypatch, _PhoneLinkBackend(fail_notifications=True))
     controller._status = _notification_status()

@@ -671,6 +671,23 @@ def test_status_carries_the_shared_usb_charging_wording() -> None:
     )
 
 
+def test_status_carries_a_plugins_charging_word_with_usb_off() -> None:
+    from blueferry.models import BackendStatus
+
+    client = FakeClient()
+    client.status = lambda **_kwargs: BackendStatus.from_dict({  # type: ignore[method-assign]
+        "daemon": True, "phone_usb_charging": "off",
+        "phone_battery_level": 91, "phone_battery_source": "plugin",
+        "phone_battery_charging": True, "phone_battery_plugin": "iPhone over Wi-Fi",
+    })
+    status = QuickshellBridge(client).dispatch("status", {})  # type: ignore[arg-type]
+    assert (status["usb_charging_view"]["state"], status["usb_charging_view"]["text"]) == (
+        "charging", "charging",
+    )
+    assert status["phone_battery_source"] == "plugin"
+    assert status["phone_battery_plugin"] == "iPhone over Wi-Fi"
+
+
 def test_bridge_saves_the_auto_profile_reset_and_returns_its_status() -> None:
     client = FakeClient()
     bridge = QuickshellBridge(client)  # type: ignore[arg-type]

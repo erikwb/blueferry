@@ -98,6 +98,33 @@ Quickshell-Kopfzeile und `blueferry phone-status` als Wort).
 - Solange das iPhone am Kabel dieses Computers lädt (oder voll ist),
   bleibt die Warnung bei niedrigem Akku stumm.
 
+## Akku von einem Plugin
+
+Ein [Plugin](plugins.md) mit der Fähigkeit `battery` kann den Akkustand des
+iPhones melden und ob es lädt, zum Beispiel eines, das dein iPhone über
+WLAN liest. Ohne ein solches Plugin ändert sich nichts.
+
+- **Reihenfolge**: Zuerst kommt ein genauer Wert über Bluetooth LE, dann
+  der Wert über USB, dann der des Plugins und erst dann die 20-%-Stufen der
+  Freisprechverbindung. Der Wert des Plugins gilt als genau, ohne „etwa“
+  (`phone_battery_source` `plugin`). Sein „charging“ oder „fully charged“
+  erscheint, wenn USB nichts sagt; ein Plugin kann nur diese Wörter
+  ergänzen, nie „plugged in, not charging“.
+- **Vertrauen**: BlueFerry kann nicht prüfen, ob das Plugin dein
+  gekoppeltes iPhone liest und kein anderes Gerät; dafür ist das Plugin
+  verantwortlich. Ein Plugin mit dieser Fähigkeit kann ändern, was die
+  Akkuanzeige und die Warnung bei niedrigem Akku sagen. `blueferry
+  phone-status` nennt das Plugin (`phone_battery_plugin` in `--json`), und
+  `blueferry doctor` führt es auf.
+- **Aktualität**: Ein Wert gilt drei Minuten ab dem Lesen durch das Plugin,
+  wie der Wert über USB. Er verschwindet sofort, wenn das Plugin endet oder
+  du es ausschaltest, und innerhalb von 30 Sekunden, wenn es entfernt wird.
+  Bei mehreren solchen Plugins gilt das eingeschaltete mit der alphabetisch
+  ersten ID.
+- **Warnung**: Der Wert des Plugins warnt wie ein genauer Wert, einmal pro
+  Entladezyklus; nicht, solange das Plugin sagt, dass das iPhone lädt oder
+  voll ist.
+
 ## Einstellungen
 
 Die Wahl wird in `settings.json` gespeichert. In
@@ -145,5 +172,8 @@ BLUEFERRY_PHONE_BATTERY_LOW_PERCENT=20      # 0-80, Standard 20
 - Laden über USB: Die Clients bekommen nur den Zustand und zwei Ja/Nein-Werte
   (`phone_usb_charging`, `phone_battery_charging`, `phone_battery_full`),
   dazu den Akkustand als `phone_battery_level`, solange er einspringt.
+- Akku von einem Plugin: Der Status enthält den Wert des Plugins, seine
+  Lade-Wörter und den Namen des Plugins (`phone_battery_plugin`), sonst
+  nichts.
   Seriennummer (UDID), Adressen und Name des iPhones, die die Werkzeuge
   ausgeben, werden nie gespeichert, geloggt oder weitergegeben.

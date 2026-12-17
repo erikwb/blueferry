@@ -594,3 +594,39 @@ def test_running_backend_status_keeps_the_known_keys_too(monkeypatch) -> None:
     found = cli._running_backend_status()
     assert found["phone_usb_charging"] == "matched"
     assert found["le_flap_count"] == 2
+
+
+def test_doctor_names_the_plugin_that_reports_the_battery(monkeypatch, caplog) -> None:
+    from blueferry import plugin_battery
+    from blueferry.plugin_api.testing import manifest
+
+    _healthy_non_cod_checks(monkeypatch)
+    _matching_cod(monkeypatch)
+    monkeypatch.setattr(config, "USB_CHARGING_STATE", False)
+    monkeypatch.setattr(
+        cli, "_running_backend_status",
+        lambda: {"phone_battery_plugin": "Wi-Fi\x1b[2J charging"},
+    )
+    caplog.set_level("INFO", logger="doctor")
+    CliRunner().invoke(cli.app, ["doctor"])
+    assert "iPhone battery from the plugin Wi-Fi" in caplog.text
+    assert "\x1b" not in caplog.text
+    assert "cannot check that it reads your paired iPhone" in caplog.text
+
+    # Installed and enabled, but not in use right now.
+    caplog.clear()
+    plugin = manifest("io.example.charging", capabilities="battery;", api_version="1.7")
+    monkeypatch.setattr(cli, "_running_backend_status", lambda: {})
+    monkeypatch.setattr(plugin_battery, "battery_plugins", lambda: [plugin])
+    monkeypatch.setattr("blueferry.plugin_prefs.disabled_plugins", lambda: frozenset())
+    CliRunner().invoke(cli.app, ["doctor"])
+    assert "iPhone battery plugin: Example" in caplog.text
+    assert "not in use right now" in caplog.text
+
+    # Disabled: not named.
+    caplog.clear()
+    monkeypatch.setattr(
+        "blueferry.plugin_prefs.disabled_plugins", lambda: frozenset({plugin.id}),
+    )
+    CliRunner().invoke(cli.app, ["doctor"])
+    assert "battery plugin" not in caplog.text
