@@ -64,6 +64,7 @@ from blueferry import (
     features_view,
     notification_apps_view,
     quick_reply_view,
+    usb_charging_view,
 )
 from blueferry.backend_lifecycle import restart_backend
 from blueferry.doctor_report import DoctorReport
@@ -403,6 +404,10 @@ FEATURE_ROWS: dict[str, FeatureRow] = {
         ),
         FeatureRow("mark_read_on_dismiss", _("Mark Read When a Popup Is Dismissed")),
         FeatureRow(
+            usb_charging_view.FEATURE, usb_charging_view.title(),
+            usb_charging_view.description(),
+        ),
+        FeatureRow(
             "notification_history", _("Keep Recent iPhone Notifications"),
             _(
                 "Keeps other apps' notifications in memory for the clients that "
@@ -447,6 +452,8 @@ GROUPS: tuple[Group, ...] = (
     Group("call-history", "calls", _("Call History"),
           ("opt:call_history_enabled", "opt:missed_call_notifications")),
     Group("battery", "calls", _("Battery"), ("opt:phone_battery_warning",)),
+    # Apart from Battery, which older daemons hide: feature switches always show.
+    Group("charging", "calls", _("Charging"), (f"feature:{usb_charging_view.FEATURE}",)),
     Group("sound", "calls", _("iPhone Sound"), ("opt:phone_audio",)),
     Group("media", "calls", _("Media Control"),
           ("opt:media_control_enabled", "opt:media_mpris_enabled")),

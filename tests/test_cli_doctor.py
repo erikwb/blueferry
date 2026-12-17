@@ -517,3 +517,80 @@ def test_doctor_reports_av_sync_delay_reporting(
     assert expected in caplog.text
     summary = "All checks passed." if passed else "Checks completed with warnings."
     assert summary in result.output
+
+
+def test_doctor_names_missing_libimobiledevice_for_usb_charging(monkeypatch, caplog) -> None:
+    import shutil
+
+    _healthy_non_cod_checks(monkeypatch)
+    _matching_cod(monkeypatch)
+    started = _forbid_processes(monkeypatch)
+    monkeypatch.setattr(config, "USB_CHARGING_STATE", True)
+    monkeypatch.setattr(shutil, "which", lambda _tool, *args, **kwargs: None)
+    monkeypatch.setattr(cli, "_running_backend_status", lambda: None)
+    caplog.set_level("INFO", logger="doctor")
+
+    result = CliRunner().invoke(cli.app, ["doctor"])
+
+    assert result.exit_code == 0
+    assert "Checks completed with warnings." in result.output
+    assert "libimobiledevice" in caplog.text and "does nothing" in caplog.text
+    assert started == []
+
+
+def test_doctor_reports_the_usb_charging_state_without_identifiers(monkeypatch, caplog) -> None:
+    import shutil
+
+    _healthy_non_cod_checks(monkeypatch)
+    _matching_cod(monkeypatch)
+    started = _forbid_processes(monkeypatch)
+    monkeypatch.setattr(config, "USB_CHARGING_STATE", True)
+    monkeypatch.setattr(shutil, "which", lambda tool, *args, **kwargs: f"/usr/bin/{tool}")
+    monkeypatch.setattr(cli, "_running_backend_status", lambda: {"phone_usb_charging": "unmatched"})
+    caplog.set_level("INFO", logger="doctor")
+
+    CliRunner().invoke(cli.app, ["doctor"])
+
+    assert "Charging state over USB: on (an Apple device is plugged in" in caplog.text
+    assert "Trust This Computer" in caplog.text
+    assert started == []
+
+
+def test_doctor_reports_usb_charging_off_without_looking_for_tools(monkeypatch, caplog) -> None:
+    import shutil
+
+    _healthy_non_cod_checks(monkeypatch)
+    _matching_cod(monkeypatch)
+    monkeypatch.setattr(config, "USB_CHARGING_STATE", False)
+    monkeypatch.setattr(
+        shutil, "which", lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("looked")),
+    )
+    monkeypatch.setattr(cli, "_running_backend_status", lambda: None)
+    caplog.set_level("INFO", logger="doctor")
+
+    CliRunner().invoke(cli.app, ["doctor"])
+
+    assert "Charging state over USB: off" in caplog.text
+
+
+def test_running_backend_status_keeps_the_known_keys_too(monkeypatch) -> None:
+    # Known status keys (phone_usb_charging) must reach the checks, not only
+    # the extras the status model does not know.
+    from types import SimpleNamespace
+
+    from blueferry import bus
+    from blueferry.models import BackendStatus
+
+    status = BackendStatus.from_dict({
+        "phone_usb_charging": "matched", "le_flap_count": 2,
+    })
+    monkeypatch.setattr(
+        bus, "get_session_bus", lambda: SimpleNamespace(name_has_owner=lambda _name: True),
+    )
+    monkeypatch.setattr(
+        cli, "_backend_client",
+        lambda: SimpleNamespace(status=lambda check_compatibility=True: status),
+    )
+    found = cli._running_backend_status()
+    assert found["phone_usb_charging"] == "matched"
+    assert found["le_flap_count"] == 2

@@ -71,6 +71,14 @@ ColumnLayout {
         Accessible.description: qsTr("One desktop notification per discharge, at %1 % or less.")
             .arg(section.bridge.status.phone_battery_warning_percent ?? 20)
     }
+    // Wording from usb_charging_view, shared with the other clients.
+    FeatureSwitch {
+        Layout.fillWidth: true
+        bridge: section.bridge
+        feature: "usb_charging_state"
+        text: (section.bridge.usbCharging || ({})).title || ""
+        description: (section.bridge.usbCharging || ({})).description || ""
+    }
 
     Kirigami.Heading { text: qsTr("Sound"); level: 2 }
     // Only daemons that report the audio-route keys can switch the sound.

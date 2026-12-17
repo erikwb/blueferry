@@ -450,11 +450,28 @@ def test_logs_carry_counts_and_duration_only(caplog):
         harness.worker.run_next()
         harness.worker.run_next()
     assert "added 1" in caplog.text
+    assert "the iPhone returned 1 for the last 720 h, 1 usable" in caplog.text
     assert "private" not in caplog.text
     assert ALICE not in caplog.text and "5551230001" not in caplog.text
 
 
 # -- storage ----------------------------------------------------------------
+
+@pytest.mark.parametrize(("listing", "expected"), [
+    # The phone answered with nothing at all.
+    ([], "the iPhone returned 0 for the last 720 h, 0 usable"),
+    # The phone listed a message, but without a text it cannot be placed.
+    ([_entry("message1", body="")], "the iPhone returned 1 for the last 720 h, 0 usable"),
+])
+def test_an_empty_backfill_says_what_the_phone_returned(caplog, listing, expected):
+    harness = Harness(listing=listing)
+    harness.coordinator.request("MAP connected")
+    harness.fire()
+    with caplog.at_level(logging.INFO, logger="blueferry.message_backfill"):
+        harness.worker.run_next()
+    assert "nothing to add" in caplog.text and expected in caplog.text
+    assert ALICE not in caplog.text
+
 
 class _Keys:
     def get_or_create(self, *, allow_prompt, cancellable=None, create=True):
