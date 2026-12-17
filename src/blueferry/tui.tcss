@@ -281,6 +281,13 @@ ConversationItem.-highlight .avatar {
     scrollbar-color-hover: #38bdf8;
 }
 
+/* An anchored timeline needs at least a viewport of content to keep
+   short conversations at the top. */
+#message-rows {
+    height: auto;
+    min-height: 100%;
+}
+
 #thread-list-empty {
     display: none;
     height: auto;

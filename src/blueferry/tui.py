@@ -1220,10 +1220,11 @@ class BlueFerryApp(App[None]):
                         tooltip="Edit BlueFerry's local participant list",
                     )
                     yield Static("", id="conversation-badge")
-                yield VerticalScroll(
-                    Static("Choose a conversation to start", id="empty-conversation"),
-                    id="message-timeline",
-                )
+                with VerticalScroll(id="message-timeline"):
+                    yield Vertical(
+                        Static("Choose a conversation to start", id="empty-conversation"),
+                        id="message-rows",
+                    )
                 with Vertical(id="composer-wrap"):
                     yield MessageComposer(
                         placeholder="Write a reply…",
@@ -1482,6 +1483,7 @@ class BlueFerryApp(App[None]):
         thread = self.state.selected
         try:
             timeline = self.query_one("#message-timeline", VerticalScroll)
+            rows = timeline.query_one("#message-rows", Vertical)
             composer = self.query_one("#composer", TextArea)
             send_button = self.query_one("#send-reply", Button)
             roster_button = self.query_one("#edit-group-participants", Button)
@@ -1503,7 +1505,10 @@ class BlueFerryApp(App[None]):
                 if changed in self._thread_items:
                     self._thread_items[changed].set_draft(self._drafts.has(changed))
         self._drafts.retain(self.state.threads)
-        await timeline.remove_children()
+        # Wrapped rows can grow over several layouts. Follow them until the
+        # reader scrolls up, even if the first layout has no scroll range.
+        timeline.anchor(follow)
+        await rows.remove_children()
         if thread is None:
             title_view.update("Select a conversation")
             subtitle_view.update("")
@@ -1513,7 +1518,7 @@ class BlueFerryApp(App[None]):
                 "Choose a conversation to read and reply." if self.state.threads
                 else "Press n to start a conversation."
             )
-            await timeline.mount(Static(hint, id="empty-conversation"))
+            await rows.mount(Static(hint, id="empty-conversation"))
             composer.disabled = True
             send_button.disabled = True
             roster_button.display = False
@@ -1543,9 +1548,9 @@ class BlueFerryApp(App[None]):
                 widgets.append(Static(Text(day, justify="center"), classes="date-separator"))
             widgets.append(MessageRow(message, thread.name, clock))
         if widgets:
-            await timeline.mount(*widgets)
+            await rows.mount(*widgets)
         else:
-            await timeline.mount(Static("No messages yet", id="empty-conversation"))
+            await rows.mount(Static("No messages yet", id="empty-conversation"))
         composer.disabled = self._sending or not thread.can_compose
         composer.placeholder = (
             "Write a reply…" if thread.can_compose else "This conversation is read-only"
@@ -1554,12 +1559,10 @@ class BlueFerryApp(App[None]):
 
         def restore_position() -> None:
             if key == self._drafts.active:
-                timeline.scroll_to(
-                    y=timeline.max_scroll_y if follow else position, animate=False, immediate=True,
-                )
+                timeline.scroll_to(y=position, animate=False, immediate=True)
 
-        # Row sizes (and the scroll limit) are only known after layout.
-        self.call_after_refresh(restore_position)
+        if not follow:
+            self.call_after_refresh(restore_position)
 
     def _update_status(self) -> None:
         if not self.is_running:
@@ -1764,7 +1767,7 @@ class BlueFerryApp(App[None]):
         if workspace.has_class("narrow") and not workspace.has_class("chat-open"):
             # The hidden timeline had no viewport when its rows were mounted.
             timeline = self.query_one("#message-timeline", VerticalScroll)
-            self.call_after_refresh(timeline.scroll_end, animate=False, immediate=True)
+            timeline.anchor()
         workspace.add_class("chat-open")
         composer = self.query_one("#composer", TextArea)
         if not composer.disabled:
