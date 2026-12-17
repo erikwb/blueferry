@@ -82,7 +82,8 @@ blueferry plugins config ID --action ACTION  # press one of them
 
 - **From Plugins** on the phone card: for example the next calendar entry
   or a running transfer, with buttons. A plugin that fails shows a dimmed
-  line.
+  line. Plugins appear alphabetically by name, here and in every other
+  plugin list.
 - **Send to…** at the end of that section: hands files to a plugin target
   such as "iPhone (LocalSend)"; some card items take files directly (drop
   them on the item).

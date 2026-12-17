@@ -64,7 +64,7 @@ from blueferry.plugin_api.manifest import (
     parse_manifest,
     valid_plugin_id,
 )
-from blueferry.plugin_prefs import config_path, disabled_from
+from blueferry.plugin_prefs import config_path, disabled_from, display_order
 from blueferry.plugin_prefs import read_json as _read_json
 from blueferry.plugin_stopper import UNMANAGED, BusPluginStopper, PluginStopper, StopOutcome
 
@@ -391,12 +391,12 @@ class PluginManager:
         return self.stopper(bus_name_for(plugin_id), venvs)
 
     def entries(self) -> tuple[list[PluginEntry], list[tuple[str, str]]]:
-        """Discovered plugins (managed or not) and ignored manifests."""
+        """Discovered plugins (managed or not) by name, and ignored manifests."""
         found = discover(blueferry_version=self.blueferry_version)
         records, disabled = self.records(), self.disabled()
         entries = [
             PluginEntry(plugin, records.get(plugin.id), plugin.id not in disabled)
-            for plugin in found.plugins
+            for plugin in display_order(found.plugins)
         ]
         return entries, list(found.ignored)
 
