@@ -19,7 +19,7 @@ from blueferry.plugin_api import CAPABILITY_CARD, CAPABILITY_SHARE
 from blueferry.plugin_api.client import PluginClient, PluginError, plain_text
 from blueferry.plugin_api.manifest import Discovery, PluginManifest, discover
 from blueferry.plugin_api.surfaces import Action, CardItem, valid_id
-from blueferry.plugin_prefs import disabled_plugins
+from blueferry.plugin_prefs import disabled_plugins, display_order
 from blueferry.text_safety import control_text
 
 ClientFactory = Callable[[PluginManifest], PluginClient]
@@ -32,10 +32,12 @@ def surface_plugins(
     found: Discovery | None = None,
     disabled: frozenset[str] | None = None,
 ) -> list[PluginManifest]:
-    """Enabled plugins with ``capability``; only manifest files are read."""
+    """Enabled plugins with ``capability`` by name (:func:`display_order`);
+    only manifest files are read."""
     found = found if found is not None else discover(blueferry_version=__version__)
     disabled = disabled if disabled is not None else disabled_plugins()
-    return [plugin for plugin in found.with_capability(capability) if plugin.id not in disabled]
+    return display_order(
+        plugin for plugin in found.with_capability(capability) if plugin.id not in disabled)
 
 
 def card_bus_names() -> list[str]:

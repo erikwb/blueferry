@@ -20,7 +20,7 @@ import logging
 import time
 from collections import deque
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -90,6 +90,11 @@ class BackfillPlan:
     listed: int
     # The erase floor the plan was made under (see ``store_backfill``).
     floor: datetime | None = None
+    # Entries the phone returned before validation, and how far back the
+    # listing asked. Only for the log: "0 listed" alone does not say whether
+    # the phone answered with nothing or every entry was unusable.
+    returned: int = 0
+    window_hours: float = 0.0
 
 
 def _normalized_body(text: object) -> str:
@@ -486,10 +491,11 @@ class MessageBackfill:
                 history, now=now, retention_days=retention, floor=floor,
                 live_after=live_after,
             )
-            listed = parse_listing(
-                list_inbox(session, since, MAX_BACKFILL_MESSAGES), now=now,
-            )
-            return plan_backfill(listed, history, since=since, floor=floor), since
+            raw = list_inbox(session, since, MAX_BACKFILL_MESSAGES)
+            listed = parse_listing(raw, now=now)
+            plan = plan_backfill(listed, history, since=since, floor=floor)
+            hours = max(0.0, (now - since).total_seconds() / 3600)
+            return replace(plan, returned=len(raw), window_hours=hours), since
 
         self._busy = True
         self._live = set()
@@ -530,8 +536,10 @@ class MessageBackfill:
         read_handles = list(plan.read_handles)
         if not payloads and not read_handles:
             log.info(
-                "missed-message backfill: nothing to add (%d listed, %.1f s)",
-                plan.listed, self._clock() - started,
+                "missed-message backfill: nothing to add (the iPhone returned "
+                "%d for the last %.0f h, %d usable, %.1f s)",
+                plan.returned, plan.window_hours, plan.listed,
+                self._clock() - started,
             )
             self._finish(generation)
             return
@@ -543,9 +551,9 @@ class MessageBackfill:
                 self._on_changed()
             log.info(
                 "missed-message backfill: added %d, marked %d read "
-                "(%d listed, %.1f s)",
-                len(payloads), len(read_handles), plan.listed,
-                self._clock() - started,
+                "(the iPhone returned %d for the last %.0f h, %d usable, %.1f s)",
+                len(payloads), len(read_handles), plan.returned,
+                plan.window_hours, plan.listed, self._clock() - started,
             )
             self._finish(generation)
 
