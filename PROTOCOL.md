@@ -1208,6 +1208,53 @@ the same D-Bus client already has a session that is not yet registered (after
 a reconnect, BlueFerry's session from before); it is kept, or stopped if
 `Battery1` took over meanwhile.
 
+## Charging state over USB
+
+Verified on hardware (iPhone 15, iOS 27.3, libimobiledevice 1.3.0, usbmuxd
+1.1.1):
+
+- Over Bluetooth the iPhone exposes no charging flag. The LE Battery Service
+  carries only Battery Level (0x2A19), HFP only `battchg` 0-5.
+- Plugged into the computer with a data cable, the iPhone enumerates as USB
+  `05ac:12a8` (Apple's vendor ID `05ac`). Other Apple USB devices do not
+  answer lockdown: an Apple Watch charging cable is `05ac:0503`, a HID
+  device. BlueFerry looks only at products `1290`-`12af`.
+- `idevice_id -l` lists the USB devices, one UDID per line.
+- With an existing trust pairing ("Trust This Computer"), `ideviceinfo -k
+  BluetoothAddress` prints the phone's Bluetooth address, lower case and
+  colon separated, identical to the address BlueFerry is paired with.
+  Without trust (`ideviceinfo -s -k BluetoothAddress`) it prints nothing.
+- `ideviceinfo -q com.apple.mobile.battery` prints `Key: value` lines such
+  as `BatteryCurrentCapacity: 81`, `BatteryIsCharging: true`,
+  `ExternalChargeCapable: true`, `ExternalConnected: true`,
+  `FullyCharged: false`, `HasBattery: true`.
+
+The opt-in `usb_charging` follows from that: a device counts only when its
+lockdown `BluetoothAddress`, normalized, equals the configured phone's and
+exactly one device matches; `BatteryIsCharging` and `FullyCharged` become
+`phone_battery_charging` and `phone_battery_full`, and
+`BatteryCurrentCapacity` (only 0-100) becomes the battery level with source
+`usb` whenever no LE level is known. On the iPhone 15 it read 82 while the
+LE link failed repeatedly (`ReadValue` failed, the LE bearer did not
+connect) and the HFP indicator gave only the step "about 100 %". Not verified on
+hardware: the daemon running these tools inside the shipped systemd unit
+(`ProtectSystem=strict`, `PrivateDevices=true`, `RestrictAddressFamilies=AF_UNIX`;
+usbmuxd's socket under `/run` and sysfs should stay reachable), the
+`(USB)`/`(Network)` suffixes some `idevice_id` versions print, how a
+phone that holds its charge at 80 % (optimized charging) reports the two
+and how a device behaves that has no pair record yet: `ideviceinfo`
+without `-s` runs libimobiledevice's lockdown handshake, which attempts to
+pair, so such a device is expected to show "Trust This Computer?". That is
+intended: on the user's own iPhone it is the one-time setup, and anyone
+else who plugs a device in decides for themselves; accepting there never
+makes BlueFerry report that device, because only the configured phone's
+Bluetooth address matches. A set of devices that never matched is asked at
+most twice per plug-in (on plugging in and after about a minute), so a
+foreign device or a "Don't Trust" is not asked every minute; a Trust given
+later needs a new plug-in. BlueFerry never pairs beyond what `ideviceinfo`
+does when asked for a value. The matching and parsing are tested against
+fakes only.
+
 ## Call audio devices
 
 With `bluez5.hfphsp-backend = "ofono"`, PipeWire does not show a running call

@@ -30,6 +30,7 @@ from blueferry import (
     phone_overview,
     quick_reply_view,
     search_view,
+    usb_charging_view,
 )
 from blueferry.backend_lifecycle import restart_backend
 from blueferry.bus import get_session_bus
@@ -813,6 +814,9 @@ class QuickshellBridge:
             if "phone_reconnect_state" in status:
                 # Older daemons cannot reconnect on request: no row.
                 status["reconnect_view"] = self._reconnect_view(status)
+            if "phone_usb_charging" in status:
+                # The charging word and the switch wording, shared.
+                status["usb_charging_view"] = usb_charging_view.view(status)
             return status | self.host_info()
         if method == "threads":
             limit = args.get("limit", 200)

@@ -115,7 +115,8 @@ blueferry plugins config ID --action ACTION  # einen davon drücken
 
 - **From Plugins** auf der Telefonkarte: zum Beispiel der nächste
   Kalendereintrag oder eine laufende Übertragung, mit Knöpfen. Ein Plugin,
-  das versagt, erscheint als ausgegraute Zeile.
+  das versagt, erscheint als ausgegraute Zeile. Plugins stehen hier und in
+  jeder anderen Plugin-Liste alphabetisch nach Namen.
 - **Send to…** am Ende dieses Abschnitts: gibt Dateien an ein Plugin-Ziel
   wie „iPhone (LocalSend)“; manche Einträge der Karte nehmen Dateien direkt
   an (darauf ziehen).

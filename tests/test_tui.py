@@ -514,6 +514,52 @@ def test_textual_masthead_shows_optional_phone_battery_and_signal() -> None:
     _run_headless(scenario())
 
 
+def test_textual_masthead_says_charging_next_to_the_battery() -> None:
+    class ChargingBackend(_Backend):
+        @staticmethod
+        def status() -> BackendStatus:
+            return BackendStatus(
+                daemon=True, map=True, pbap=True, ancs=True,
+                phone_battery_level=81, phone_battery_source="gatt",
+                phone_usb_charging="matched", phone_battery_charging=True,
+                phone_battery_full=False,
+            )
+
+    async def scenario() -> None:
+        app = BlueFerryApp(TuiState(ChargingBackend()), monitor_factory=lambda: None)
+
+        async with app.run_test(size=(120, 36)) as pilot:
+            connection = await _wait_for_static_text_containing(
+                app, pilot, "#connection-summary", "Battery 81 %",
+            )
+            assert connection.render().plain == "iPhone connected  ·  Battery 81 %, charging"
+
+    _run_headless(scenario())
+
+
+def test_textual_masthead_shows_the_usb_level_as_exact() -> None:
+    class UsbBackend(_Backend):
+        @staticmethod
+        def status() -> BackendStatus:
+            return BackendStatus(
+                daemon=True, map=True, pbap=True, ancs=True,
+                phone_battery_level=82, phone_battery_source="usb",
+                phone_usb_charging="matched", phone_battery_charging=True,
+                phone_battery_full=False,
+            )
+
+    async def scenario() -> None:
+        app = BlueFerryApp(TuiState(UsbBackend()), monitor_factory=lambda: None)
+
+        async with app.run_test(size=(120, 36)) as pilot:
+            connection = await _wait_for_static_text_containing(
+                app, pilot, "#connection-summary", "Battery 82 %",
+            )
+            assert connection.render().plain == "iPhone connected  ·  Battery 82 %, charging"
+
+    _run_headless(scenario())
+
+
 def test_textual_treats_realtek_ancs_gap_as_expected(monkeypatch) -> None:
     class LimitedAncsBackend(_Backend):
         @staticmethod

@@ -4,6 +4,26 @@
 
 ### Added
 
+- **Show Charging over USB** (Settings › Calls & Audio in every client,
+  `blueferry features on usb_charging_state`, off by default, #427): while
+  the paired iPhone is plugged into this computer with a data cable and
+  trusts it, all clients and `blueferry phone-status` show "charging",
+  "fully charged" or "plugged in, not charging" next to the battery. Bluetooth carries no charging state,
+  so it says nothing while the iPhone charges elsewhere. Needs
+  libimobiledevice (`ideviceinfo`, `idevice_id`); `blueferry doctor` and the
+  switch say when it is missing. While it is on, any iPhone or iPad plugged
+  in that does not trust this computer yet may show **Trust This
+  Computer?**; tapping **Trust** on your own iPhone is the one-time setup
+  (later than about a minute after plugging in: plug in again). Accepting on
+  another device never makes BlueFerry show it: only the paired iPhone,
+  recognised by its Bluetooth address, counts. `GetStatus` gains
+  `phone_usb_charging`, `phone_battery_charging` and `phone_battery_full`.
+  When Bluetooth has no exact battery level (the LE link failed, or only
+  the 20 % hands-free steps are there), every client shows the exact level
+  read over the cable instead (`phone_battery_source` `usb`, no "about");
+  an exact LE level still wins, and the value goes with the cable. No
+  low-battery warning while the phone charges on this computer's cable.
+
 - Clicking a Messages popup opens the conversation with the reply field
   focused in Quickshell, Qt and GTK. Existing drafts stay in place.
 - Filter recent notifications to **Pinned** in all four clients. Click a
@@ -238,7 +258,20 @@
   (Calls & Audio). Muting during a call and declining with a message stay
   with the other clients, because the panel has no call view.
 
+### Changed
+
+- Plugins are listed by the name you see (case-insensitive, the plugin id
+  breaks ties) instead of in manifest file order, which in practice sorted
+  them by id: the **From Plugins** section in every client, **Send to…**
+  targets, Settings › Plugins and `blueferry plugins list`. With more than
+  eight card plugins, the first eight by name are asked.
+
 ### Fixed
+
+- Catching up on missed messages: the log line now says how many entries
+  the iPhone returned, for how many hours back, and how many of them were
+  usable. "0 listed" alone did not tell an empty answer from the phone
+  from entries BlueFerry could not place (#280).
 
 - Optional phone calls: ignore an oFono `StartTime` without a UTC offset on
   Python 3.15, whose `strptime` `%z` now accepts a missing offset. This also

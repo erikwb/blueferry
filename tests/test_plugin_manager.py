@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from blueferry import plugin_manager
-from blueferry.plugin_api.manifest import discover, parse_manifest
+from blueferry.plugin_api.manifest import Discovery, discover, parse_manifest
 from blueferry.plugin_manager import InstallError, PluginManager, _rewrite
 from blueferry.plugin_stopper import NOT_RUNNING, STOPPED, UNMANAGED, StopOutcome
 
@@ -200,6 +200,18 @@ def test_two_first_install_confirmations_cannot_overwrite_each_other(setup):
         manager.commit(second)
     assert manager.records()[record.id] == record
     manager.discard(second)
+
+
+def test_entries_list_plugins_by_name_not_by_file(setup, monkeypatch) -> None:
+    manager, _runner = setup
+    watch = parse_manifest(MANIFEST.format(version="1").replace(
+        "Id=io.example.demo", "Id=io.example.watch").replace("Name=Demo photos", "Name=Apple Watch"))
+    airpods = parse_manifest(MANIFEST.format(version="1").replace(
+        "Id=io.example.demo", "Id=org.zz.airpods").replace("Name=Demo photos", "Name=airPods"))
+    monkeypatch.setattr(plugin_manager, "discover",
+                        lambda **_kwargs: Discovery((watch, airpods)))
+    entries, _ignored = manager.entries()
+    assert [entry.manifest.name for entry in entries] == ["airPods", "Apple Watch"]
 
 
 def test_prepare_runs_no_plugin_code_and_commit_publishes_it(setup, monkeypatch) -> None:
