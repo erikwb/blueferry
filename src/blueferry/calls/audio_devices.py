@@ -85,8 +85,8 @@ STATE_IDLE = "idle"            # no call
 STATE_WAITING = "waiting"      # a call, but no call audio in PipeWire yet
 STATE_READY = "ready"          # at least one call stream found
 STATE_UNAVAILABLE = "unavailable"  # pw-dump missing or failing
-# A call is answered, but the phone has not opened the call audio link to
-# this computer: the sound plays on the iPhone (answered there, or moved).
+# No call streams here after the grace period. PipeWire cannot tell us
+# which other device, if any, is playing the call.
 STATE_PHONE = "phone"
 
 # The call streams appear a few seconds after the SCO link comes up. Check
@@ -96,9 +96,7 @@ FAST_CHECKS = 20
 STEADY_INTERVAL_SEC = 5
 # After a move, look again soon so the call view shows the new device.
 FOLLOW_UP_CHECKS = 3
-# How long an answered call may stay without call streams before the sound
-# counts as being on the iPhone. The streams were seen "a few seconds" after
-# answering; this leaves room for a slow SCO setup.
+# Allow time for a slow SCO setup before suggesting the phone's Audio menu.
 PHONE_AFTER_SEC = 8
 # A failed pw-dump counts as "unavailable" only when the next one fails too
 # (or at once when the tool is missing).
@@ -524,7 +522,7 @@ class CallAudioRouter:
         self._active_at: float | None = None
         # Whether that call was answered through BlueFerry, for the log.
         self._answered_here = False
-        # The "sound stays on the iPhone" line is logged once per call.
+        # Log missing streams once per active call.
         self._phone_logged = False
         # The active call had call streams here at some point.
         self._link_seen = False
@@ -652,7 +650,7 @@ class CallAudioRouter:
         flow; ``answered_here``: that call was answered through BlueFerry;
         ``call_id``: which call that is, so another call that becomes the
         active one gets its own wait and its own log line.
-        These only tell where the sound is (``STATE_PHONE``); nothing here
+        These drive the missing-stream hint (``STATE_PHONE``). Nothing here
         can move it to this computer.
         """
         in_call = bool(in_call)
@@ -808,30 +806,22 @@ class CallAudioRouter:
         self._continue()
 
     def _without_streams(self) -> str:
-        """``waiting`` or, once an answered call has gone without streams for
-        ``PHONE_AFTER_SEC``, ``phone``."""
+        """Show the hint if streams are missing after the initial grace period."""
         if self._active_at is None or self._clock() - self._active_at < PHONE_AFTER_SEC:
             return STATE_WAITING
         if not self._phone_logged:
             self._phone_logged = True
             if self._link_seen:
-                # Seen on hardware: answered here, the sound played here for
-                # some seconds, then the link closed (moved on the iPhone).
-                log.info(
-                    "the iPhone closed the call audio link; the sound is on the iPhone"
-                )
+                log.info("PipeWire no longer shows local call audio streams")
             elif self._answered_here:
-                # HFP expects the phone to open the audio link after an
-                # answer from the hands-free side; not seen on hardware yet.
                 log.warning(
-                    "call answered on this computer, but the iPhone opened no call "
-                    "audio link within %d s; the sound stays on the iPhone",
+                    "call answered on this computer, but PipeWire showed no local "
+                    "call audio streams within %d s",
                     PHONE_AFTER_SEC,
                 )
             else:
                 log.info(
-                    "no call audio link from the iPhone %d s after the call became "
-                    "active; the sound is on the iPhone",
+                    "no local call audio streams in PipeWire %d s after the call became active",
                     PHONE_AFTER_SEC,
                 )
         return STATE_PHONE

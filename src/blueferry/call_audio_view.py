@@ -39,9 +39,9 @@ def settings_hint() -> str:
 
 
 def phone_hint() -> str:
-    """The call is answered, but its sound plays on the iPhone."""
+    """The call is active but no local call streams are visible."""
     return _(
-        "The sound of this call is on the iPhone. To hear it here, choose this "
+        "No call audio detected here. To hear the call, choose this "
         "computer under Audio on the iPhone's call screen."
     )
 
@@ -159,7 +159,7 @@ def call_audio(value: CallAudio | Mapping[str, Any] | None) -> dict[str, Any]:
         if route.stream and route.description:
             text = route.description
         elif audio.state == "phone":
-            text = _("On the iPhone")
+            text = _("No local audio")
         elif audio.state == "unavailable":
             text = _("System default")
         else:

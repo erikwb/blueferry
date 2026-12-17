@@ -546,7 +546,7 @@ def test_answered_on_the_iphone_the_sound_is_reported_there(caplog) -> None:
     loop.fire()
     assert router.call_audio()["state"] == STATE_PHONE and changes
     loop.fire()
-    phone_lines = [r for r in caplog.records if "on the iPhone" in r.getMessage()]
+    phone_lines = [r for r in caplog.records if "call audio streams" in r.getMessage()]
     assert len(phone_lines) == 1 and phone_lines[0].levelname == "INFO"
 
     # Moved here with the iPhone's audio menu: the streams appear.
@@ -586,8 +586,8 @@ def test_answered_here_with_call_audio_that_ends_later_is_not_that_warning(caplo
     loop.fire()
     assert router.call_audio()["state"] == STATE_PHONE
     assert not [r for r in caplog.records if r.levelname == "WARNING"]
-    lines = [r.getMessage() for r in caplog.records if "iPhone" in r.getMessage()]
-    assert lines == ["the iPhone closed the call audio link; the sound is on the iPhone"]
+    lines = [r.getMessage() for r in caplog.records if "call audio streams" in r.getMessage()]
+    assert lines == ["PipeWire no longer shows local call audio streams"]
 
 
 def test_another_call_becoming_active_waits_and_logs_again(caplog) -> None:
@@ -613,7 +613,7 @@ def test_another_call_becoming_active_waits_and_logs_again(caplog) -> None:
     now[0] = 2 * PHONE_AFTER_SEC
     loop.fire()
     assert router.call_audio()["state"] == STATE_PHONE
-    lines = [r.levelname for r in caplog.records if "iPhone" in r.getMessage()]
+    lines = [r.levelname for r in caplog.records if "call audio streams" in r.getMessage()]
     assert lines == ["INFO", "WARNING"]
 
 
@@ -629,7 +629,7 @@ def test_call_audio_on_hold_or_streams_back_is_not_reported_on_the_phone() -> No
     router.calls_changed(True, active=True)  # resumed: the grace starts again
     loop.fire()
     assert router.call_audio()["state"] == STATE_WAITING
-    # A stream that goes away during the call means the sound moved.
+    # The hint also applies if local streams disappear during the call.
     pipewire.dump = _dump()
     loop.fire()
     assert router.call_audio()["state"] == STATE_READY

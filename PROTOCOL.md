@@ -1349,20 +1349,16 @@ answered on the iPhone stays on the iPhone. If iOS uses in-band ringing,
 the SCO link already exists while the call rings, and answering on the
 iPhone closes it.
 
-What BlueFerry therefore does (needs a hardware check):
+BlueFerry keeps using `ATA` or `AT+CHLD=2` when answering here. The call
+controller records whether BlueFerry requested the answer. After the first
+8 seconds of an active call, a successful PipeWire check that finds no call
+streams yields `audio.state` `phone`. This includes streams that disappear
+later in the same call. It does not identify the current playback device.
 
-- Answering here keeps using `ATA`/`AT+CHLD=2`; nothing else is sent.
-- The call controller remembers which calls were answered through
-  BlueFerry; the call-audio router gets "a call is active" and "answered
-  here" with each call change.
-- If an active call (not ringing, dialing or held) has no call streams
-  after 8 s, ListCalls reports `audio.state` `"phone"`: the sound is on the
-  iPhone. The clients then say so and point to the iPhone's **Audio**
-  button on the call screen, where this computer can be chosen. The router
-  keeps looking every 5 s, so the state turns `ready` once the sound moves
-  here. The log has one line per call: a warning if the call was answered
-  here (that contradicts the expectation above and is what a hardware test
-  should look for), otherwise an info line.
+Clients suggest choosing this computer under **Audio** on the iPhone.
+The router continues checking and reports `ready` when streams appear.
+It logs a warning if a call answered here never produced local streams,
+and an informational message otherwise.
 
 ## Pairing diagnostics
 
