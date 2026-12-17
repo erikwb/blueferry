@@ -421,13 +421,8 @@ def test_timeline_wraps_long_replies_and_keeps_the_reading_position(size) -> Non
             await _wait_for_threads(app, pilot, 2)
             await pilot.pause()
             app.action_open_thread()
+            await pilot.pause(0.2)
             timeline = app.query_one("#message-timeline")
-            # Opening lays the wrapped messages out and then scrolls to the
-            # end; on a loaded machine that takes longer than one fixed pause.
-            for _attempt in range(60):
-                await pilot.pause(0.05)
-                if timeline.scroll_y == timeline.max_scroll_y > 0:
-                    break
             assert timeline.scroll_y == timeline.max_scroll_y > 0
             assert app.query_one(".message-body").size.height > 1
             timeline.scroll_to(y=3, animate=False, immediate=True)
