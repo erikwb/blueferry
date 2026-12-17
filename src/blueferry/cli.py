@@ -178,6 +178,8 @@ def doctor(verbose: bool = typer.Option(False, "-v", "--verbose")):
         warnings = True
     if not _doctor_av_sync(log):
         warnings = True
+    if not _doctor_usb_charging(log):
+        warnings = True
     _doctor_profile_reset(log)
 
     if not ok:
@@ -511,7 +513,8 @@ def _running_backend_status() -> dict | None:
         # BackendError, D-Bus failures, or an unreachable session bus.
         logging.getLogger("doctor").debug("backend status unavailable", exc_info=True)
         return None
-    return dict(status.extra)
+    # The known keys (phone_usb_charging, …) as well as the extras.
+    return status.to_dict()
 
 
 def _doctor_av_sync(log: logging.Logger) -> bool:
@@ -627,6 +630,40 @@ def _doctor_mns(log: logging.Logger) -> bool:
         "#sending-works-but-incoming-messages-never-arrive"
     )
     return False
+
+
+_USB_CHARGING_STATES = {
+    "matched": "the paired iPhone is plugged in",
+    "unmatched": (
+        "an Apple device is plugged in, but it is not provably the paired iPhone "
+        "(tap Trust This Computer on the iPhone)"
+    ),
+    "unplugged": "no Apple device on USB",
+}
+
+
+def _doctor_usb_charging(log: logging.Logger) -> bool:
+    """The opt-in charging state over USB needs libimobiledevice; False = warning."""
+    import shutil
+
+    from blueferry.usb_charging import resolve_tools
+
+    if not config.USB_CHARGING_STATE:
+        log.info("Charging state over USB: off (BLUEFERRY_USB_CHARGING_STATE)")
+        return True
+    if resolve_tools(shutil.which) is None:
+        log.warning(
+            "Charging state over USB is on, but ideviceinfo and idevice_id "
+            "(libimobiledevice) are not installed; it does nothing"
+        )
+        log.warning("    Arch: sudo pacman -S libimobiledevice")
+        log.warning("    Debian/Ubuntu/Fedora: install libimobiledevice-utils")
+        return False
+    status = _running_backend_status()
+    state = None if status is None else status.get("phone_usb_charging")
+    detail = _USB_CHARGING_STATES.get(str(state), "")
+    log.info("Charging state over USB: on%s", f" ({detail})" if detail else "")
+    return True
 
 
 def _doctor_profile_reset(log: logging.Logger) -> None:

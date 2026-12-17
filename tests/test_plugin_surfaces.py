@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 
 import pytest
 from typer.testing import CliRunner
@@ -34,6 +35,19 @@ def test_surface_plugins_filters_by_capability_and_disabled() -> None:
         CALENDAR.id, LOCALSEND.id]
     assert [p.id for p in surfaces.surface_plugins("share", found, frozenset({WEBDAV.id}))] == [
         LOCALSEND.id]
+
+
+def test_surface_plugins_come_by_name_case_insensitively_with_the_id_breaking_ties() -> None:
+    # Ids sort the other way round, as for an AirPods and an Apple Watch plugin
+    # from different authors.
+    airpods = replace(manifest("org.zz.airpods", capabilities="card;share;"), name="AirPods")
+    watch = replace(manifest("io.example.watch", capabilities="card;"), name="Apple Watch")
+    calendar = replace(manifest("io.aa.calendar", capabilities="card;"), name="calendar")
+    twin = replace(manifest("io.aa.twin", capabilities="card;"), name="Calendar")
+    found = Discovery((watch, twin, calendar, airpods))
+    assert [p.name for p in surfaces.surface_plugins("card", found, frozenset())] == [
+        "AirPods", "Apple Watch", "calendar", "Calendar"]
+    assert [p.id for p in surfaces.surface_plugins("share", found, frozenset())] == [airpods.id]
 
 
 def test_a_crashing_or_garbled_plugin_becomes_a_dimmed_hint() -> None:

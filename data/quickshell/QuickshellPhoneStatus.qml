@@ -2,11 +2,13 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 
-// Optional iPhone battery (over Bluetooth LE, or in 20 % steps from HFP) and
-// signal (HFP, only with calls on). Hidden unless the backend status carries
-// a value; the operator name stays out of the compact header. English and
-// upper case like the rest of this shell, which loads no translation catalog
-// (po/README.md).
+// Optional iPhone battery (exact over Bluetooth LE or, opt-in, over USB; or
+// in 20 % steps from HFP),
+// the opt-in charging state over USB (the bridge's usb_charging_view, shared
+// wording) and signal (HFP, only with calls on). Hidden unless the backend
+// status carries a value; the operator name stays out of the compact header.
+// English and upper case like the rest of this shell, which loads no
+// translation catalog (po/README.md).
 FerryLabel {
   id: root
 
@@ -14,6 +16,9 @@ FerryLabel {
 
   readonly property var batteryLevel: root.validPercent(root.status.phone_battery_level)
   readonly property var signalStrength: root.validPercent(root.status.phone_signal_strength)
+  readonly property string chargingText: root.status.usb_charging_view
+    && typeof root.status.usb_charging_view.text === "string"
+    ? root.status.usb_charging_view.text.toUpperCase() : ""
   readonly property string summary: root.summaryText()
 
   function validPercent(value: var): var {
@@ -25,7 +30,10 @@ FerryLabel {
     if (root.batteryLevel !== null) {
       // "~" marks a 20 % hands-free step without adding English text.
       const about = root.status.phone_battery_source === "hfp" ? "~" : ""
-      parts.push("BATTERY " + about + root.batteryLevel + " %")
+      parts.push("BATTERY " + about + root.batteryLevel + " %"
+        + (root.chargingText !== "" ? ", " + root.chargingText : ""))
+    } else if (root.chargingText !== "") {
+      parts.push("BATTERY " + root.chargingText)
     }
     if (root.signalStrength !== null) parts.push("SIGNAL " + root.signalStrength + " %")
     return parts.join(" · ")

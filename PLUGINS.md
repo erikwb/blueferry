@@ -25,7 +25,10 @@ Clients read `*.plugin` files from, in this order:
 2. each `$XDG_DATA_DIRS` entry + `/blueferry/plugins/` (default `/usr/local/share`, `/usr/share`)
 
 The first manifest with a given `Id` wins, so a user manifest shadows a system
-one. Discovery only parses files; it never starts anything. A manifest is
+one. Discovery only parses files; it never starts anything. Clients list
+plugins by `Name` (case-insensitive, `Id` breaking ties): the card's "From
+Plugins" section, "Send to…", the plugin settings and `blueferry plugins
+list` use the same order. A manifest is
 ignored, with a reason the clients can show (`blueferry plugins list`), when
 it is malformed, larger than 16 KiB, not owned by the user or root, writable
 by group or others, or written for an unsupported `ApiVersion`.
@@ -404,8 +407,8 @@ Clients call these members from worker threads with timeouts (15 s for
 `GetCardItems` and `ShareTargets`, 60 s for `InvokeAction` and
 `SendFiles`), and the base service runs the hooks on its worker thread.
 Before `InvokeAction` and `SendFiles` a client refuses a running plugin
-owned by another user. The card asks at most eight plugins; more are
-named in one dimmed line. The Qt card listens for `CardChanged()` only
+owned by another user. The card asks at most eight plugins, the first
+eight by name; more are named in one dimmed line. The Qt card listens for `CardChanged()` only
 from the owners of the enabled card plugins' bus names.
 
 ```python

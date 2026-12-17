@@ -82,7 +82,8 @@ blueferry plugins config ID --action ACTION  # press one of them
 
 - **From Plugins** on the phone card: for example the next calendar entry
   or a running transfer, with buttons. A plugin that fails shows a dimmed
-  line.
+  line. Plugins appear alphabetically by name, here and in every other
+  plugin list.
 - **Levels at a glance**: plugins for accessories such as AirPods or a
   watch can mark an item's level ("100 %"). Its icon and level then also
   sit next to the iPhone's battery in the phone card, so you see them

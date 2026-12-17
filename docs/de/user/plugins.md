@@ -87,7 +87,8 @@ blueferry plugins config ID --action ACTION  # einen davon drücken
 
 - **From Plugins** auf der Telefonkarte: zum Beispiel der nächste
   Kalendereintrag oder eine laufende Übertragung, mit Knöpfen. Ein Plugin,
-  das versagt, erscheint als ausgegraute Zeile.
+  das versagt, erscheint als ausgegraute Zeile. Plugins stehen hier und in
+  jeder anderen Plugin-Liste alphabetisch nach Namen.
 - **Stände auf einen Blick**: Plugins für Zubehör wie AirPods oder eine
   Uhr können den Stand eines Eintrags markieren („100 %“). Dessen Symbol
   und Stand stehen dann auch neben dem Akku des iPhones auf der

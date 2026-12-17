@@ -41,6 +41,7 @@ def running_values() -> dict[str, bool]:
         "show_notification_content": config.SHOW_NOTIFICATION_CONTENT,
         "mark_read_on_dismiss": config.MARK_READ_ON_DISMISS,
         "notification_history": config.NOTIFICATION_HISTORY,
+        "usb_charging_state": config.USB_CHARGING_STATE,
     }
 
 
@@ -54,19 +55,25 @@ class FeatureSettings:
         running: Callable[[], Mapping[str, bool]] = running_values,
         explicit: frozenset[str] | None = None,
         local_env: Callable[[], Mapping[str, str]] = config.read_local_env,
+        missing: Callable[[], frozenset[str]] = frozenset,
     ) -> None:
         self._path = path or config.SETTINGS_JSON
         self._store = SettingsStore(self._path)
         self._running = running
         self._explicit = config.EXPLICIT_ENV_KEYS if explicit is None else explicit
         self._local_env = local_env
+        # Running switches whose prerequisite the daemon found missing (a
+        # program that is not installed); the settings show it under the row.
+        self._missing = missing
 
     def _stored(self) -> dict[str, bool]:
         return config.read_feature_settings(self._path)
 
     def snapshot(self) -> dict[str, dict[str, Any]]:
-        """Per feature: value (after restart), running, source, restart_required."""
+        """Per feature: value (after restart), running, source, restart_required,
+        and ``prerequisite_missing`` while it runs without what it needs."""
         stored, running, local = self._stored(), self._running(), self._local_env()
+        missing = self._missing()
         result: dict[str, dict[str, Any]] = {}
         for feature in FEATURES:
             now = bool(running.get(feature.name, feature.default))
@@ -86,6 +93,8 @@ class FeatureSettings:
                 "variable": feature.variable,
                 "restart_required": value != now,
             }
+            if now and feature.name in missing:
+                result[feature.name]["prerequisite_missing"] = True
         return result
 
     def set(self, name: str, enabled: bool) -> str:
