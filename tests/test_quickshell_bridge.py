@@ -652,6 +652,25 @@ def test_status_carries_the_shared_sound_switch_wording() -> None:
     )
 
 
+def test_status_carries_the_shared_usb_charging_wording() -> None:
+    from blueferry.models import BackendStatus
+
+    client = FakeClient()
+    client.status = lambda **_kwargs: BackendStatus.from_dict({  # type: ignore[method-assign]
+        "daemon": True, "phone_usb_charging": "matched",
+        "phone_battery_charging": True, "phone_battery_full": False,
+    })
+    status = QuickshellBridge(client).dispatch("status", {})  # type: ignore[arg-type]
+    view = status["usb_charging_view"]
+    assert (view["state"], view["text"]) == ("charging", "charging")
+    assert view["title"] == "Show Charging over USB" and "data cable" in view["description"]
+    assert status["phone_battery_charging"] is True
+    # Older daemons: no key, no view.
+    assert "usb_charging_view" not in QuickshellBridge(FakeClient()).dispatch(  # type: ignore[arg-type]
+        "status", {},
+    )
+
+
 def test_bridge_saves_the_auto_profile_reset_and_returns_its_status() -> None:
     client = FakeClient()
     bridge = QuickshellBridge(client)  # type: ignore[arg-type]
@@ -936,7 +955,7 @@ class SettingsClient(FakeClient):
 
 def test_bridge_lists_the_feature_switches_with_the_shared_notes() -> None:
     reply = QuickshellBridge(SettingsClient()).dispatch("features", {})  # type: ignore[arg-type]
-    assert reply["available"] is True and len(reply["switches"]) == 3
+    assert reply["available"] is True and len(reply["switches"]) == 4
     assert json.loads(json.dumps(reply)) == reply
     rows = {row["name"]: row for row in reply["switches"]}
     assert rows["show_notification_content"] == {
@@ -958,7 +977,7 @@ def test_bridge_names_the_local_env_variable_for_an_older_daemon() -> None:
     client.feature_values = BackendError("No such method 'GetFeatures'")
     reply = QuickshellBridge(client).dispatch("features", {})  # type: ignore[arg-type]
     assert reply["available"] is False and reply["error"] == "No such method 'GetFeatures'"
-    assert len(reply["switches"]) == 3
+    assert len(reply["switches"]) == 4
     for row in reply["switches"]:
         assert row["usable"] is False and row["editable"] is False
         assert row["variable"] in row["note"] and "local.env" in row["note"]

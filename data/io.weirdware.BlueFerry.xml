@@ -192,7 +192,7 @@
     </method>
     <method name="GetFeatures">
       <annotation name="org.freedesktop.DBus.Description"
-                  value="JSON object keyed by feature name (show_notification_content, mark_read_on_dismiss, notification_history): {value, running, source (environment, settings, local.env or default), variable, restart_required}"/>
+                  value="JSON object keyed by feature name (show_notification_content, mark_read_on_dismiss, notification_history, usb_charging_state): {value, running, source (environment, settings, local.env or default), variable, restart_required}, plus prerequisite_missing=true while a running switch lacks a program it needs"/>
       <arg name="features" type="s" direction="out"/>
       <annotation name="io.weirdware.BlueFerry.Errors"
                   value="NotReady"/>

@@ -58,7 +58,7 @@ All paths are relative to `src/blueferry/` unless noted.
 | `bus.py` | Lazy D-Bus connections and GLib integration, including the OBEX worker's private bus. |
 | `limits.py` | Central safety and resource limits. |
 | `errors.py` | Application error hierarchy shared across transport and presentation. |
-| `commands.py` | The only path for running external commands (argv, absolute paths, normalized failures). |
+| `commands.py` | The only path for running external commands (argv, absolute paths, normalized failures); `run_bounded` kills a tool whose output passes a size limit, for tools that print device data. |
 | `service_manager.py` | Detects the init system; maps backend start/restart/stop onto `systemctl --user`, `rc-service --user`, or D-Bus activation plus bus-verified SIGTERM. |
 | `config.py` | Environment-backed configuration (`local.env`) and private runtime paths. |
 | `private_files.py` | Race-resistant owner-only reads and atomic writes for small files. |
@@ -71,8 +71,9 @@ All paths are relative to `src/blueferry/` unless noted.
 | `gio_dbus.py` | `GioBus`: a two-method seam (typed asynchronous `call`, `subscribe`) over a `Gio.DBusConnection`, with dbus-python-compatible error names; used by `phone_audio_route.py` and `cover_art.py`. |
 | `notification_apps_view.py`, `cli_notifications.py` | Toolkit-free rows, hints and index toggles for the muted-apps list (`Messages1.ListNotificationApps`); `blueferry notifications apps/mute/unmute`. |
 | `phone_audio_view.py` | Toolkit-free wording of the PC/iPhone sound switch for every client. |
+| `usb_charging_view.py` | Toolkit-free wording of the USB charging switch, its missing-tools note and the charging word (`models.charging_text`) for every client; the Qt controller (`usbCharging`) and the Quickshell bridge (`usb_charging_view`) hand it to QML. |
 | `media_volume_view.py` | Toolkit-free iPhone volume up/down buttons and level label (from `GetNowPlaying`) for every client and `blueferry media volume`. |
-| `features.py` | The `local.env` switches without a runtime setter of their own that clients may store in settings.json (`Messages1.GetFeatures/SetFeature`): notification content, mark read on dismiss, and notification history. |
+| `features.py` | The `local.env` switches without a runtime setter of their own that clients may store in settings.json (`Messages1.GetFeatures/SetFeature`): notification content, mark read on dismiss, notification history, and the charging state over USB; a running switch whose program is missing is marked `prerequisite_missing`. |
 | `doctor_report.py` | Runs `blueferry doctor` in an owned, cancellable child process for the settings UIs and returns a plain-text report; its state map and summary (`view()`) are shared by the Qt, GTK and terminal settings. |
 | `mpris.py` | Optional MPRIS2 player (`org.mpris.MediaPlayer2.blueferry_iphone`) over `media.py`, exported on its own private session-bus connection so the MPRIS name never addresses the BlueFerry object. |
 
@@ -124,6 +125,7 @@ All paths are relative to `src/blueferry/` unless noted.
 | `calls/controller.py` | Optional HFP calls: oFono modem discovery, Powered→Online bring-up, call tracking and control, backoff; watches the phone's battery/signal interfaces while online. |
 | `calls/quick_replies.py` | Saved texts for declining a call with a message (`settings.json`, translated defaults, at most 5 one-line texts). `quick_reply_view.py` is the shared, toolkit-free client logic for offering and editing them. |
 | `phone_battery.py` | The phone's battery over LE (BlueZ `Battery1` or GATT Battery Level), asynchronous, no HFP; saved low-battery warning opt-in. |
+| `usb_charging.py` | Opt-in feature switch `usb_charging_state`: whether the configured iPhone charges while it is on this computer's USB. A slow timer checks sysfs for Apple USB devices on its own worker and runs libimobiledevice's `idevice_id`/`ideviceinfo` (`commands.run_bounded`) only while one is present; a device counts only when its lockdown Bluetooth address matches the configured phone's. |
 | `calls/phone_status.py` | Optional phone status: pure parsing of oFono's Handsfree/NetworkRegistration properties and the once-per-cycle low-battery decision. |
 | `tether.py` | Opt-in Bluetooth PAN tethering: saved opt-in (`TetherSettings`), state machine, Network1 link watch, and BlueZ error tokens. |
 | `tether_backends.py` | Tethering strategies: a per-user NetworkManager PAN profile, or plain `Network1.Connect("nap")`. |
@@ -855,7 +857,19 @@ A change to these rules has to be made in both places.
   the phone is connected; signal and network only with calls on) and
   publishes them with the argument-free `StatusChanged` only when a shown
   value changed, at most every 10 s. Calls-state changes are coalesced per
-  main-loop iteration. The opt-in low-battery warning (saved in
+  main-loop iteration. The opt-in charging state over USB (`usb_charging.py`)
+  joins the same keys as `phone_usb_charging` (a state word) and the
+  booleans `phone_battery_charging`/`phone_battery_full`, independent of the
+  Bluetooth link. Its `BatteryCurrentCapacity` (0-100, read with each
+  probe, dropped when the state leaves `matched` or after three minutes
+  without a refresh) is the battery level with source `usb` when no LE
+  level is known, ahead of HFP; the daemon decides this in
+  `_phone_status`, so clients need no code of their own (any source but
+  `hfp` is exact). The low-battery warning stays quiet while the phone
+  charges on the cable, and the USB level does not mute the later HFP
+  steps the way a seen LE level does. The unit's `RestrictAddressFamilies=AF_UNIX` rules out a
+  netlink uevent socket, so a plug-in is noticed by a 5 s sysfs check on the
+  feature's worker, which runs only while the feature is on. The opt-in low-battery warning (saved in
   `settings.json`, `Messages1.SetPhoneBatteryWarning`) goes to sinks through
   `handle_phone_battery_low` and fires once per discharge cycle (and again
   after a daemon restart).

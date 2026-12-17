@@ -12,7 +12,7 @@ import threading
 
 from gi.repository import Adw, Gio, GLib, Gtk
 
-from blueferry import __version__, call_audio_view
+from blueferry import __version__, call_audio_view, usb_charging_view
 from blueferry.bluetooth_devices import PairedDevice, iphone_candidates
 from blueferry.i18n import _, ngettext
 from blueferry.models import BackendStatus
@@ -569,6 +569,12 @@ class SettingsDialog(Adw.PreferencesDialog):
         self._battery_warning_row.connect("notify::active", self._battery_warning_changed)
         self._battery_group.add(self._battery_warning_row)
         self._battery_group.set_visible(False)
+        # A feature switch: shown even when the Battery group above is not.
+        self._usb_charging_group = Adw.PreferencesGroup(title=_("Charging"))
+        self._usb_charging_group.add(self.features.row(
+            usb_charging_view.FEATURE, usb_charging_view.title(),
+            usb_charging_view.description(),
+        ))
 
         # Shown only when the backend reports the away-lock keys.
         self._proximity_lock_group = Adw.PreferencesGroup(
@@ -781,7 +787,7 @@ class SettingsDialog(Adw.PreferencesDialog):
             ("calls", (
                 self._calls_group, self._call_audio_group, self.quick_replies.group,
                 self._call_history_group,
-                self._battery_group,
+                self._battery_group, self._usb_charging_group,
                 self._phone_audio_group, self._media_group,
             )),
             ("network", (self._tether_group,)),
