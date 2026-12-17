@@ -300,6 +300,9 @@
 
 ### Fixed
 
+- The terminal client now opens conversations at the newest message even
+  when long replies wrap after the first refresh. Scrolling up still keeps
+  your reading position.
 - GTK: at the default window size and other medium widths the phone card
   puts now playing on a second line instead of cutting the battery, signal
   and network labels down to one character.
