@@ -8506,6 +8506,9 @@ Item {
         backendBridge.response("calls", 11, {revision: 3, visible: false})
         backendBridge.response("answer_call", 9, {revision: 1, visible: true})
         backendBridge.response("call_cards", 10, {revision: 2, visible: true})
+        root.callAudioForCallBusy = true
+        backendBridge.response("set_call_muted", 8, {revision: 1, visible: true})
+        check(!root.callAudioForCallBusy, "late mute left the controls busy")
         check(!root.callsView.visible, "late reply restored an ended call")
         backendBridge.failure("", 0, "bridge restarted")
         backendBridge.response("status", 12, {daemon: true, calls_enabled: true, calls_audio_output: ""})

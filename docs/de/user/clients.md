@@ -330,7 +330,7 @@ anderen Clients:
 | Begleitwerkzeuge | Desktop-Helfer richtet man einmal ein; das ist keine Aufgabe für ein Panel | Qt- oder GTK-Einstellungen, `blueferry tools` |
 | Nachrichtenverlauf löschen | Bietet auch der Terminal-Client nicht an | `blueferry history-clear` |
 | Click Rules, letzte Anrufe, Halten und Tastentöne | Noch nicht im Quickshell-Client; seine Anrufkarte nimmt an, legt auf, schaltet Lautsprecher und Mikrofon des Anrufs um und schaltet stumm | Qt-, GTK- oder Terminal-Client |
-| Einen klingelnden Anruf mit einer Nachricht ablehnen | Die Anrufkarte des Panels nimmt nur an und lehnt ab; die gespeicherten Antworten bearbeitest du in den Einstellungen des Panels | Qt-, GTK- oder Terminal-Client, der Antwortknopf im Popup des klingelnden Anrufs (kommt mit dem Klingel-Popup aus #230), `blueferry calls decline-with-message` |
+| Einen klingelnden Anruf mit einer Nachricht ablehnen | Die Anrufkarte lehnt ohne Nachricht ab. Gespeicherte Antworten bearbeitest du in den Einstellungen des Panels | Qt-, GTK- oder Terminal-Client, der Antwortknopf im Popup des klingelnden Anrufs (kommt mit dem Klingel-Popup aus #230), `blueferry calls decline-with-message` |
 | Kontaktfotos, Einträge einer Karte kopieren, eine E-Mail schreiben (Mail-Programm), einen Anruf-Treffer in den letzten Anrufen öffnen | Die Suche im Panel findet nur einen Kontakt zum Anrufen oder Schreiben; eine Liste der letzten Anrufe hat das Panel nicht | `blueferry contacts show --photo`; die letzten Anrufe im Qt-, GTK- oder Terminal-Client |
 
 Das Panel lädt keinen Übersetzungskatalog, seine eigenen Beschriftungen
