@@ -214,7 +214,8 @@ verbindet das Telefon neu, die LE-Verbindung folgt nach wenigen Sekunden.
 BlueFerry trennt jetzt selbst: Ist eine LE-Verbindung über zehn Minuten
 mindestens zweimal gescheitert, während die klassische Verbindung stand,
 verbindet es das Telefon einmal neu, aber nie während eines Anrufs, einer
-Übertragung oder während eine Nachricht gesendet wird. Hilft das nicht, wartet
+Übertragung, während eine Nachricht gesendet wird oder solange
+Bluetooth-Tethering die Internetverbindung trägt. Hilft das nicht, wartet
 es 30 Minuten bis zum nächsten Versuch, dann eine Stunde, danach höchstens
 alle zwei Stunden. Wer in den Einstellungen **Reset a Stuck iPhone
 Connection Automatically** ausschaltet oder

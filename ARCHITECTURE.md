@@ -685,8 +685,11 @@ A change to these rules has to be made in both places.
   filled window of the budget's escalation. A busy phone postpones it (logged
   once): startup, adapter discovery (pairing), bluetoothd unresponsive, the
   adapter recovery, a call (ringing, dialing, active or held), any queued or
-  running OBEX operation (transfer, message send), a held LE gate during a
-  MAP/PBAP attempt, a dial, manual reconnect or another reset in flight, or a
+  running OBEX operation (transfer, message send), a live Bluetooth tether
+  (the adapter recovery's check: `probe_link()` re-reads the PAN link from
+  BlueZ and `link_alive()` needs the interface to exist, so a stale
+  "connected" does not hold it back), a held LE gate during a MAP/PBAP
+  attempt, a dial, manual reconnect or another reset in flight, or a
   refusing LE budget, including its escalated rest (30 min, doubling to 2 h,
   after repeatedly filled windows). The next automatic reconnect waits
   30 min, then 60, capped at 2 h, and needs a fresh failed LE connect after

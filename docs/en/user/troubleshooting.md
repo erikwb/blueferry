@@ -202,8 +202,9 @@ reconnects the phone and the LE link follows within seconds.
 
 BlueFerry now does the disconnect by itself: once an LE connection has failed
 at least twice over ten minutes while the classic link stayed up, it
-reconnects the phone once, but never during a call, a transfer or while a
-message is being sent. If that does not help, it waits 30 minutes before the
+reconnects the phone once, but never during a call, a transfer, while a
+message is being sent or while Bluetooth tethering carries your internet
+connection. If that does not help, it waits 30 minutes before the
 next try, then an hour, then at most every two hours. Turning off
 **Reset a Stuck iPhone Connection Automatically** in the settings, or
 `blueferry reconnect --no-auto-reset`, turns this off as well.

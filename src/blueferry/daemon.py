@@ -651,6 +651,13 @@ class Daemon:
             return "call-active"
         if self.obex_worker.busy:
             return "obex-transfer"
+        # The reconnect drops the whole device, tethered internet included.
+        # Same check as adapter recovery: re-read the link from BlueZ (the
+        # answer arrives before the next poll) and defer only while the link
+        # demonstrably exists, so a stale "connected" cannot hold it back.
+        self.tether.probe_link()
+        if self.tether.link_alive():
+            return "tethering"
         if self.bearers.le_outbound_held:
             return "profile-attempt"
         return ""

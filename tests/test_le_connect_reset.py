@@ -22,6 +22,7 @@ from blueferry.le_connect_reset import (
     STUCK_SECONDS,
     LeConnectResetController,
 )
+from blueferry.tether import CONNECTED, OFF, TetherController
 
 ABORT = "org.bluez.Error.Failed"
 MAC = "78:A7:C7:00:11:22"
@@ -37,7 +38,7 @@ class Clock:
 
 
 class Harness:
-    def __init__(self, *, enabled=True, result="started") -> None:
+    def __init__(self, *, enabled=True, result="started", busy=None) -> None:
         self.clock = Clock()
         self.resets = 0
         self.reset_times: list[float] = []
@@ -53,7 +54,7 @@ class Harness:
             bredr_connected=lambda: self.bredr,
             le_connected=lambda: self.le,
             le_healthy=lambda: self.healthy,
-            busy=lambda: self.busy,
+            busy=busy or (lambda: self.busy),
             clock=self.clock,
         )
 
@@ -459,6 +460,7 @@ def _daemon(**overrides) -> SimpleNamespace:
         calls=SimpleNamespace(in_call=False),
         obex_worker=SimpleNamespace(busy=False),
         bearers=SimpleNamespace(le_outbound_held=False),
+        tether=SimpleNamespace(link_alive=lambda: False, probe_link=lambda: None),
     )
     values.update(overrides)
     return SimpleNamespace(**values)
@@ -474,8 +476,105 @@ def _daemon(**overrides) -> SimpleNamespace:
         ({"calls": SimpleNamespace(in_call=True)}, "call-active"),
         ({"obex_worker": SimpleNamespace(busy=True)}, "obex-transfer"),
         ({"bearers": SimpleNamespace(le_outbound_held=True)}, "profile-attempt"),
+        (
+            {"tether": SimpleNamespace(link_alive=lambda: True, probe_link=lambda: None)},
+            "tethering",
+        ),
         ({}, ""),
     ],
 )
 def test_daemon_busy_reasons(override, reason) -> None:
     assert Daemon._le_connect_reset_busy(_daemon(**override)) == reason
+
+
+# ---- Bluetooth tether --------------------------------------------------------------
+
+class _LinkWatch:
+    """Stands in for NetworkLinkWatch: records probes, the test answers them."""
+
+    def __init__(self) -> None:
+        self.probes = 0
+
+    def start(self) -> None:
+        pass
+
+    def stop(self) -> None:
+        pass
+
+    def probe(self) -> None:
+        self.probes += 1
+
+
+class _NoRenames:
+    """No /sys/class/net: a vanished interface was not renamed either."""
+
+    def find_bluetooth(self, _index) -> str:
+        return ""
+
+    def index(self, _name) -> int | None:
+        return None
+
+
+class TetherStack:
+    """The real controller and tether behind the daemon's busy check."""
+
+    def __init__(self) -> None:
+        self.h = Harness(busy=lambda: Daemon._le_connect_reset_busy(self.daemon))
+        self.interfaces = {"bnep7"}
+        self.watch = _LinkWatch()
+        self.tether = TetherController(
+            lambda *_a: None,
+            link_watch=self.watch,  # type: ignore[arg-type]
+            enabled=True,
+            schedule=lambda *_a: 0,
+            cancel=lambda _source: None,
+            clock=self.h.clock,
+            interface_exists=lambda name: name in self.interfaces,
+            net=_NoRenames(),  # type: ignore[arg-type]
+        )
+        self.tether.start()
+        self.tether.observe_link(True, "bnep7")
+        assert self.tether.state == CONNECTED
+        self.daemon = _daemon(tether=self.tether)
+
+
+def test_live_tether_postpones_the_device_reconnect_until_it_ends(caplog) -> None:
+    caplog.set_level(logging.DEBUG)
+    s = TetherStack()
+    s.h.stick()
+    s.h.advance(1800)
+    assert s.h.resets == 0
+    # Every decision re-reads the link from BlueZ, as adapter recovery does.
+    assert s.watch.probes > 0
+    assert _info(caplog) == [
+        "iPhone LE connect looks stuck; postponing the device reconnect (tethering)",
+    ]
+    # No identifiers: neither the interface name nor the phone's address.
+    text = caplog.text
+    assert "bnep7" not in text and MAC not in text and MAC.lower() not in text
+
+    # BlueZ answers a probe: the PAN link is down. The next poll goes ahead.
+    s.tether.observe_link(False, "")
+    assert s.tether.state == OFF
+    s.h.advance(5)
+    assert s.h.resets == 1
+
+
+def test_stale_connected_tether_does_not_postpone() -> None:
+    s = TetherStack()
+    # Still "connected" as far as the tether knows, but bnep7 left the kernel.
+    s.interfaces.clear()
+    assert s.tether.state == CONNECTED
+    s.h.stick()
+    s.h.advance(5)
+    assert s.h.resets == 1
+
+
+def test_tether_gone_from_the_kernel_releases_a_postponed_reconnect() -> None:
+    s = TetherStack()
+    s.h.stick()
+    s.h.advance(600)
+    assert s.h.resets == 0
+    s.interfaces.clear()  # the link died before BlueZ said so
+    s.h.advance(5)
+    assert s.h.resets == 1
