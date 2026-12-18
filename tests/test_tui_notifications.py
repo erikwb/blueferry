@@ -347,6 +347,11 @@ def test_pin_marks_and_dims_rows_and_pins_the_highlighted_one() -> None:
             pin = screen.query_one("#notifications-pin", Button)
             await _until(pilot, lambda: pin.display and str(pin.label) == "Unpin  P")
             assert isinstance(pin.tooltip, Text)
+            await pilot.press("f")
+            await _until(pilot, lambda: len(_items(screen)) == 1)
+            assert _items(screen)[0].key == "k1"
+            await pilot.press("f")
+            await _listed(pilot, screen)
 
             await _highlight(pilot, screen, 1)
             await _until(pilot, lambda: str(pin.label) == "Pin  P")

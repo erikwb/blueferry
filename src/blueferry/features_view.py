@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from blueferry import usb_charging_view
 from blueferry.config import FEATURE_SWITCHES
 from blueferry.i18n import _
 
@@ -113,6 +114,8 @@ def switch(state: dict[str, Any], name: str) -> dict[str, Any]:
         note = _("Set by the service's environment ({variable}).").format(variable=variable)
     elif info.get("restart_required") is True:
         note = _("Applies after the service restarts.")
+    elif info.get("prerequisite_missing") is True:
+        note = _missing_note(name)
     else:
         note = ""
     return {"usable": True, "active": info.get("value") is True,
@@ -130,6 +133,13 @@ def view(state: dict[str, Any]) -> dict[str, Any]:
         "restart_pending": restart_pending(state),
         "restart_notice": restart_notice(state),
     }
+
+
+def _missing_note(name: str) -> str:
+    """The running service lacks a program this switch needs."""
+    if name == usb_charging_view.FEATURE:
+        return usb_charging_view.tools_missing()
+    return _("A program this needs is not installed; see the diagnostics report.")
 
 
 _VARIABLES = {name: variable for name, variable, _default in FEATURE_SWITCHES}

@@ -6,6 +6,8 @@ Rectangle {
   required property var message
   required property real availableWidth
   required property real availableHeight
+  // A scrolling list can lay out a whole message taller than the viewport.
+  property bool expandBody: false
   required property bool showSender
   required property var ferryTheme
 
@@ -43,7 +45,9 @@ Rectangle {
     ? Math.max(0, maximumHeight - nonBodyHeight) : 0
   readonly property int maximumBodyLines: canRenderBody
     ? Math.max(1, Math.floor(maximumBodyHeight / bodyLineHeight)) : 1
-  readonly property real renderedBodyHeight: canRenderBody
+  readonly property real renderedBodyHeight: expandBody
+    ? Math.ceil(messageBody.contentHeight)
+    : canRenderBody
     ? Math.min(maximumBodyHeight,
                Math.min(Math.ceil(messageBody.contentHeight),
                         maximumBodyLines * bodyLineHeight))
@@ -56,12 +60,11 @@ Rectangle {
   width: Math.min(availableWidth * 0.76,
                   Math.max(ferryTheme.scaled(92),
                            naturalContentWidth + bubblePadding * 2))
-  height: canRenderBody ? Math.min(maximumHeight, naturalHeight) : 0
+  height: expandBody ? naturalHeight : Math.min(maximumHeight, naturalHeight)
   visible: canRenderBody
   clip: true
   color: message.outgoing
-    ? ferryTheme.outgoingBubble : ferryTheme.control
-  border.color: message.outgoing ? "transparent" : ferryTheme.divider
+    ? ferryTheme.outgoingBubble : ferryTheme.alternate
   radius: ferryTheme.controlRadius
 
   readonly property color messageText: message.outgoing ? ferryTheme.outgoingText : ferryTheme.windowText
@@ -126,7 +129,7 @@ Rectangle {
       selectionColor: root.ferryTheme.accent
       selectedTextColor: root.ferryTheme.highlightedText
       font.family: root.ferryTheme.fontFamily
-      font.pixelSize: root.ferryTheme.baseFontSize
+      font.pixelSize: Math.round(root.ferryTheme.baseFontSize * 1.08)
       wrapMode: TextEdit.Wrap
       visible: root.canRenderBody
       readOnly: true
@@ -171,7 +174,7 @@ Rectangle {
       objectName: "messageTimestamp"
       width: parent.width
       visible: root.showTimestampChrome
-      text: root.message.display_timestamp || ""
+      text: root.message.display_time || root.message.display_timestamp || ""
       textFormat: Text.PlainText
       color: root.message.outgoing
         ? root.ferryTheme.outgoingMuted

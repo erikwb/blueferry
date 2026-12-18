@@ -67,15 +67,15 @@ def notification_text(
     text = Text(style="dim" if dim else "")
     if extras.get("pinned_text"):
         text.append(f"{_plain(extras['pinned_text'])}  ·  ", style="bold #fde68a")
-    text.append(_plain(row["app"]), style="bold")
+    text.append(_plain(row["app"]), style="bold #7dd3fc")
     if row["time"]:
         text.append(f"  ·  {_plain(row['time'])}", style="dim")
     if extras.get("removed_text"):
         text.append(f"  ·  {_plain(extras['removed_text'])}", style="italic")
-    for part in (row["summary"], row["body"]):
-        if part:
-            text.append("\n")
-            text.append(terminal_text(part))
+    if row["summary"]:
+        text.append("\n" + terminal_text(row["summary"]), style="bold")
+    if row["body"]:
+        text.append("\n" + terminal_text(row["body"]), style="#cbd5e1")
     return text
 
 
@@ -116,6 +116,7 @@ class NotificationsScreen(ModalScreen[str | None]):
     BINDINGS: ClassVar[list[BindingType]] = [
         Binding("escape", "close", "Close", show=False),
         Binding("r", "refresh", "Refresh", show=False),
+        Binding("f", "filter_pinned", "All/Pinned", show=False),
         Binding("P", "toggle_pin", "Pin or unpin", show=False),
     ]
 
@@ -150,12 +151,14 @@ class NotificationsScreen(ModalScreen[str | None]):
         self.pinning = False
         self.pin_error = ""
         self._pin_error_key = ""  # the notification pin_error is about
-        self._shown_key: tuple[tuple[str, ...], str] | None = None
+        self._pinned_only = False
+        self._shown_key: tuple[tuple[str, ...], str, bool] | None = None
         self._status: Mapping[str, Any] = dict(status)
 
     def compose(self) -> ComposeResult:
         with Vertical(id="notifications-dialog", classes="dialog"):
             yield Static(_("iPhone notifications"), classes="dialog-title")
+            yield Static("", id="notifications-filter", classes="options-caption")
             yield Static("", id="notifications-content-hint")
             with Vertical(id="notifications-body"):
                 yield Static("", id="notifications-placeholder-title")
@@ -259,6 +262,10 @@ class NotificationsScreen(ModalScreen[str | None]):
             if isinstance(item, NotificationItem)
         )
 
+    def action_filter_pinned(self) -> None:
+        self._pinned_only = not self._pinned_only
+        self._update_view()
+
     def _update_view(self) -> None:
         if self._forgotten or not self._shown or not self.is_attached:
             return
@@ -267,7 +274,24 @@ class NotificationsScreen(ModalScreen[str | None]):
         rows = phone_link_view.notification_rows(
             records, content=self.history.info.get("content") is True,
         )
+        filters = self.query_one("#notifications-filter", Static)
+        filters.display = any(row["can_pin"] for row in rows)
+        if not filters.display:
+            self._pinned_only = False
+        pinned = _("Pinned ({count})").format(count=sum(bool(row["pinned"]) for row in rows))
+        label = Text()
+        label.append(_("All"), style="dim" if self._pinned_only else "bold #7dd3fc")
+        label.append("   ")
+        label.append(pinned, style="bold #7dd3fc" if self._pinned_only else "dim")
+        label.append("   ·   " + _("f to switch"), style="dim")
+        filters.update(label)
+        if self._pinned_only:
+            records = [record for row, record in zip(rows, records, strict=True) if row["pinned"]]
+            rows = [row for row in rows if row["pinned"]]
         view = phone_link_view.notifications_view(self.history.info, self._opt_in_hint)
+        if self._pinned_only and not rows:
+            view["title"] = _("No pinned notifications")
+            view["explanation"] = _("Press f to show all notifications.")
         content = self.query_one("#notifications-content-hint", Static)
         content.update(Text(_plain(view["contentHint"])))
         content.display = bool(view["contentHint"])
@@ -282,7 +306,7 @@ class NotificationsScreen(ModalScreen[str | None]):
         title.display = explanation.display = not rows
         self.query_one("#notifications-list", ListView).display = bool(rows)
         # Rebuild the rows only when something they show changed.
-        shown = (tuple(sorted(self.muted)), repr(records))
+        shown = (tuple(sorted(self.muted)), repr(records), self.history.info.get("content") is True)
         if shown != self._shown_key:
             self._shown_key = shown
 

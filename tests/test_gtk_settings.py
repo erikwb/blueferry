@@ -36,6 +36,11 @@ ITEMS = {
         "value": False, "running": False, "source": "default",
         "variable": "BLUEFERRY_NOTIFICATION_HISTORY", "restart_required": False,
     },
+    "usb_charging_state": {
+        "value": True, "running": True, "source": "settings",
+        "variable": "BLUEFERRY_USB_CHARGING_STATE", "restart_required": False,
+        "prerequisite_missing": True,
+    },
 }
 
 
@@ -238,6 +243,14 @@ def _exercise_features():
     # Until the daemon answers, nothing can be switched.
     assert not any(row.get_sensitive() for row in rows.values())
     client.take("features")[1](ITEMS)
+    # The USB charging switch states its limits and the missing program.
+    usb = rows["usb_charging_state"]
+    assert usb.get_active() and usb.get_sensitive()
+    assert "data cable" in usb.get_subtitle() and "Trust This Computer" in usb.get_subtitle()
+    assert "libimobiledevice (ideviceinfo and idevice_id) is not installed" in (
+        usb.get_subtitle()
+    )
+    assert usb.get_ancestor(type(dialog._usb_charging_group)) is dialog._usb_charging_group
     pinned, mark_read = rows["show_notification_content"], rows["mark_read_on_dismiss"]
     # One the service environment sets cannot be changed here.
     assert pinned.get_active() and not pinned.get_sensitive()
@@ -445,8 +458,8 @@ def _exercise_reconnect():
     from blueferry.reconnect_view import STARTED_TEXT, UNREACHABLE_TEXT
 
     dialog, window, client = _settings()
-    row, button = dialog._reconnect_row, dialog._reconnect_button
-    assert not row.get_visible()  # older daemons have no reconnect state
+    row, button = dialog._paired_row, dialog._reconnect_button
+    assert not button.get_visible()  # older daemons have no reconnect state
     toasts = []
     dialog._toast = toasts.append
     waiting = {"daemon": True, "phone_reconnect_state": "waiting"}

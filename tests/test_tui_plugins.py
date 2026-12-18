@@ -262,6 +262,59 @@ def test_overview_shows_the_plugin_panel_only_when_asked() -> None:
     _run_headless(scenario())
 
 
+GLANCE_CARDS = [
+    surfaces.PluginCard("io.example.buds", "Buds", True, "", [
+        CardItem("buds", "[b]AirPods Pro 2 (USB-C)[/b] with a long name\x1b[31m",
+                 glance="90 %")]),
+    surfaces.PluginCard("io.example.watch", "Watch", True, "", [
+        CardItem("watch", "Watch", glance="[i]100 %[/i]")]),
+]
+
+
+def test_overview_shows_the_plugins_glances_under_the_phone_status() -> None:
+    async def scenario() -> None:
+        fakes, bus = _Fakes(list(GLANCE_CARDS)), _Bus()
+
+        class _Host(App[None]):
+            CSS_PATH = "../src/blueferry/tui.tcss"
+
+        app = _Host()
+        async with app.run_test(size=(120, 50)) as pilot:
+            from blueferry import phone_overview
+
+            def panel() -> PluginCardsPanel:
+                widget = PluginCardsPanel(
+                    lambda *args: fakes.factory(widget)(*args), watcher_bus=lambda: bus)
+                return widget
+
+            screen = PhoneOverviewScreen({}, phone_overview.now_playing(None),
+                                         plugin_cards=panel)
+            await app.push_screen(screen)
+            line = screen.query_one("#phone-overview-glances", Static)
+            await _until(pilot, lambda: line.display and screen.glance_line)
+            # Plain text: titles cut, markup literal, no terminal controls.
+            assert screen.glance_line == (
+                "[b]AirPods Pro 2 (USB-C… 90 % · Watch [i]100 %[/i]")
+            assert "\x1b" not in screen.glance_line
+            # The plugins went away (disabled): the line goes too.
+            fakes.cards = []
+            screen.query_one(PluginCardsPanel).model.reload()
+            await _until(pilot, lambda: not line.display)
+            assert screen.glance_line == ""
+            screen.dismiss(None)
+            await pilot.pause()
+
+    _run_headless(scenario())
+
+
+def test_glance_summary_names_each_glance_by_a_short_title() -> None:
+    rows = surfaces.glance_rows(GLANCE_CARDS)
+    assert surfaces.glance_summary(rows) == (
+        "[b]AirPods Pro 2 (USB-C… 90 % · Watch [i]100 %[/i]")
+    assert surfaces.glance_summary([]) == ""
+    assert surfaces.glance_summary([{"title": "", "text": "5 %"}]) == "5 %"
+
+
 def test_split_and_complete_paths(tmp_path) -> None:
     assert split_paths('a "b c" d\\ e') == ["a", "b c", "d e"]
     (tmp_path / "Pictures").mkdir()

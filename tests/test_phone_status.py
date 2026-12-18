@@ -277,6 +277,283 @@ def test_le_battery_wins_over_hfp_and_needs_a_connected_phone(make_daemon) -> No
     assert off["phone_battery_level"] == 87 and off["phone_signal_strength"] is None
 
 
+def test_usb_charging_is_off_by_default_and_joins_the_phone_status(make_daemon) -> None:
+    from blueferry.usb_charging import Reading
+
+    instance, seen, _now, _timers = _daemon_with_recorders(make_daemon)
+    fields = instance._phone_status()
+    assert fields["phone_usb_charging"] == "off"
+    assert fields["phone_battery_charging"] is None and fields["phone_battery_full"] is None
+    assert instance._missing_feature_tools() == frozenset()
+
+    # A change from the monitor publishes through the phone status path.
+    instance.usb_charging._reading = Reading("matched", charging=True, full=False)
+    instance._phone_status_changed()
+    assert seen == ["status"]
+    assert instance._published_phone["phone_battery_charging"] is True
+
+    instance.usb_charging._reading = Reading("unavailable")
+    assert instance._missing_feature_tools() == frozenset({"usb_charging_state"})
+
+
+def _usb(instance, percent, *, charging=True, state="matched"):
+    from blueferry.usb_charging import Reading
+
+    if state == "matched":
+        instance.usb_charging._reading = Reading(
+            state, charging=charging, full=False, percent=percent,
+        )
+    else:
+        instance.usb_charging._reading = Reading(state)
+
+
+def test_usb_level_is_only_a_fallback_behind_the_exact_le_level(make_daemon) -> None:
+    from types import SimpleNamespace
+
+    instance, _seen, _now, _timers = _daemon_with_recorders(make_daemon)
+    instance.bearers = SimpleNamespace(bredr_connected=True, le_connected=True)
+    instance.calls.enabled = True
+    instance.calls._phone = PhoneStatus(battery_steps=5)  # "about 100 %"
+    _usb(instance, 82)
+
+    # An exact GATT level wins.
+    instance.phone_battery._gatt = 87
+    fields = instance._phone_status()
+    assert (fields["phone_battery_level"], fields["phone_battery_source"]) == (87, "gatt")
+
+    # Only the hands-free step: the exact USB value instead.
+    instance.phone_battery._gatt = None
+    fields = instance._phone_status()
+    assert (fields["phone_battery_level"], fields["phone_battery_source"]) == (82, "usb")
+    assert fields["phone_battery_charging"] is True
+
+    # Nothing over Bluetooth at all: still the USB value.
+    instance.calls.enabled = False
+    instance.bearers = SimpleNamespace(bredr_connected=False, le_connected=False)
+    fields = instance._phone_status()
+    assert (fields["phone_battery_level"], fields["phone_battery_source"]) == (82, "usb")
+
+    # Unplugged: back to the hands-free step at once.
+    instance.calls.enabled = True
+    instance.bearers = SimpleNamespace(bredr_connected=True, le_connected=False)
+    _usb(instance, None, state="unplugged")
+    fields = instance._phone_status()
+    assert (fields["phone_battery_level"], fields["phone_battery_source"]) == (100, "hfp")
+
+    # Matched without a valid capacity: no USB level either.
+    _usb(instance, None)
+    fields = instance._phone_status()
+    assert (fields["phone_battery_level"], fields["phone_battery_source"]) == (100, "hfp")
+
+
+def test_usb_level_is_published_and_cleared_with_the_cable(make_daemon) -> None:
+    from types import SimpleNamespace
+
+    instance, _seen, now, _timers = _daemon_with_recorders(make_daemon)
+    instance.bearers = SimpleNamespace(bredr_connected=True, le_connected=False)
+    _hfp(instance, 5)
+    _usb(instance, 82)
+    now[0] += 60
+    instance._phone_status_changed()
+    assert instance._published_phone["phone_battery_level"] == 82
+    assert instance._published_phone["phone_battery_source"] == "usb"
+    _usb(instance, None, state="unplugged")
+    now[0] += 60
+    instance._phone_status_changed()
+    assert instance._published_phone["phone_battery_level"] == 100
+    assert instance._published_phone["phone_battery_source"] == "hfp"
+    assert instance._published_phone["phone_battery_charging"] is None
+
+
+def test_usb_level_with_the_feature_off_changes_nothing(make_daemon) -> None:
+    from types import SimpleNamespace
+
+    instance, _seen, _now, _timers = _daemon_with_recorders(make_daemon)
+    assert instance.usb_charging.enabled is False
+    instance.bearers = SimpleNamespace(bredr_connected=True, le_connected=False)
+    _hfp(instance, 2)
+    fields = instance._phone_status()
+    assert (fields["phone_battery_level"], fields["phone_battery_source"]) == (40, "hfp")
+    assert instance.usb_charging.battery_percent is None
+
+
+def test_usb_level_warns_exactly_once_and_not_while_charging(make_daemon) -> None:
+    from types import SimpleNamespace
+
+    instance, seen, now, _timers = _daemon_with_recorders(make_daemon, warning=True)
+    instance.bearers = SimpleNamespace(bredr_connected=True, le_connected=False)
+    instance.calls.enabled = True
+    instance.calls._phone = PhoneStatus(battery_steps=1)
+    # Plugged in low and charging: no warning yet.
+    _usb(instance, 15, charging=True)
+    instance._phone_status_changed()
+    assert not [item for item in seen if item != "status"]
+    # The cable stays, the phone stops charging (a charge limit): exact.
+    _usb(instance, 15, charging=False)
+    now[0] += 60
+    instance._phone_status_changed()
+    assert [item for item in seen if item != "status"] == [("low", 15, True)]
+    # Unplugged and back, alternating with the 20 % step: no second warning.
+    for state in ("unplugged", "matched", "unplugged"):
+        if state == "matched":
+            _usb(instance, 14, charging=False)
+        else:
+            _usb(instance, None, state=state)
+        now[0] += 60
+        instance._phone_status_changed()
+    assert [item for item in seen if item != "status"] == [("low", 15, True)]
+
+
+def test_unplugging_a_low_phone_warns_from_the_step(make_daemon) -> None:
+    from types import SimpleNamespace
+
+    instance, seen, now, _timers = _daemon_with_recorders(make_daemon, warning=True)
+    instance.bearers = SimpleNamespace(bredr_connected=True, le_connected=False)
+    instance.calls.enabled = True
+    instance.calls._phone = PhoneStatus(battery_steps=1)
+    _usb(instance, 18, charging=True)
+    instance._phone_status_changed()
+    assert not [item for item in seen if item != "status"]
+    # The cable is gone; the hands-free step is all there is, and it warns.
+    _usb(instance, None, state="unplugged")
+    now[0] += 60
+    instance._phone_status_changed()
+    assert [item for item in seen if item != "status"] == [("low", 20, False)]
+
+
+def _plugin(instance, percent, *, charging=None, full=None, name="iPhone over Wi-Fi"):
+    from blueferry.plugin_battery import PluginBatteryReading
+
+    reading = None if percent is None and charging is None and full is None else (
+        PluginBatteryReading("io.example.wifi", name, percent, charging, full, float("inf"))
+    )
+    instance.plugin_battery = SimpleNamespace(reading=reading, stop=lambda: None)
+
+
+def test_plugin_level_comes_after_le_and_usb_and_before_hfp(make_daemon) -> None:
+    instance, _seen, _now, _timers = _daemon_with_recorders(make_daemon)
+    instance.bearers = SimpleNamespace(bredr_connected=True, le_connected=True)
+    instance.calls.enabled = True
+    instance.calls._phone = PhoneStatus(battery_steps=5)  # "about 100 %"
+    _plugin(instance, 91, charging=True)
+    _usb(instance, 82, charging=False)
+
+    # An exact GATT level wins; the plugin's "charging" does not override
+    # the cable's "not charging".
+    instance.phone_battery._gatt = 87
+    fields = instance._phone_status()
+    assert (fields["phone_battery_level"], fields["phone_battery_source"]) == (87, "gatt")
+    assert fields["phone_battery_charging"] is False
+    assert fields["phone_battery_plugin"] is None
+
+    # Then the USB level.
+    instance.phone_battery._gatt = None
+    fields = instance._phone_status()
+    assert (fields["phone_battery_level"], fields["phone_battery_source"]) == (82, "usb")
+    assert fields["phone_battery_plugin"] is None
+
+    # Without the cable: the plugin's exact level, ahead of the HFP step.
+    _usb(instance, None, state="unplugged")
+    fields = instance._phone_status()
+    assert (fields["phone_battery_level"], fields["phone_battery_source"]) == (91, "plugin")
+    assert fields["phone_battery_charging"] is True
+    assert fields["phone_battery_plugin"] == "iPhone over Wi-Fi"
+
+    # Also with no Bluetooth link at all.
+    instance.calls.enabled = False
+    instance.bearers = SimpleNamespace(bredr_connected=False, le_connected=False)
+    fields = instance._phone_status()
+    assert (fields["phone_battery_level"], fields["phone_battery_source"]) == (91, "plugin")
+
+    # The plugin stops reporting: back to the hands-free step.
+    instance.calls.enabled = True
+    instance.bearers = SimpleNamespace(bredr_connected=True, le_connected=False)
+    _plugin(instance, None)
+    fields = instance._phone_status()
+    assert (fields["phone_battery_level"], fields["phone_battery_source"]) == (100, "hfp")
+    assert fields["phone_battery_plugin"] is None
+
+
+def test_plugin_charging_fills_in_only_what_usb_does_not_say(make_daemon) -> None:
+    instance, _seen, _now, _timers = _daemon_with_recorders(make_daemon)
+    instance.bearers = SimpleNamespace(bredr_connected=True, le_connected=True)
+    instance.phone_battery._gatt = 64
+    _plugin(instance, 63, charging=True)
+    fields = instance._phone_status()
+    # The LE level stays; the plugin adds "charging" and is named for it.
+    assert (fields["phone_battery_level"], fields["phone_battery_source"]) == (64, "gatt")
+    assert fields["phone_battery_charging"] is True
+    assert fields["phone_battery_full"] is None
+    assert fields["phone_battery_plugin"] == "iPhone over Wi-Fi"
+    _plugin(instance, None, full=True)
+    _usb(instance, 64, charging=True)
+    fields = instance._phone_status()
+    assert fields["phone_battery_charging"] is True
+    assert fields["phone_battery_full"] is False  # the cable's word wins
+    assert fields["phone_battery_plugin"] is None
+
+
+def test_without_a_battery_plugin_nothing_changes(make_daemon) -> None:
+    instance, _seen, _now, _timers = _daemon_with_recorders(make_daemon)
+    assert instance.plugin_battery is None
+    instance.bearers = SimpleNamespace(bredr_connected=True, le_connected=False)
+    _hfp(instance, 2)
+    fields = instance._phone_status()
+    assert (fields["phone_battery_level"], fields["phone_battery_source"]) == (40, "hfp")
+    assert fields["phone_battery_plugin"] is None
+
+
+def test_plugin_level_is_published_and_cleared(make_daemon) -> None:
+    instance, _seen, now, _timers = _daemon_with_recorders(make_daemon)
+    instance.bearers = SimpleNamespace(bredr_connected=True, le_connected=False)
+    _hfp(instance, 5)
+    _plugin(instance, 91)
+    now[0] += 60
+    instance._phone_status_changed()
+    assert instance._published_phone["phone_battery_level"] == 91
+    assert instance._published_phone["phone_battery_source"] == "plugin"
+    _plugin(instance, None)
+    now[0] += 60
+    instance._phone_status_changed()
+    assert instance._published_phone["phone_battery_level"] == 100
+    assert instance._published_phone["phone_battery_source"] == "hfp"
+
+
+def test_plugin_level_warns_as_exact_once_and_not_while_charging(make_daemon) -> None:
+    instance, seen, now, _timers = _daemon_with_recorders(make_daemon, warning=True)
+    instance.bearers = SimpleNamespace(bredr_connected=True, le_connected=False)
+    instance.calls.enabled = True
+    instance.calls._phone = PhoneStatus(battery_steps=1)
+    # Low but charging by the plugin's word: no warning.
+    _plugin(instance, 15, charging=True)
+    instance._phone_status_changed()
+    assert not [item for item in seen if item != "status"]
+    # Not charging any more: an exact warning, without the step note.
+    _plugin(instance, 15)
+    now[0] += 60
+    instance._phone_status_changed()
+    assert [item for item in seen if item != "status"] == [("low", 15, True)]
+    # The plugin's value comes and goes with the 20 % step: no second one.
+    for percent in (None, 14, None):
+        _plugin(instance, percent)
+        now[0] += 60
+        instance._phone_status_changed()
+    assert [item for item in seen if item != "status"] == [("low", 15, True)]
+
+
+def test_a_plugin_level_does_not_mute_the_later_hfp_step(make_daemon) -> None:
+    instance, seen, now, _timers = _daemon_with_recorders(make_daemon, warning=True)
+    instance.bearers = SimpleNamespace(bredr_connected=True, le_connected=False)
+    instance.calls.enabled = True
+    instance.calls._phone = PhoneStatus(battery_steps=1)
+    _plugin(instance, 18, charging=True)
+    instance._phone_status_changed()
+    _plugin(instance, None)
+    now[0] += 60
+    instance._phone_status_changed()
+    assert [item for item in seen if item != "status"] == [("low", 20, False)]
+
+
 def test_exact_le_battery_warns_without_the_step_note(make_daemon) -> None:
     from types import SimpleNamespace
 
@@ -487,6 +764,47 @@ def test_phone_status_fields_skip_unknown_registration_and_optional_network() ->
     assert phone_status_fields(exact) == [("Battery", "87 %")]
 
 
+@pytest.mark.parametrize(("extra", "battery"), [
+    ({"phone_battery_charging": True, "phone_battery_full": False}, "87 %, charging"),
+    ({"phone_battery_charging": False, "phone_battery_full": True}, "87 %, fully charged"),
+    ({"phone_battery_charging": True, "phone_battery_full": True}, "87 %, fully charged"),
+    ({"phone_battery_charging": False, "phone_battery_full": False},
+     "87 %, plugged in, not charging"),
+    ({"phone_battery_charging": None, "phone_battery_full": None}, "87 %"),
+    ({"phone_battery_charging": "yes", "phone_battery_full": 1}, "87 %"),
+])
+def test_phone_status_fields_add_the_charging_state(extra, battery) -> None:
+    status = BackendStatus.from_dict({
+        "phone_battery_level": 87, "phone_battery_source": "gatt", **extra,
+    })
+    assert phone_status_fields(status) == [("Battery", battery)]
+
+
+def test_phone_status_fields_show_the_usb_level_as_exact() -> None:
+    status = BackendStatus.from_dict({
+        "phone_battery_level": 82, "phone_battery_source": "usb",
+        "phone_usb_charging": "matched", "phone_battery_charging": False,
+        "phone_battery_full": False,
+    })
+    assert status.phone_battery_source == "usb"
+    assert phone_status_fields(status)[0] == ("Battery", "82 %, plugged in, not charging")
+
+
+def test_phone_status_fields_show_the_plugin_level_as_exact() -> None:
+    status = BackendStatus.from_dict({
+        "phone_battery_level": 91, "phone_battery_source": "plugin",
+        "phone_battery_charging": True, "phone_battery_plugin": "iPhone over Wi-Fi",
+    })
+    assert status.phone_battery_plugin == "iPhone over Wi-Fi"
+    assert phone_status_fields(status)[0] == ("Battery", "91 %, charging")
+    assert BackendStatus.from_dict({"phone_battery_plugin": 5}).phone_battery_plugin is None
+
+
+def test_charging_without_a_battery_level_still_shows() -> None:
+    status = BackendStatus.from_dict({"phone_battery_charging": True})
+    assert phone_status_fields(status) == [("Battery", "charging")]
+
+
 def test_phone_status_labels_and_values_are_translatable(monkeypatch) -> None:
     from blueferry import models
     from blueferry.ui import status_presenter
@@ -559,7 +877,70 @@ def test_cli_phone_status_json_has_exactly_the_phone_keys(monkeypatch) -> None:
         "phone_battery_level": 100, "phone_battery_source": None,
         "phone_signal_strength": None, "phone_network_name": None,
         "phone_network_status": None,
+        "phone_battery_charging": None, "phone_battery_full": None,
+        "phone_battery_plugin": None,
     }
+
+
+def test_cli_phone_status_shows_charging_next_to_the_battery(monkeypatch) -> None:
+    charging = _invoke(monkeypatch, _StatusClient(
+        phone_battery_level=81, phone_battery_source="gatt",
+        phone_usb_charging="matched", phone_battery_charging=True, phone_battery_full=False,
+    ))
+    assert "Battery: 81 %, charging" in charging.output
+    full = _invoke(monkeypatch, _StatusClient(
+        phone_usb_charging="matched", phone_battery_charging=False, phone_battery_full=True,
+    ))
+    assert "Battery: fully charged" in full.output
+    assert "Phone status unknown" not in full.output
+    as_json = _invoke(monkeypatch, _StatusClient(
+        phone_usb_charging="matched", phone_battery_charging=True, phone_battery_full=False,
+    ), "--json")
+    assert json.loads(as_json.output)["phone_battery_charging"] is True
+    assert "phone_usb_charging" not in json.loads(as_json.output)
+
+
+def test_cli_phone_status_shows_the_usb_level_as_exact(monkeypatch) -> None:
+    result = _invoke(monkeypatch, _StatusClient(
+        phone_battery_level=82, phone_battery_source="usb",
+        phone_usb_charging="matched", phone_battery_charging=True, phone_battery_full=False,
+    ))
+    assert "Battery: 82 %, charging" in result.output
+    assert "about" not in result.output and "20 % steps" not in result.output
+    as_json = _invoke(monkeypatch, _StatusClient(
+        phone_battery_level=82, phone_battery_source="usb",
+    ), "--json")
+    assert json.loads(as_json.output)["phone_battery_source"] == "usb"
+
+
+def test_cli_phone_status_shows_the_plugin_level_as_exact_and_names_the_plugin(
+    monkeypatch,
+) -> None:
+    result = _invoke(monkeypatch, _StatusClient(
+        phone_battery_level=91, phone_battery_source="plugin",
+        phone_battery_charging=True, phone_battery_plugin="iPhone over Wi-Fi",
+    ))
+    assert "Battery: 91 %, charging" in result.output
+    assert "about" not in result.output and "20 % steps" not in result.output
+    assert "From the plugin iPhone over Wi-Fi" in result.output
+    as_json = json.loads(_invoke(monkeypatch, _StatusClient(
+        phone_battery_level=91, phone_battery_source="plugin",
+        phone_battery_plugin="iPhone over Wi-Fi",
+    ), "--json").output)
+    assert as_json["phone_battery_source"] == "plugin"
+    assert as_json["phone_battery_plugin"] == "iPhone over Wi-Fi"
+    plain = _invoke(monkeypatch, _StatusClient(phone_battery_level=81, phone_battery_source="gatt"))
+    assert "plugin" not in plain.output
+
+
+def test_cli_phone_status_names_the_missing_usb_tools(monkeypatch) -> None:
+    result = _invoke(monkeypatch, _StatusClient(
+        phone_battery_level=81, phone_usb_charging="unavailable",
+    ))
+    assert "Battery: 81 %\n" in result.output
+    assert "Charging over USB:" in result.output and "libimobiledevice" in result.output
+    quiet = _invoke(monkeypatch, _StatusClient(phone_battery_level=81))
+    assert "Charging over USB" not in quiet.output
 
 
 def test_cli_phone_status_saves_the_warning(monkeypatch) -> None:

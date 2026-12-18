@@ -4,6 +4,86 @@
 
 ### Added
 
+- Plugin levels at a glance (plugin API 1.7, `blueferry-plugin-api`
+  1.7.0): a card item may carry a `glance`, a short plain-text level such
+  as "100 %" (at most 20 characters). The clients show the item's icon and
+  that level next to the iPhone's battery, so an accessory plugin's
+  AirPods or watch battery stays in sight while **Plugins & Tools** is
+  folded: GTK in the card strip, Qt under the battery in the phone panel,
+  the terminal client as one line in the iPhone overview, Quickshell as
+  one line in the header, and `blueferry cards` after the item. At most
+  two per plugin and four in all, in card order; they come with the card
+  (`CardChanged`), with no new signal or polling. Older plugins and older
+  BlueFerry releases are unaffected: the key is optional and ignored where
+  unknown.
+- **Show Charging over USB** (Settings › Calls & Audio in every client,
+  `blueferry features on usb_charging_state`, off by default, #427): while
+  the paired iPhone is plugged into this computer with a data cable and
+  trusts it, all clients and `blueferry phone-status` show "charging",
+  "fully charged" or "plugged in, not charging" next to the battery. Bluetooth carries no charging state,
+  so it says nothing while the iPhone charges elsewhere. Needs
+  libimobiledevice (`ideviceinfo`, `idevice_id`); `blueferry doctor` and the
+  switch say when it is missing. While it is on, any iPhone or iPad plugged
+  in that does not trust this computer yet may show **Trust This
+  Computer?**; tapping **Trust** on your own iPhone is the one-time setup
+  (later than about a minute after plugging in: plug in again). Accepting on
+  another device never makes BlueFerry show it: only the paired iPhone,
+  recognised by its Bluetooth address, counts. `GetStatus` gains
+  `phone_usb_charging`, `phone_battery_charging` and `phone_battery_full`.
+  When Bluetooth has no exact battery level (the LE link failed, or only
+  the 20 % hands-free steps are there), every client shows the exact level
+  read over the cable instead (`phone_battery_source` `usb`, no "about");
+  an exact LE level still wins, and the value goes with the cable. No
+  low-battery warning while the phone charges on this computer's cable.
+
+- **The iPhone's battery from a plugin** (plugin API 1.7,
+  `blueferry-plugin-api` 1.7.0): a plugin with the new capability
+  `battery` answers `GetPhoneBattery()` with `percent`, `charging`, `full`
+  and `age_seconds` and emits the content-free `PhoneBatteryChanged()`
+  whenever it read the phone (`PhoneBatteryService.set_phone_battery()` in
+  the SDK; `FakeHost.phone_batteries` for tests). When neither Bluetooth LE
+  nor USB has an exact level, every client shows the plugin's level as
+  exact instead of the hands-free 20 % steps (`phone_battery_source`
+  `plugin`); its "charging" or "fully charged" shows when USB says nothing,
+  and the low-battery warning uses it. A value counts for three minutes
+  after the plugin read it and goes when the plugin stops or is disabled.
+  At most one plugin is used, the enabled one whose ID sorts first.
+  BlueFerry cannot verify that the value is the paired iPhone's; `GetStatus`
+  names the plugin (`phone_battery_plugin`), and `blueferry phone-status`
+  and `blueferry doctor` show it. Without such a plugin nothing changes.
+
+- Clicking a Messages popup opens the conversation with the reply field
+  focused in Quickshell, Qt and GTK. Existing drafts stay in place.
+- Filter recent notifications to **Pinned** in all four clients. Click a
+  long entry in GTK or Qt to expand it. The photo grids mark videos and
+  downloaded originals, and the terminal keeps your selection when filtering.
+
+- Contact cards put calling and messaging within easy reach. Quickshell
+  remembers your place when you go back to search results.
+- Qt scrolls to incoming calls, GTK labels call controls when space allows,
+  and the terminal only shows actions available for the current call.
+  Empty inboxes and searches now offer a way to get started or try again.
+
+- GTK, Qt and Quickshell guide you through finding an iPhone and checking
+  the pairing code. Expand **Pairing Options** for adapter-specific choices.
+  Qt gives Settings the whole window. Quickshell keeps categories in reach
+  while you scroll.
+- When the service pauses automatic retries, all four clients show the
+  next attempt and a way to reconnect from the main screen. In the terminal,
+  press **b** outside a text field.
+
+- **Find a conversation** filters the GTK, Qt and Quickshell inbox by name,
+  recipient or latest message. Enter opens the first match. Chats group
+  messages by day, and Quickshell now shows long messages in full.
+- The Qt header opens the phone panel on demand. GTK puts setup hints in
+  Quick Settings, and the terminal hides routine status rows when connected
+  and ready.
+
+- Qt, GTK, Quickshell and the terminal keep a separate reply draft for each
+  conversation until you quit. A **Draft** label helps you find unfinished
+  replies. Conversation previews show who spoke last in a group and which
+  messages you sent.
+
 - GTK: **Quick Reply from Message Popups** (Settings › Notifications ›
   Content and Actions, off by default). Clicking a message popup opens a
   small box at the top center of the screen with the last four messages of
@@ -45,6 +125,10 @@
   forwards `CardChanged` (through `plugin_card_watch`) as
   `plugin-cards-changed`. Buttons that send files are left out: the panel
   has no file picker.
+- When BlueFerry detects no local call audio after about 8 seconds, the call
+  view explains how to choose this computer on the iPhone. The `phone` state
+  in `Calls1.ListCalls` indicates missing local streams
+  ([#230](https://github.com/erikwb/blueferry/issues/230)).
 - A lasting desktop notification while an iPhone call is in progress, with
   the caller, the start time, an **On hold** state, and a **Hang up** button.
   Closing it never ends the call
@@ -213,7 +297,26 @@
   **Mute** once the call's microphone is there. Daemons without the
   ListCalls `audio` part show neither.
 
+### Changed
+
+- Plugins are listed by the name you see (case-insensitive, the plugin id
+  breaks ties) instead of in manifest file order, which in practice sorted
+  them by id: the **From Plugins** section in every client, **Send to…**
+  targets, Settings › Plugins and `blueferry plugins list`. With more than
+  eight card plugins, the first eight by name are asked.
+
 ### Fixed
+
+- The terminal client now opens conversations at the newest message even
+  when long replies wrap after the first refresh. Scrolling up still keeps
+  your reading position.
+- GTK: at the default window size and other medium widths the phone card
+  puts now playing on a second line instead of cutting the battery, signal
+  and network labels down to one character.
+- Catching up on missed messages: the log line now says how many entries
+  the iPhone returned, for how many hours back, and how many of them were
+  usable. "0 listed" alone did not tell an empty answer from the phone
+  from entries BlueFerry could not place (#280).
 
 - Optional phone calls: ignore an oFono `StartTime` without a UTC offset on
   Python 3.15, whose `strptime` `%z` now accepts a missing offset. This also

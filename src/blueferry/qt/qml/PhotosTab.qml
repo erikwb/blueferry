@@ -22,6 +22,7 @@ ColumnLayout {
 
     SectionHeader {
         text: qsTr("Recent Photos")
+        hideText: tab.photos.ready === true && tab.width < Kirigami.Units.gridUnit * 21
         Controls.BusyIndicator {
             objectName: "photosBusyIndicator"
             running: tab.photos.busy === true
@@ -57,7 +58,8 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.leftMargin: Kirigami.Units.largeSpacing
         Layout.rightMargin: Kirigami.Units.largeSpacing
-        visible: tab.photos.ready === true
+        Layout.bottomMargin: Kirigami.Units.smallSpacing
+        visible: tab.photos.ready === true && text !== ""
         text: tab.photos.hint || ""
         textFormat: Text.PlainText
         elide: Text.ElideRight
@@ -77,6 +79,14 @@ ColumnLayout {
             text: tab.photos.ready === true ? (tab.filter === "videos" ? qsTr("No videos") : qsTr("No photos"))
                 : tab.photos.present === true ? qsTr("Photos are not available") : qsTr("No photo plugin")
             explanation: tab.photos.ready === true ? "" : (tab.photos.hint || "")
+            helpfulAction: tab.photos.ready && tab.filter !== "all" && tab.photos.items.length
+                ? showAll : null
+            Kirigami.Action {
+                id: showAll
+                objectName: "showAllPhotos"
+                text: qsTr("Show All")
+                onTriggered: tab.filter = "all"
+            }
         }
     }
 
@@ -91,6 +101,7 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.fillHeight: true
         Layout.leftMargin: Kirigami.Units.smallSpacing
+        Layout.rightMargin: Kirigami.Units.smallSpacing
         visible: tab.photos.ready === true && tab.items.length > 0
         Controls.ScrollBar.horizontal.policy: Controls.ScrollBar.AlwaysOff
 
@@ -105,8 +116,9 @@ ColumnLayout {
             Keys.onReturnPressed: if (currentIndex >= 0) tab.bridge.openPhoto(tab.items[currentIndex].id)
             Keys.onEnterPressed: if (currentIndex >= 0) tab.bridge.openPhoto(tab.items[currentIndex].id)
             model: tab.items
-            cellWidth: Kirigami.Units.gridUnit * 9
-            cellHeight: Kirigami.Units.gridUnit * 10
+            readonly property int columns: Math.max(1, Math.round(width / (Kirigami.Units.gridUnit * 10)))
+            cellWidth: Math.max(1, Math.floor(width / columns))
+            cellHeight: cellWidth + Kirigami.Units.gridUnit * 1.5
 
             delegate: Item {
                 id: cell
@@ -114,6 +126,11 @@ ColumnLayout {
                 required property int index
                 width: grid.cellWidth
                 height: grid.cellHeight
+                readonly property bool downloaded: !!cell.modelData.original
+                Accessible.name: cell.modelData.label
+                Accessible.role: Accessible.Button
+                Accessible.description: cell.downloaded ? qsTr("Downloaded") : qsTr("Download and open")
+                Accessible.onPressAction: if (grid.enabled) tab.bridge.openPhoto(cell.modelData.id)
 
                 Rectangle {
                     id: frame
@@ -122,7 +139,7 @@ ColumnLayout {
                     radius: Kirigami.Units.cornerRadius
                     // Same tint and focus line as the list rows.
                     color: hover.hovered ? Qt.alpha(Kirigami.Theme.highlightColor, 0.1) : "transparent"
-                    border.width: grid.activeFocus && grid.currentIndex === cell.index ? 1 : 0
+                    border.width: grid.activeFocus && grid.currentIndex === cell.index ? 2 : 0
                     border.color: Kirigami.Theme.focusColor
 
                     Image {
@@ -131,7 +148,7 @@ ColumnLayout {
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.margins: Kirigami.Units.smallSpacing
-                        height: parent.height - caption.height - Kirigami.Units.largeSpacing
+                        height: width
                         // image://blueferry-thumbnail (qt/thumbnails.py): read
                         // without waiting on a FIFO, never opened by path here.
                         source: cell.modelData.thumbnail
@@ -141,12 +158,44 @@ ColumnLayout {
                         asynchronous: true
                         cache: false
                     }
-                    Kirigami.Icon {
-                        anchors.centerIn: thumbnail
-                        width: Kirigami.Units.iconSizes.medium
+                    Rectangle {
+                        anchors.fill: thumbnail
+                        visible: thumbnail.status !== Image.Ready
+                        color: Qt.alpha(Kirigami.Theme.textColor, 0.06)
+                        Kirigami.Icon {
+                            anchors.centerIn: parent
+                            width: Kirigami.Units.iconSizes.medium
+                            height: width
+                            source: "image-x-generic"
+                        }
+                    }
+                    component MediaBadge: Rectangle {
+                        required property string symbol
                         height: width
-                        visible: thumbnail.status !== Image.Ready || cell.modelData.video === true
-                        source: cell.modelData.video === true ? "media-playback-start" : "image-x-generic"
+                        radius: width / 2
+                        color: "#b0000000"
+                        Controls.Label {
+                            anchors.centerIn: parent
+                            text: parent.symbol
+                            textFormat: Text.PlainText
+                            font.pixelSize: Math.round(parent.width * 0.56)
+                            font.bold: true
+                            color: "white"
+                        }
+                    }
+                    MediaBadge {
+                        anchors.centerIn: thumbnail
+                        width: Kirigami.Units.gridUnit * 2
+                        visible: cell.modelData.video === true
+                        symbol: "▶"
+                    }
+                    MediaBadge {
+                        anchors.right: thumbnail.right
+                        anchors.bottom: thumbnail.bottom
+                        anchors.margins: Kirigami.Units.smallSpacing
+                        width: Kirigami.Units.gridUnit * 1.3
+                        visible: cell.downloaded
+                        symbol: "✓"
                     }
                     Controls.Label {
                         id: caption
@@ -154,14 +203,14 @@ ColumnLayout {
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.margins: Kirigami.Units.smallSpacing
-                        text: cell.modelData.label
+                        text: cell.modelData.taken || cell.modelData.label
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
                         horizontalAlignment: Text.AlignHCenter
                         font: Kirigami.Theme.smallFont
                     }
 
-                    HoverHandler { id: hover }
+                    HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
                     TapHandler {
                         onTapped: tab.bridge.openPhoto(cell.modelData.id)
                     }
@@ -169,7 +218,7 @@ ColumnLayout {
                     // (opening a photo downloads it).
                     DragHandler {
                         id: drag
-                        enabled: cell.modelData.original !== ""
+                        enabled: cell.downloaded
                         target: null
                     }
                     Drag.active: drag.active
@@ -179,7 +228,7 @@ ColumnLayout {
 
                     Controls.ToolTip.visible: hover.hovered
                     Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
-                    Controls.ToolTip.text: cell.modelData.original !== ""
+                    Controls.ToolTip.text: cell.downloaded
                         ? qsTr("Click to open, or drag the file into another app")
                         : qsTr("Click to download and open")
                 }

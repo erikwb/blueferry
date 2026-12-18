@@ -31,6 +31,7 @@ from blueferry import (
     phone_overview,
     quick_reply_view,
     search_view,
+    usb_charging_view,
 )
 from blueferry.backend_lifecycle import restart_backend
 from blueferry.bus import get_session_bus
@@ -47,6 +48,7 @@ from blueferry.i18n import _
 from blueferry.models import CallsSnapshot
 from blueferry.phone_audio_view import phone_audio
 from blueferry.plugin_card_watch import CardChangeWatcher
+from blueferry.plugin_surfaces import glance_summary
 from blueferry.plugin_surfaces_model import PluginSurfacesModel
 from blueferry.protocol import BUS_NAME, EVENTS_IFACE, OBJECT_PATH, TETHER_IFACE
 from blueferry.reconnect_view import ManualReconnect, reconnect_view
@@ -206,7 +208,7 @@ def notifications_reply(
     for record in records:
         # One record at a time: the pin fields always belong to the row built
         # from the same record, even when the shared presenter skips one.
-        shown = phone_link_view.notification_rows([record])
+        shown = phone_link_view.notification_rows([record], content=info["content"] is True)
         if not shown:
             continue
         row = shown[0]
@@ -512,6 +514,8 @@ def plugin_cards_reply(state: Mapping[str, Any]) -> dict[str, Any]:
     (``sendTo``) needs a file picker the panel does not have, so it is left
     out and ``sendHidden`` says so. Labels are the raw plugin text for the
     panel's plain-text buttons; nothing else of a card is passed.
+    ``glanceSummary`` is the plugins' glances (ApiVersion 1.7) as one plain
+    line for the header, which shows no icons.
     """
     cards = []
     hidden = False
@@ -536,6 +540,7 @@ def plugin_cards_reply(state: Mapping[str, Any]) -> dict[str, Any]:
         "message": str(state.get("message") or ""),
         "messageOk": state.get("messageOk") is not False,
         "sendHidden": hidden,
+        "glanceSummary": glance_summary(state.get("glances") or []),
         "sendHint": _("Buttons that send files are in the other BlueFerry clients and "
                       "blueferry send.") if hidden else "",
     }
@@ -573,6 +578,8 @@ class QuickshellBridge:
         # The last ListCalls, so the once-a-second duration needs no D-Bus
         # call; read again on CallsChanged and after each call action.
         self._calls_lock = threading.Lock()
+        self._calls_generation = 0
+        self._calls_revision = 0
         self._calls_snapshot: CallsSnapshot | None = None
         self._call_audio_devices: dict[str, Any] | None = None
         self._clock: Callable[[], float] = time.time
@@ -790,6 +797,11 @@ class QuickshellBridge:
             return self._saved_quick_replies(quick_reply_view.with_removed(current, index))
 
     def _refresh_calls(self) -> dict[str, Any]:
+        # Actions and CallsChanged can read on different workers. Only the
+        # newest read may publish, without holding the lock across D-Bus.
+        with self._calls_lock:
+            self._calls_generation += 1
+            generation = self._calls_generation
         try:
             snapshot: CallsSnapshot | None = self.client.calls()
         except BackendError:
@@ -804,9 +816,10 @@ class QuickshellBridge:
             else None
         )
         with self._calls_lock:
-            self._calls_snapshot = snapshot
-            self._call_audio_devices = devices
-        return calls_reply(snapshot, self._clock(), devices)
+            if generation == self._calls_generation:
+                self._calls_snapshot = snapshot
+                self._call_audio_devices = devices
+        return self._call_cards()
 
     def _read_call_audio_devices(self) -> dict[str, Any] | None:
         try:
@@ -819,7 +832,10 @@ class QuickshellBridge:
         with self._calls_lock:
             snapshot = self._calls_snapshot
             devices = self._call_audio_devices
-        return calls_reply(snapshot, self._clock(), devices)
+            # A tick can also finish formatting after a newer reply was sent.
+            self._calls_revision += 1
+            revision = self._calls_revision
+        return {"revision": revision, **calls_reply(snapshot, self._clock(), devices)}
 
     def _reload_call_audio_devices(self) -> dict[str, Any]:
         """The picker opened: reread the devices (hot-plug), not the calls."""
@@ -911,6 +927,9 @@ class QuickshellBridge:
             if "phone_reconnect_state" in status:
                 # Older daemons cannot reconnect on request: no row.
                 status["reconnect_view"] = self._reconnect_view(status)
+            if "phone_usb_charging" in status:
+                # The charging word and the switch wording, shared.
+                status["usb_charging_view"] = usb_charging_view.view(status)
             return status | self.host_info()
         if method == "threads":
             limit = args.get("limit", 200)

@@ -6,6 +6,59 @@ QtObject {
     property var warnedRosterChanges: ({})
     readonly property int maxParticipants: 20
 
+    // Only parked replies are stored. Keep the active editor (and its undo
+    // stack) intact on refresh. Prefix keys to avoid JS prototype names.
+    property var drafts: ({})
+    property string editingKey: ""
+
+    function hasDraft(key) {
+        return !!drafts["$" + key]
+    }
+
+    function switchDraft(key, editor) {
+        if (key === editingKey) return
+        const saved = Object.assign({}, drafts)
+        if (editingKey && editor.text.trim()) saved["$" + editingKey] = editor.text
+        editingKey = key
+        editor.restoreDraft(saved["$" + key] || "")
+        delete saved["$" + key]
+        drafts = saved
+    }
+
+    function retainDrafts(threads) {
+        if (!Object.keys(drafts).length) return
+        const kept = {}
+        for (const thread of threads) {
+            const id = "$" + thread.key
+            if (drafts[id]) kept[id] = drafts[id]
+        }
+        drafts = kept
+    }
+
+    function replySent(key, body, editor) {
+        if (editingKey === key) {
+            if (editor.text === body) editor.clear()
+        } else if (drafts["$" + key] === body) {
+            const saved = Object.assign({}, drafts)
+            delete saved["$" + key]
+            drafts = saved
+        }
+    }
+
+    // Match the fields already in the inbox. Full history search stays separate.
+    function filterThreads(threads, query) {
+        const trimmed = query.trim().toLowerCase()
+        if (!trimmed) return threads
+        const words = trimmed.split(/\s+/)
+        return threads.filter(thread => {
+            const messages = thread.messages || []
+            const last = messages[messages.length - 1] || {}
+            const fields = [thread.name, ...(thread.recipients || []), last.sender, last.body]
+            const text = fields.join(" ").toLowerCase()
+            return words.every(word => text.includes(word))
+        })
+    }
+
     function threadByKey(threads, key) {
         for (let index = 0; index < threads.length; ++index) {
             if (threads[index].key === key

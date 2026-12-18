@@ -6,6 +6,12 @@ Kontakte und Einstellungen sind überall dieselben.
 
 Die Clients selbst sind derzeit auf Englisch.
 
+In allen vier Clients kannst du eine Antwort beginnen, die Unterhaltung
+wechseln und später weiterschreiben. **Draft** markiert die Unterhaltung,
+ohne den Entwurf in der Liste anzuzeigen. Entwürfe bleiben nur im
+Arbeitsspeicher des jeweiligen Clients. Wenn du ihn beendest oder die
+Unterhaltung entfernst, gehen die Entwürfe verloren.
+
 ## GTK (GNOME und ähnliche)
 
 `blueferry-gtk` ist eine GTK4/libadwaita-App für GNOME, Cinnamon und ähnliche
@@ -50,7 +56,9 @@ anbieten, mit ihren Knöpfen, und **Send to…**; auf ein Geräte-Element
 gezogene Dateien gehen an dieses Gerät) und **Tools** (Bildschirm spiegeln,
 LocalSend, die Fotos des iPhones über USB). Der Bereich bleibt, wie du ihn
 verlassen hast, und klappt von selbst auf, wenn ein Plugin etwas Neues
-bringt, etwa eine laufende Übertragung.
+bringt, etwa eine laufende Übertragung. Stände, die Plugins auf einen Blick
+anbieten, etwa der Akku deiner AirPods oder deiner Uhr, bleiben neben dem
+Akku des iPhones im Kartenstreifen, auch wenn der Bereich zugeklappt ist.
 
 Zieh Dateien aus der Dateiverwaltung irgendwo aufs Fenster, um sie über ein
 Plugin mit **Send to…** wie LocalSend ans iPhone zu senden; siehe
@@ -85,7 +93,7 @@ einem schmalen Fenster unten, und der Suchknopf findet jede Einstellung:
 | --- | --- |
 | Phone | Kopplung, Verbindungszustand mit **Reconnect**, **Run Diagnostics** (dieselben Prüfungen wie `blueferry doctor`; der Bericht öffnet sich in einem eigenen Dialog mit Kopierknopf), Kopplungsbericht, Kontaktabgleich, Kontaktfotos |
 | Notifications | Welche Ereignisse Popups erzeugen, nur Kontakte, [stummgeschaltete Apps](notification-mute.md), Klickregeln, Mitteilungsinhalt, Aktionsknöpfe, Mitteilungen mit dem iPhone abgleichen, beim Wegklicken als gelesen markieren, letzte Mitteilungen behalten, Schnellantwort aus Nachrichten-Popups |
-| Calls & Audio | Anrufe, die Antworten beim Ablehnen eines Anrufs (hinzufügen, bearbeiten, entfernen; bis zu 5), Anrufliste, Akku-Warnung, [iPhone-Ton am Computer](phone-audio.md), Mediensteuerung |
+| Calls & Audio | Anrufe, die Antworten beim Ablehnen eines Anrufs (hinzufügen, bearbeiten, entfernen; bis zu 5), Anrufliste, Akku-Warnung, [Laden über USB](phone-status.md#laden-uber-usb-optional), [iPhone-Ton am Computer](phone-audio.md), Mediensteuerung |
 | Network | Optionales [Bluetooth-Tethering](bluetooth-tethering.md) |
 | Security | Einmalcodes, Abwesenheitssperre, lokale Daten und ihre Verschlüsselung, Verlauf löschen |
 | Plugins | Installierte [Plugins](plugins.md) mit Schalter, **Show Log**, **Check for Update** und **Remove**; der Store, eine eigene Git-URL und die Plugin-Listen. Jede Installation fragt vorher nach. Die **Settings** eines Plugins öffnen sich als eigene Seite |
@@ -142,7 +150,7 @@ Systemeinstellungen:
 | --- | --- |
 | Phone | Kopplung, Verbindungszustand, **Run Diagnostics** (dieselben Prüfungen wie `blueferry doctor`, im Fenster angezeigt), Kontaktabgleich, Kontaktfotos |
 | Notifications | Welche Ereignisse Popups erzeugen, nur Kontakte, Klickregeln, Mitteilungsinhalt, Aktionsknöpfe, Mitteilungen mit dem iPhone abgleichen, beim Wegklicken als gelesen markieren, stummgeschaltete Apps |
-| Calls & Audio | Anrufe, gespeicherte Antworten beim Ablehnen, Anrufliste, Akku-Warnung, [iPhone-Ton am Computer](phone-audio.md), Mediensteuerung |
+| Calls & Audio | Anrufe, gespeicherte Antworten beim Ablehnen, Anrufliste, Akku-Warnung, [Laden über USB](phone-status.md#laden-uber-usb-optional), [iPhone-Ton am Computer](phone-audio.md), Mediensteuerung |
 | Network | [Bluetooth-Tethering](bluetooth-tethering.md), iPhone-Internet teilen, automatische Hotspot-Verbindung |
 | Security | Einmalcodes, Abwesenheitssperre, lokale Daten und ihre Verschlüsselung, Verlauf löschen |
 | About | Version, Hintergrunddienst, Tastenkürzel, Beenden |
@@ -235,7 +243,7 @@ erscheint nur, wenn der laufende Hintergrunddienst sie anbietet.
 |---|---|
 | Phone | Kopplung, Verbindungszustand mit **Reconnect**, automatisches Zurücksetzen einer hängenden Verbindung, **Run Diagnostics**, Kontaktabgleich (**Sync Contacts**), Kontaktfotos |
 | Notifications | Welche Ereignisse Popups erzeugen, nur Kontakte, stummgeschaltete Apps, Mitteilungsinhalt, Aktionsknöpfe, Mitteilungen mit dem iPhone abgleichen, beim Wegklicken als gelesen markieren, letzte Mitteilungen behalten und die Liste dieser Mitteilungen mit **Pin** / **Unpin** |
-| Calls & Audio | Telefonanrufe mit ihrem Lautsprecher und Mikrofon und den Antworten zum Ablehnen eines Anrufs, Anrufliste und Popups für verpasste Anrufe, Akku-Warnung, iPhone-Ton auf diesem Computer, Mediensteuerung und MPRIS |
+| Calls & Audio | Telefonanrufe mit ihrem Lautsprecher und Mikrofon und den Antworten zum Ablehnen eines Anrufs, Anrufliste und Popups für verpasste Anrufe, Akku-Warnung, Laden über USB, iPhone-Ton auf diesem Computer, Mediensteuerung und MPRIS |
 | Security | Einmalcodes, Abwesenheitssperre, die lokale Speicherung und **Reset Local Storage…**, wenn sich die gespeicherten Daten nicht öffnen lassen |
 | About | Der Hintergrunddienst, seine Version und **Restart Service** |
 
@@ -275,6 +283,8 @@ Titels vor dem Titel.
 | iPhone-Lautstärkeknöpfe und Pegel | ✓ Telefon-Karte, Now Playing | ✓ Telefon-Karte | ✓ `-` / `+`, iPhone Overview | ✓ Wiedergabestreifen | ✓ `blueferry media volume up\|down` |
 | Mitteilungen anheften/lösen | ✓ Reiter Notifications | ✓ Reiter Notifications | ✓ iPhone Notifications, `P` | ✓ Show Recent Notifications | ✓ `blueferry notifications pin\|unpin KEY` |
 | Apps stummschalten | ✓ Settings › Notifications | ✓ Settings › Notifications | ✓ Settings › Notifications › Muted apps | ✓ iPhone settings › Notifications | ✓ `blueferry notifications apps\|mute\|unmute` |
+| Laden über USB (optional) | ✓ Lade-Akku-Symbol und Wort auf der Telefon-Karte, Tray-Tooltip; Schalter unter Settings › Calls & Audio | ✓ Lade-Akku-Symbol auf der Telefon-Karte; Schalter unter Settings › Calls & Audio | ✓ „charging“ in der Verbindungszeile und der iPhone Overview; Schalter unter Settings › Calls & Audio | ✓ „CHARGING“ in der Kopfzeile; Schalter unter iPhone settings › Calls & Audio | ✓ `blueferry phone-status`, `blueferry features on usb_charging_state` |
+| [Akku von einem Plugin](phone-status.md#akku-von-einem-plugin) | ✓ genauer Stand und Lade-Wort auf der Telefon-Karte, Tray-Tooltip | ✓ genauer Stand und Lade-Symbol auf der Telefon-Karte | ✓ genauer Stand in der Verbindungszeile und der iPhone Overview | ✓ genauer Stand in der Kopfzeile | ✓ `blueferry phone-status` (nennt das Plugin), `blueferry doctor` |
 
 **From Plugins** unter dem Wiedergabestreifen zeigt, solange die
 Unterhaltungen zu sehen sind, was deine [Plugins](plugins.md) anbieten, etwa
@@ -303,10 +313,10 @@ einer Nachricht sind fett. Ein Klick auf eine Unterhaltung oder Nachricht
 Postadressen: **Call** ruft eine Nummer nach einer Bestätigung an,
 **Message** öffnet **New message** mit der Nummer oder Adresse. Ein
 Anruf-Treffer hat **Call** und **Message** für den Anrufer. **Call** ist mit
-Begründung ausgegraut, bis Telefonate eingeschaltet und bereit sind. Das
-Panel hat keine Anrufansicht; annehmen, halten und auflegen geht auf dem
-iPhone oder in einem anderen Client. Solange das Fenster zu ist, wird nichts
-davon gelesen, und beim Schließen wird es vergessen.
+Begründung ausgegraut, bis Telefonate eingeschaltet und bereit sind.
+Auf der Anrufkarte über den Unterhaltungen kannst du Anrufe annehmen
+und auflegen. Beim Schließen des Suchfensters werden die Ergebnisse
+verworfen und keine weiteren Suchanfragen gestellt.
 
 ### Was das Panel weglässt
 
@@ -355,7 +365,7 @@ Hintergrunddienst sie anbietet.
 |---|---|
 | Phone | Zustand des Hintergrunddienstes, **Reconnect** (auch `b`), automatisches Zurücksetzen einer hängenden Verbindung (auch `B`), **Run Diagnostics**, Kontaktabgleich, Kontaktfotos |
 | Notifications | Welche Ereignisse Popups erzeugen, nur Kontakte, **Click Rules** (auch `l`), [stummgeschaltete Apps](notification-mute.md), Mitteilungsinhalt, Aktionsknöpfe, Mitteilungen mit dem iPhone abgleichen, beim Wegklicken als gelesen markieren, letzte iPhone-Mitteilungen behalten |
-| Calls & Audio | Telefonate, Anrufliste und Popups für verpasste Anrufe, Akkuwarnung, iPhone-Ton auf diesem Computer (auch `a`), Mediensteuerung und MPRIS |
+| Calls & Audio | Telefonate, Anrufliste und Popups für verpasste Anrufe, Akkuwarnung, Laden über USB, iPhone-Ton auf diesem Computer (auch `a`), Mediensteuerung und MPRIS |
 | Security | Einmalcodes, Sperre bei Abwesenheit, die Speichereinstellung (nur angezeigt; ändern mit `blueferry storage-policy-set`) |
 | Plugins | Installierte [Plugins](plugins.md) (Leertaste ein/aus, Enter **Settings**, `u` Update, Entf entfernen, `g` das Protokoll im Terminal), die Plugin-Listen mit Installieren und Aktualisieren, eine eigene Git-URL und die Listen selbst. Jede Installation fragt vorher nach. Die **Settings** eines Plugins öffnen sich als eigenes Formular |
 | About | Version, der Hintergrunddienst mit **Restart Service**, die Tastenbelegung |
@@ -406,6 +416,7 @@ kopiert seinen Pfad.
 | | Qt | GTK | TUI | Quickshell | CLI |
 |---|---|---|---|---|---|
 | Plugin-Karten mit ihren Knöpfen | ✓ | ✓ | ✓ iPhone-Übersicht | ✓ From Plugins, ohne Knöpfe, die Dateien senden | ✓ `blueferry cards` |
+| Plugin-Stände auf einen Blick (Symbol und Stand neben dem iPhone-Akku) | ✓ Telefon-Bereich, unter dem Akku (sichtbar mit dem Bereich) | ✓ Kartenstreifen, auch bei zugeklapptem Plugins & Tools | ✓ eine Textzeile in der iPhone-Übersicht; nicht in der Statuszeile des Hauptfensters, die dafür Plugins im Hintergrund starten müsste | ✓ eine Textzeile in der Kopfzeile, ohne Symbole (das Panel lädt kein Symbolthema) | ✓ `blueferry cards` hängt `[Stand]` an die Zeile des Eintrags |
 | Plugins verwalten und einstellen | ✓ | ✓ | ✓ Settings › Plugins | — | ✓ `blueferry plugins` |
 | Send to… | ✓ | ✓ | ✓ Dateipfade | — | ✓ `blueferry send` |
 | Dateien auf das Fenster oder einen Karteneintrag ziehen | ✓ | ✓ | — ein Terminal bekommt keine Dateien gezogen | — | — |

@@ -108,6 +108,19 @@ def test_snapshot_and_set_report_source_and_restart(tmp_path) -> None:
         store.set("mac", True)
 
 
+def test_snapshot_marks_a_running_switch_whose_program_is_missing(tmp_path) -> None:
+    store = FeatureSettings(
+        tmp_path / "s.json", running=_running(usb_charging_state=True),
+        explicit=frozenset(), local_env=dict,
+        missing=lambda: frozenset({"usb_charging_state", "notification_history"}),
+    )
+    snapshot = store.snapshot()
+    assert snapshot["usb_charging_state"]["prerequisite_missing"] is True
+    # Only a switch that runs can lack what it needs.
+    assert "prerequisite_missing" not in snapshot["notification_history"]
+    assert "prerequisite_missing" not in snapshot["mark_read_on_dismiss"]
+
+
 def test_backend_operations_validate(tmp_path) -> None:
     operations = BackendOperations(object())  # type: ignore[arg-type]
     with pytest.raises(NotReadyError):

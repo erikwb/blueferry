@@ -713,6 +713,25 @@ def test_a_feature_switch_asks_for_a_restart_and_restart_service_reloads() -> No
     asyncio.run(scenario())
 
 
+def test_usb_charging_switch_states_its_limits_and_a_missing_program() -> None:
+    async def scenario() -> None:
+        item = {**_feature(True), "variable": "BLUEFERRY_USB_CHARGING_STATE",
+                "prerequisite_missing": True}
+        backend = _OptionsBackend(features={"usb_charging_state": item})
+        app = _app(backend)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen = await _open(app, pilot, "calls")
+            switch = screen.query_one("#feature-usb_charging_state", Checkbox)
+            assert switch.value is True and switch.disabled is False
+            assert screen.query_one("#options-group-charging").display is True
+            caption = _plain(screen, "#feature-usb_charging_state-caption")
+            assert "data cable" in caption and "Trust This Computer" in caption
+            assert "anywhere else" in caption
+            assert "is not installed" in caption
+
+    asyncio.run(scenario())
+
+
 def test_a_feature_pinned_by_the_environment_cannot_change() -> None:
     async def scenario() -> None:
         backend = _OptionsBackend(features={

@@ -47,6 +47,7 @@ def test_loads_only_while_watched_and_opens_the_original(monkeypatch, tmp_path) 
     work.run_tasks()
     item = model.state["items"][0]
     assert item == {"id": "a", "label": photos_view.label(snapshot.photos[0]), "video": True,
+                    "taken": photos_view.taken_text(snapshot.photos[0]),
                     "thumbnail": f"file://{thumb}", "original": ""}
     assert model.state["ready"] is True and model.plugin is plugin and changes
     model.open("a")

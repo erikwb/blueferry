@@ -34,6 +34,7 @@ from blueferry import (
     phone_overview,
     quick_reply_view,
     search_view,
+    usb_charging_view,
 )
 from blueferry.backend_lifecycle import ensure_backend_current, restart_backend
 from blueferry.bluetooth_devices import iphone_candidates
@@ -572,6 +573,11 @@ class BridgeController(QObject):
             "mismatch": audio["mismatch"],
             "sync": audio["sync"],
         }
+
+    @Property("QVariantMap", notify=statusChanged)
+    def usbCharging(self):
+        """The opt-in charging state over USB and its switch wording."""
+        return usb_charging_view.view(self._status)
 
     @Property("QVariantMap", notify=statusChanged)
     def reconnect(self):

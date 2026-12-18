@@ -11,7 +11,10 @@ A content-free ``Plugin1.CardChanged`` schedules one coalesced reload
 (:meth:`PluginSurfacesModel.schedule_reload`). The client must hear it only
 from the owners of the bus names that ``watch`` receives after each load
 (the enabled card plugins), so no other session-bus client can make the
-card call every plugin in a loop. Clients see one plain ``state`` map.
+card call every plugin in a loop. Clients see one plain ``state`` map;
+its ``glances`` are the phone header's chips (ApiVersion 1.7,
+:func:`blueferry.plugin_surfaces.glance_rows`), derived from the same load
+as ``cards``, so they need no signal or polling of their own.
 
 A client hands the same :class:`SendGate` to this model and to the window's
 drop zone (``file_drop_view.FileDrop``), so it never has two ``SendFiles``
@@ -93,7 +96,8 @@ class PluginSurfacesModel:
         self._loading = False
         self._reload_again = False
         self._state: dict[str, Any] = {
-            "loaded": False, "cards": [], "busy": "", "message": "", "messageOk": True,
+            "loaded": False, "cards": [], "glances": [], "busy": "", "message": "",
+            "messageOk": True,
             "targets": [], "targetsLoaded": False, "targetProblems": [],
             "targetsLoading": False, "shareAvailable": False,
         }
@@ -135,7 +139,8 @@ class PluginSurfacesModel:
             cards, share, names = value
             self._loading = False
             self._watch([str(name) for name in names if name])
-            self._update(loaded=True, cards=surfaces.card_rows(cards), shareAvailable=bool(share))
+            self._update(loaded=True, cards=surfaces.card_rows(cards),
+                         glances=surfaces.glance_rows(cards), shareAvailable=bool(share))
             if self._reload_again:
                 self._reload_again = False
                 self._timer.start(RELOAD_DELAY_MS)

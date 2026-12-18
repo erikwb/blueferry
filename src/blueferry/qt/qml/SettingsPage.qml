@@ -25,6 +25,12 @@ Kirigami.Page {
     signal storagePolicyRequested(string policy)
     signal pairingRequested(string mac, bool paired, bool compatibilityMode, bool explicitPairing)
 
+    onBackRequested: event => {
+        event.accepted = true
+        if (narrow && drilled) drilled = false
+        else closeRequested()
+    }
+
     property string category: "phone"
     property bool drilled: false
     readonly property bool narrow: width < Kirigami.Units.gridUnit * 34
@@ -48,6 +54,8 @@ Kirigami.Page {
     }
 
     function open(key) {
+        if (settingsPage.category !== key)
+            (detail.contentItem as Flickable).contentY = 0
         settingsPage.category = key
         settingsPage.drilled = true
     }
@@ -94,16 +102,29 @@ Kirigami.Page {
             ListView {
                 id: categoryList
                 model: settingsPage.categories
+                topMargin: Kirigami.Units.largeSpacing
+                spacing: Kirigami.Units.smallSpacing
                 clip: true
                 delegate: Controls.ItemDelegate {
                     id: categoryItem
                     required property var modelData
                     objectName: "category_" + categoryItem.modelData.key
-                    width: ListView.view.width
+                    x: Kirigami.Units.smallSpacing
+                    width: ListView.view.width - 2 * x
+                    implicitHeight: Kirigami.Units.gridUnit * 2.5
+                    background: Rectangle {
+                        radius: Kirigami.Units.cornerRadius * 2
+                        color: Qt.alpha(Kirigami.Theme.highlightColor,
+                            categoryItem.selected ? 0.22 : categoryItem.hovered ? 0.10 : 0)
+                        border.width: categoryItem.visualFocus ? 2 : 0
+                        border.color: Kirigami.Theme.focusColor
+                    }
                     text: categoryItem.modelData.name
                     icon.name: categoryItem.modelData.icon
-                    highlighted: !settingsPage.narrow
+                    readonly property bool selected: !settingsPage.narrow
                         && settingsPage.category === categoryItem.modelData.key
+                    Accessible.selected: selected
+                    font.weight: selected ? Font.DemiBold : Font.Normal
                     onClicked: settingsPage.open(categoryItem.modelData.key)
                 }
             }
@@ -124,15 +145,17 @@ Kirigami.Page {
             Controls.ScrollBar.horizontal.policy: Controls.ScrollBar.AlwaysOff
 
             ColumnLayout {
-                width: detail.availableWidth
+                width: Math.min(detail.availableWidth, Kirigami.Units.gridUnit * 42)
+                x: (detail.availableWidth - width) / 2
                 spacing: Kirigami.Units.largeSpacing
 
                 ColumnLayout {
                     Layout.fillWidth: true
-                    Layout.margins: Kirigami.Units.largeSpacing
+                    Layout.margins: Kirigami.Units.largeSpacing * 2
                     spacing: Kirigami.Units.largeSpacing
 
                     Kirigami.Heading {
+                        visible: settingsPage.category !== "phone"
                         text: settingsPage.categoryName(settingsPage.category)
                         level: 1
                     }

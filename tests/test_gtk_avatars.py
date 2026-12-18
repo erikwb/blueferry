@@ -127,7 +127,9 @@ def test_gtk_group_icons_never_use_a_participants_photo():
     icons = []
     page = SimpleNamespace(_avatars=SimpleNamespace(get=lambda address: lookups.append(address)))
     image = SimpleNamespace(
-        set_visible=lambda _visible: None, set_from_icon_name=icons.append,
+        set_visible=lambda _visible: None, set_icon_name=icons.append,
+        set_text=lambda _text: None, set_show_initials=lambda _enabled: None,
+        set_custom_image=lambda _image: None,
     )
     group = Thread.from_dict({"is_group": True, "recipients": ["alice@example.com"]})
     conversations.ConversationsPage._set_avatar(page, image, group)
