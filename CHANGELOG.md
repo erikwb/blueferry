@@ -304,8 +304,9 @@
 
 ### Fixed
 
-- Unnamed group messages on an iPhone set to French ("Pour vous, Bob et
-  Carol") are now filed under their group, with its members. They used to
+- Unnamed group messages on an iPhone set to French ("À vous, Bob et
+  Carol", or "Pour vous, …" in Canadian French) are now filed under their
+  group, with its members. They used to
   open a read-only "named group" titled with that line, separate from the
   sender's other messages.
 - iPhone setup checks the incoming message connection and notification
