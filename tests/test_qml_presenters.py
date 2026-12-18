@@ -7649,6 +7649,24 @@ def test_quickshell_fetches_now_playing_only_with_the_opt_in(qml_engine) -> None
     assert 'name === "now-playing-changed") root.refreshNowPlaying()' in source
 
 
+def test_quickshell_ignores_an_older_call_card_after_hangup(qml_engine) -> None:
+    source = (ROOT / "data/quickshell/shell.qml").read_text()
+    functions = _qml_functions(source, ("applyCalls",))
+    script = """(function() {
+        var root = {callsWatched: true, callsView: {}};
+    """ + functions + """
+        applyCalls({revision: 1, visible: true});
+        applyCalls({revision: 4, visible: false});
+        // A delayed action reply and a duration tick arrive after hangup.
+        applyCalls({revision: 2, visible: true});
+        applyCalls({revision: 3, visible: true});
+        if (root.callsView.visible) throw new Error("ended call came back");
+        applyCalls({revision: 5, visible: true});
+        return root.callsView.revision;
+    })()"""
+    assert _evaluate(qml_engine, script) == 5
+
+
 def test_quickshell_discards_late_media_after_status_loss(qml_engine) -> None:
     source = (ROOT / "data/quickshell/shell.qml").read_text()
     functions = _qml_functions(

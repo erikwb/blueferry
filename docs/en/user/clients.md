@@ -304,9 +304,9 @@ Click a contact to see its numbers, email and postal addresses: **Call**
 calls a number after a confirmation, **Message** opens **New message** with
 the number or address filled in. A call hit has **Call** and **Message**
 for the caller. **Call** is greyed out, with the reason, until phone calls
-are on and ready. The panel has no calls view, so answer, hold and hang up
-on the iPhone or in another client. Nothing of this is read while the
-popup is closed, and it is forgotten when you close it.
+are on and ready. You can answer and hang up on the call card above the
+conversations. Closing the search popup clears its results and stops
+search requests.
 
 ### What the panel leaves out
 

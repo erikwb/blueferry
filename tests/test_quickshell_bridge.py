@@ -5,6 +5,7 @@ import io
 import json
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import pytest
@@ -1487,6 +1488,44 @@ def test_bridge_ticks_the_duration_from_its_cached_calls() -> None:
     assert client.list_reads == reads
 
 
+def _hang_up_during_read(monkeypatch, client, read, method, args):
+    """Hold one backend reply until a second worker has observed hangup."""
+    captured = threading.Event()
+    release = threading.Event()
+    original = getattr(client, read)
+
+    def delayed():
+        result = original()
+        if not captured.is_set():
+            captured.set()
+            assert release.wait(5)
+        return result
+
+    monkeypatch.setattr(client, read, delayed)
+    bridge = QuickshellBridge(client)
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        pending = worker.submit(bridge.dispatch, method, args)
+        try:
+            assert captured.wait(5)
+            client.payload = {"state": "ready", "calls": []}
+            ended = bridge.dispatch("calls", {})
+            assert not ended["visible"]
+        finally:
+            release.set()
+        late = pending.result(timeout=5)
+    tick = bridge.dispatch("call_cards", {})
+    assert ended["revision"] < late["revision"] < tick["revision"]
+    assert not late["visible"] and not tick["visible"]
+    assert not late["calls"] and not tick["calls"]
+    assert client.list_reads == 2
+    return late, tick
+
+
+def test_late_answer_snapshot_cannot_restore_an_ended_call(monkeypatch) -> None:
+    client = CallsClient({"state": "ready", "calls": [_RINGING]})
+    _hang_up_during_read(monkeypatch, client, "calls", "answer_call", {"call_id": "voicecall01"})
+
+
 def test_a_failed_call_action_still_rereads_the_calls() -> None:
     client = CallsClient({"state": "ready", "calls": [_RINGING]})
     bridge = QuickshellBridge(client)  # type: ignore[arg-type]
@@ -1502,7 +1541,7 @@ def test_a_failed_call_action_still_rereads_the_calls() -> None:
 def test_calls_off_or_unavailable_show_no_card() -> None:
     bridge = QuickshellBridge(CallsClient(error="calls are disabled"))  # type: ignore[arg-type]
     assert bridge.dispatch("calls", {}) == {
-        "visible": False, "ticking": False, "calls": [], "audio_hint": "",
+        "revision": 1, "visible": False, "ticking": False, "calls": [], "audio_hint": "",
     }
     assert bridge.dispatch("call_cards", {})["visible"] is False
 

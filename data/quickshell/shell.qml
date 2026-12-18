@@ -221,6 +221,8 @@ ShellRoot {
   }
 
   function applyCalls(result) {
+    // Reads, actions and ticks can finish out of order across methods.
+    if (result && result.revision < root.callsView.revision) return
     root.callsView = root.callsWatched && typeof result === "object" && result !== null
       ? result : ({})
   }
@@ -543,7 +545,17 @@ ShellRoot {
     onFinished: (id, kind, code, output, diagnostic) => setupController.finish(id, kind, code, output, diagnostic)
   }
 
-  BackendBridge { id: backendBridge; desktopClient: true }
+  BackendBridge {
+    id: backendBridge
+    desktopClient: true
+    // Call revisions start over with each bridge process.
+    onReadyChanged: {
+      if (!ready) {
+        root.callsWatched = false
+        root.callsView = ({})
+      }
+    }
+  }
   AvatarCache { id: avatars; bridge: backendBridge; backendStatus: root.backendStatus }
 
   // An empty or one-letter query lists (or filters) the contact cards; a
@@ -2527,9 +2539,7 @@ ShellRoot {
         }
       }
 
-      // Every call is confirmed first, as in the other clients. The panel
-      // has no calls view: the running call stays on the iPhone and in the
-      // other BlueFerry clients.
+      // Confirm before dialing, as in the other clients.
       Popup {
         id: dialConfirmPopup
         objectName: "dialConfirmPopup"

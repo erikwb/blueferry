@@ -308,10 +308,10 @@ einer Nachricht sind fett. Ein Klick auf eine Unterhaltung oder Nachricht
 Postadressen: **Call** ruft eine Nummer nach einer Bestätigung an,
 **Message** öffnet **New message** mit der Nummer oder Adresse. Ein
 Anruf-Treffer hat **Call** und **Message** für den Anrufer. **Call** ist mit
-Begründung ausgegraut, bis Telefonate eingeschaltet und bereit sind. Das
-Panel hat keine Anrufansicht; annehmen, halten und auflegen geht auf dem
-iPhone oder in einem anderen Client. Solange das Fenster zu ist, wird nichts
-davon gelesen, und beim Schließen wird es vergessen.
+Begründung ausgegraut, bis Telefonate eingeschaltet und bereit sind.
+Auf der Anrufkarte über den Unterhaltungen kannst du Anrufe annehmen
+und auflegen. Beim Schließen des Suchfensters werden die Ergebnisse
+verworfen und keine weiteren Suchanfragen gestellt.
 
 ### Was das Panel weglässt
 

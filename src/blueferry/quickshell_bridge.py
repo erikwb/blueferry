@@ -571,6 +571,8 @@ class QuickshellBridge:
         # The last ListCalls, so the once-a-second duration needs no D-Bus
         # call; read again on CallsChanged and after each call action.
         self._calls_lock = threading.Lock()
+        self._calls_generation = 0
+        self._calls_revision = 0
         self._calls_snapshot: CallsSnapshot | None = None
         self._clock: Callable[[], float] = time.time
         # SetNotificationAppMuted takes an app ID, the panel sends a row
@@ -787,6 +789,11 @@ class QuickshellBridge:
             return self._saved_quick_replies(quick_reply_view.with_removed(current, index))
 
     def _refresh_calls(self) -> dict[str, Any]:
+        # Actions and CallsChanged can read on different workers. Only the
+        # newest read may publish, without holding the lock across D-Bus.
+        with self._calls_lock:
+            self._calls_generation += 1
+            generation = self._calls_generation
         try:
             snapshot: CallsSnapshot | None = self.client.calls()
         except BackendError:
@@ -794,13 +801,17 @@ class QuickshellBridge:
             # settings page explains why calls are unavailable.
             snapshot = None
         with self._calls_lock:
-            self._calls_snapshot = snapshot
-        return calls_reply(snapshot, self._clock())
+            if generation == self._calls_generation:
+                self._calls_snapshot = snapshot
+        return self._call_cards()
 
     def _call_cards(self) -> dict[str, Any]:
         with self._calls_lock:
             snapshot = self._calls_snapshot
-        return calls_reply(snapshot, self._clock())
+            # A tick can also finish formatting after a newer reply was sent.
+            self._calls_revision += 1
+            revision = self._calls_revision
+        return {"revision": revision, **calls_reply(snapshot, self._clock())}
 
     def _call_action(self, action: Callable[[str], None], call_id: str) -> dict[str, Any]:
         try:
