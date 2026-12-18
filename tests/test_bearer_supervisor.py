@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 
+import dbus
 import pytest
 
 from blueferry import bearer_supervisor
@@ -1524,12 +1525,15 @@ def test_gatt_transport_failure_cycles_le_once_before_reconnecting() -> None:
     scheduled[0][1]()
     assert disconnects == ["le"]
     assert observed == [True, False]
-    assert scheduled[-1][0] == bearer_supervisor.CLASSIC_SETTLE_SECONDS
-
-    scheduled[-1][1]()
+    # The recovery budget spaces the next LE operation by 30 s; a settle
+    # timer armed now could only find it refused.
+    assert all(
+        delay != bearer_supervisor.CLASSIC_SETTLE_SECONDS for delay, _ in scheduled
+    )
     assert connections == []
     now = 30.0
     scheduled[0][1]()
+    assert scheduled[-1][0] == bearer_supervisor.CLASSIC_SETTLE_SECONDS
     scheduled[-1][1]()
     assert connections == ["le"]
 
@@ -2633,3 +2637,69 @@ def test_manual_reconnect_waits_for_known_le_before_selecting_transport(next_le,
     expected = [] if next_le else [("prefer", "bredr")]
     assert calls == [*expected, ("connect", "bredr", next_le)]
     supervisor.stop()
+
+
+class _SettleClock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+class _SettleTimers:
+    def __init__(self) -> None:
+        self.entries: dict[int, tuple[int, object]] = {}
+        self._next = 1
+
+    def schedule(self, delay, callback) -> int:
+        source = self._next
+        self._next += 1
+        self.entries[source] = (delay, callback)
+        return source
+
+    def cancel(self, source) -> None:
+        self.entries.pop(source, None)
+
+    def count(self, delay) -> int:
+        return sum(1 for wanted, _callback in self.entries.values() if wanted == delay)
+
+    def fire(self, delay) -> None:
+        for source, (wanted, callback) in list(self.entries.items()):
+            if wanted == delay:
+                self.entries.pop(source, None)
+                if callback() and delay == 5:
+                    self.entries[source] = (wanted, callback)
+
+
+def test_settle_timer_is_not_rearmed_while_le_cannot_dial(caplog) -> None:
+    caplog.set_level(logging.INFO, logger="blueferry.bearer_supervisor")
+    held: list = []
+    clock = _SettleClock()
+    timers = _SettleTimers()
+    state = {"bredr": True, "le": False}
+
+    def connect(kind, ok, err) -> None:
+        held.append((ok, err))
+
+    supervisor = BearerSupervisor(
+        "/device", le_enabled=True, read_connected=state.get, connect=connect,
+        inbound_le_primed=lambda: False,
+        schedule=timers.schedule, cancel=timers.cancel, clock=clock,
+    )
+    supervisor.start()
+    timers.fire(3)
+    assert len(held) == 1  # the LE dial is in flight for its 45 s timeout
+    for _ in range(8):
+        clock.now += 5
+        timers.fire(5)
+        assert timers.count(3) == 0
+    held.pop()[1](
+        dbus.exceptions.DBusException("abort", name="org.bluez.Error.Failed"),
+    )
+    clock.now += 5  # within the 10 s backoff after the failure
+    timers.fire(5)
+    settles = [
+        r for r in caplog.records if "allowing 3s to settle" in r.getMessage()
+    ]
+    assert len(settles) == 1

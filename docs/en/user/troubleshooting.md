@@ -183,6 +183,32 @@ and it waits at least an hour between attempts. The decisions are logged in
 the backend journal. Details are in the
 [README](https://github.com/erikwb/blueferry#troubleshooting).
 
+## Notifications and the exact battery level are gone, but calls and messages work
+
+Notifications and the exact battery level need the Bluetooth LE link; calls,
+messages and contacts use the classic link. Sometimes bluetoothd keeps
+aborting the LE connection (the backend log shows `could not connect iPhone LE
+bearer: org.bluez.Error.Failed: le-connection-abort-by-local`) while the
+classic link stays up, and restarting BlueFerry does not help.
+
+Disconnecting the iPhone once clears it:
+
+```sh
+bluetoothctl disconnect <iPhone address>
+```
+
+Switching Bluetooth off and on again on the iPhone works too. BlueFerry
+reconnects the phone and the LE link follows within seconds.
+
+BlueFerry now does the disconnect by itself: once an LE connection has failed
+at least twice over ten minutes while the classic link stayed up, it
+reconnects the phone once, but never during a call, a transfer, while a
+message is being sent or while Bluetooth tethering carries your internet
+connection. If that does not help, it waits 30 minutes before the
+next try, then an hour, then at most every two hours. Turning off
+**Reset a Stuck iPhone Connection Automatically** in the settings, or
+`blueferry reconnect --no-auto-reset`, turns this off as well.
+
 ## Saved history can't be opened after a restart
 
 Encrypted history needs the BlueFerry storage key from the desktop wallet.

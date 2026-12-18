@@ -243,8 +243,8 @@ SAVED_SWITCHES: dict[str, SavedSwitch] = {
             key="profile_reset_auto",
             label=_("Reset a Stuck iPhone Connection Automatically"),
             caption=_text(_(
-                "Briefly disconnects the iPhone when call audio stays stuck, at "
-                "most every ten minutes."
+                "Briefly disconnects the iPhone when call audio or notifications "
+                "stay stuck, at most every ten minutes."
             )),
             shown=_reported("profile_reset_auto"),
             save=lambda client, enabled, _values: client.set_auto_profile_reset(enabled),
