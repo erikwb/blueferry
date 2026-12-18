@@ -67,7 +67,7 @@ Rectangle {
   readonly property var reconnect: root.status.reconnect_view || ({})
   readonly property bool featuresAllowed: root.setup.configured
     && root.status.daemon === true && !root.busy.features
-  readonly property var knownFeatures: ["show_notification_content", "mark_read_on_dismiss", "notification_history"]
+  readonly property var knownFeatures: ["show_notification_content", "mark_read_on_dismiss", "notification_history", "usb_charging_state"]
   readonly property var theme: ferryTheme
   readonly property var connectionStatus: root.setup.pairing
     ? root.setup.pairingTransports : root.status
@@ -1295,6 +1295,17 @@ Rectangle {
           Layout.fillWidth: true
           wrapMode: Text.Wrap
           text: "One desktop notification per discharge, at " + (Number(root.status.phone_battery_warning_percent) || 20) + " % or less."
+        }
+        // A feature switch; its wording comes from the bridge (usb_charging_view).
+        FerryFeatureSwitch {
+          ferryTheme: root.theme
+          features: root.features
+          pending: root.featurePending
+          allowed: root.featuresAllowed
+          feature: "usb_charging_state"
+          text: root.status.usb_charging_view ? String(root.status.usb_charging_view.title || "") : ""
+          description: root.status.usb_charging_view ? String(root.status.usb_charging_view.description || "") : ""
+          onToggledTo: (feature, enabled) => root.operationRequested("set_feature", {name: feature, enabled: enabled})
         }
         // Only daemons that report the audio-route keys can switch the sound.
         // An action, not a saved preference: it follows the reported route.

@@ -2067,6 +2067,41 @@ def test_feature_hints_point_to_the_setting_for_each_opt_in():
     assert controller.featureHints == {}
 
 
+def test_usb_charging_view_carries_the_shared_wording():
+    controller = BridgeController(backend=object(), setup=object(), subscribe=False, autostart=False)
+    controller._status = {}
+    view = controller.usbCharging
+    assert view["supported"] is False and view["state"] == "" and view["text"] == ""
+    assert view["title"] == "Show Charging over USB"
+    assert "data cable" in view["description"] and view["note"] == ""
+
+    controller._status = {
+        "phone_usb_charging": "matched", "phone_battery_charging": True,
+        "phone_battery_full": False,
+    }
+    assert (controller.usbCharging["state"], controller.usbCharging["text"]) == (
+        "charging", "charging",
+    )
+    controller._status = {"phone_usb_charging": "matched", "phone_battery_full": True}
+    assert controller.usbCharging["text"] == "fully charged"
+    # A foreign device never carries values, so nothing shows.
+    controller._status = {"phone_usb_charging": "unmatched"}
+    assert controller.usbCharging["state"] == ""
+    controller._status = {"phone_usb_charging": "unavailable"}
+    assert "libimobiledevice" in controller.usbCharging["note"]
+
+
+def test_usb_charging_view_carries_a_plugins_charging_word():
+    controller = BridgeController(backend=object(), setup=object(), subscribe=False, autostart=False)
+    controller._status = {
+        "phone_usb_charging": "off", "phone_battery_level": 91,
+        "phone_battery_source": "plugin", "phone_battery_charging": True,
+    }
+    assert (controller.usbCharging["state"], controller.usbCharging["text"]) == (
+        "charging", "charging",
+    )
+
+
 def test_notification_failure_stays_in_the_tab(monkeypatch):
     controller = _inline_controller(monkeypatch, _PhoneLinkBackend(fail_notifications=True))
     controller._status = _notification_status()

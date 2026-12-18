@@ -8,8 +8,9 @@ is read only while its tab is visible to the user (see
 :meth:`MainWindow.sync_watches`); tabs are added with
 :meth:`MainWindow.add_tab`. What the Qt card shows below its switches,
 "From Plugins" and "Tools", unfolds below the card strip with
-**Plugins & Tools**. Files dropped anywhere on the window go to a "Send
-to…" target (``ui/file_drop.py``).
+**Plugins & Tools**; the plugins' glance chips (ApiVersion 1.7) sit next to
+the phone's battery in the card strip either way. Files dropped anywhere on
+the window go to a "Send to…" target (``ui/file_drop.py``).
 """
 
 from __future__ import annotations
@@ -46,6 +47,8 @@ from blueferry.ui.status import SettingsDialog
 from blueferry.ui.ui_state import EXTRAS_EXPANDED, UiState
 
 COMPACT_WIDTH = "max-width: 650px"
+# Below this the phone card's parts do not fit on one line with their text.
+TWO_ROW_WIDTH = "max-width: 1100px"
 
 
 class MainWindow(Adw.ApplicationWindow):
@@ -156,6 +159,9 @@ class MainWindow(Adw.ApplicationWindow):
         )
         self.extras_button.connect("toggled", self._extras_toggled)
         self.phone_card.actions.append(self.extras_button)
+        # Levels plugins offer at a glance (AirPods, a watch): in the card
+        # strip next to the battery, also while the panel is folded.
+        self.phone_card.add_accessories(self.plugin_cards.glances)
         # The unfolded state is remembered; new card items unfold it too.
         self._ui_state.load(self._ui_state_loaded)
         self._plugin_set: tuple | None = None
@@ -225,8 +231,16 @@ class MainWindow(Adw.ApplicationWindow):
         toolbar.add_bottom_bar(self.switcher_bar)
         self.set_content(toolbar)
 
+        # Medium (the default size, half a screen): the card puts now
+        # playing on a second line instead of cutting every label short.
+        two_rows = Adw.Breakpoint.new(Adw.BreakpointCondition.parse(TWO_ROW_WIDTH))
+        two_rows.add_setter(self.phone_card, "orientation", Gtk.Orientation.VERTICAL)
+        two_rows.add_setter(self.phone_card, "spacing", 6)
+        self.add_breakpoint(two_rows)
+
         # Narrow: the conversations collapse, the switcher moves to the
         # bottom, and the card and Calls tab stack their parts vertically.
+        # Added last, so it wins over the medium breakpoint when both match.
         compact = Adw.Breakpoint.new(Adw.BreakpointCondition.parse(COMPACT_WIDTH))
         compact.add_setter(self.messages.split_view, "collapsed", True)
         compact.add_setter(self.messages.back_button, "visible", True)

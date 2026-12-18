@@ -347,7 +347,11 @@ def _exercise_layout():
     _client.answer_status({**CALLS_READY, "phone_reconnect_state": "connected"})
     assert not window._recovery.get_revealed()
     assert not window.calls.running.props.compact
-    assert card.get_orientation() == Gtk.Orientation.HORIZONTAL
+    # At the default width one line would cut the labels short: now playing
+    # has a line of its own under the name, status and buttons.
+    assert card.get_orientation() == Gtk.Orientation.VERTICAL
+    assert card.summary.get_orientation() == Gtk.Orientation.HORIZONTAL
+    assert card.get_last_child() is card.media_box
     window.destroy()
 
     # Narrow: the switcher moves to the bottom and the card stacks its parts.

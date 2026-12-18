@@ -5,6 +5,7 @@ import io
 import json
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import pytest
@@ -652,6 +653,42 @@ def test_status_carries_the_shared_sound_switch_wording() -> None:
     )
 
 
+def test_status_carries_the_shared_usb_charging_wording() -> None:
+    from blueferry.models import BackendStatus
+
+    client = FakeClient()
+    client.status = lambda **_kwargs: BackendStatus.from_dict({  # type: ignore[method-assign]
+        "daemon": True, "phone_usb_charging": "matched",
+        "phone_battery_charging": True, "phone_battery_full": False,
+    })
+    status = QuickshellBridge(client).dispatch("status", {})  # type: ignore[arg-type]
+    view = status["usb_charging_view"]
+    assert (view["state"], view["text"]) == ("charging", "charging")
+    assert view["title"] == "Show Charging over USB" and "data cable" in view["description"]
+    assert status["phone_battery_charging"] is True
+    # Older daemons: no key, no view.
+    assert "usb_charging_view" not in QuickshellBridge(FakeClient()).dispatch(  # type: ignore[arg-type]
+        "status", {},
+    )
+
+
+def test_status_carries_a_plugins_charging_word_with_usb_off() -> None:
+    from blueferry.models import BackendStatus
+
+    client = FakeClient()
+    client.status = lambda **_kwargs: BackendStatus.from_dict({  # type: ignore[method-assign]
+        "daemon": True, "phone_usb_charging": "off",
+        "phone_battery_level": 91, "phone_battery_source": "plugin",
+        "phone_battery_charging": True, "phone_battery_plugin": "iPhone over Wi-Fi",
+    })
+    status = QuickshellBridge(client).dispatch("status", {})  # type: ignore[arg-type]
+    assert (status["usb_charging_view"]["state"], status["usb_charging_view"]["text"]) == (
+        "charging", "charging",
+    )
+    assert status["phone_battery_source"] == "plugin"
+    assert status["phone_battery_plugin"] == "iPhone over Wi-Fi"
+
+
 def test_bridge_saves_the_auto_profile_reset_and_returns_its_status() -> None:
     client = FakeClient()
     bridge = QuickshellBridge(client)  # type: ignore[arg-type]
@@ -936,7 +973,7 @@ class SettingsClient(FakeClient):
 
 def test_bridge_lists_the_feature_switches_with_the_shared_notes() -> None:
     reply = QuickshellBridge(SettingsClient()).dispatch("features", {})  # type: ignore[arg-type]
-    assert reply["available"] is True and len(reply["switches"]) == 3
+    assert reply["available"] is True and len(reply["switches"]) == 4
     assert json.loads(json.dumps(reply)) == reply
     rows = {row["name"]: row for row in reply["switches"]}
     assert rows["show_notification_content"] == {
@@ -958,7 +995,7 @@ def test_bridge_names_the_local_env_variable_for_an_older_daemon() -> None:
     client.feature_values = BackendError("No such method 'GetFeatures'")
     reply = QuickshellBridge(client).dispatch("features", {})  # type: ignore[arg-type]
     assert reply["available"] is False and reply["error"] == "No such method 'GetFeatures'"
-    assert len(reply["switches"]) == 3
+    assert len(reply["switches"]) == 4
     for row in reply["switches"]:
         assert row["usable"] is False and row["editable"] is False
         assert row["variable"] in row["note"] and "local.env" in row["note"]
@@ -1378,6 +1415,166 @@ def test_bridge_edits_the_replies_one_request_at_a_time() -> None:
         ("set_call_quick_replies", ["A", "B"]),
         ("set_call_quick_replies", ["A", "B", "C"]),
     ]
+
+
+class CallsClient:
+    """Calls1 for the panel's call card; counts ListCalls reads."""
+
+    def __init__(self, payload=None, *, error: str = "") -> None:
+        self.requests: list[tuple[str, str]] = []
+        self.payload = payload or {"state": "ready", "calls": []}
+        self.error = error
+        self.list_reads = 0
+
+    def calls(self):
+        from blueferry.client import BackendError
+        from blueferry.models import CallsSnapshot
+
+        self.list_reads += 1
+        if self.error:
+            raise BackendError(self.error)
+        return CallsSnapshot.from_dict(self.payload)
+
+    def answer_call(self, call_id):
+        self.requests.append(("answer_call", call_id))
+        self.payload = {"state": "ready", "calls": [
+            {**self.payload["calls"][0], "state": "active",
+             "active_since": "2026-10-26T10:00:00+00:00"},
+        ]}
+
+    def hangup_call(self, call_id):
+        from blueferry.client import BackendError
+
+        self.requests.append(("hangup_call", call_id))
+        raise BackendError("call already ended")
+
+
+_RINGING = {"call_id": "voicecall01", "state": "incoming", "direction": "incoming",
+            "number": "+41790000001", "contact_name": "<b>Kim</b>",
+            "first_seen": "2026-10-26T09:59:50+00:00"}
+_ANSWERED_AT = 1793008800.0  # 2026-10-26T10:00:00Z
+
+
+def test_bridge_words_running_calls_with_the_shared_call_card() -> None:
+    client = CallsClient({"state": "ready", "calls": [_RINGING]})
+    bridge = QuickshellBridge(client)  # type: ignore[arg-type]
+    bridge._clock = lambda: _ANSWERED_AT + 5
+
+    view = bridge.dispatch("calls", {})
+    assert view["visible"] is True and view["ticking"] is False
+    assert view["calls"] == [{
+        "call_id": "voicecall01", "title": "<b>Kim</b>", "subtitle": "Incoming call…",
+        "ringing": True, "active": False, "answer": "Answer", "hangup": "Decline",
+    }]
+    assert view["audio_hint"] == ""
+
+
+def test_bridge_ticks_the_duration_from_its_cached_calls() -> None:
+    client = CallsClient({"state": "ready", "calls": [_RINGING]})
+    bridge = QuickshellBridge(client)  # type: ignore[arg-type]
+    now = [_ANSWERED_AT + 5]
+    bridge._clock = lambda: now[0]
+    bridge.dispatch("calls", {})
+
+    view = bridge.dispatch("answer_call", {"call_id": "voicecall01"})
+    assert client.requests == [("answer_call", "voicecall01")]
+    assert view["ticking"] is True
+    assert view["calls"][0]["subtitle"] == "0:05"
+    assert view["calls"][0]["hangup"] == "Hang Up"
+    reads = client.list_reads
+    now[0] = _ANSWERED_AT + 3725
+    # The once-a-second request formats the cache: no D-Bus read.
+    assert bridge.dispatch("call_cards", {})["calls"][0]["subtitle"] == "1:02:05"
+    assert client.list_reads == reads
+
+
+def _hang_up_during_read(monkeypatch, client, read, method, args):
+    """Hold one backend reply until a second worker has observed hangup."""
+    captured = threading.Event()
+    release = threading.Event()
+    original = getattr(client, read)
+
+    def delayed():
+        result = original()
+        if not captured.is_set():
+            captured.set()
+            assert release.wait(5)
+        return result
+
+    monkeypatch.setattr(client, read, delayed)
+    bridge = QuickshellBridge(client)
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        pending = worker.submit(bridge.dispatch, method, args)
+        try:
+            assert captured.wait(5)
+            client.payload = {"state": "ready", "calls": []}
+            ended = bridge.dispatch("calls", {})
+            assert not ended["visible"]
+        finally:
+            release.set()
+        late = pending.result(timeout=5)
+    tick = bridge.dispatch("call_cards", {})
+    assert ended["revision"] < late["revision"] < tick["revision"]
+    assert not late["visible"] and not tick["visible"]
+    assert not late["calls"] and not tick["calls"]
+    assert client.list_reads == 2
+    return late, tick
+
+
+def test_late_answer_snapshot_cannot_restore_an_ended_call(monkeypatch) -> None:
+    client = CallsClient({"state": "ready", "calls": [_RINGING]})
+    _hang_up_during_read(monkeypatch, client, "calls", "answer_call", {"call_id": "voicecall01"})
+
+
+def test_a_failed_call_action_still_rereads_the_calls() -> None:
+    client = CallsClient({"state": "ready", "calls": [_RINGING]})
+    bridge = QuickshellBridge(client)  # type: ignore[arg-type]
+    from blueferry.client import BackendError
+
+    with pytest.raises(BackendError, match="already ended"):
+        bridge.dispatch("hangup_call", {"call_id": "voicecall01"})
+    assert client.list_reads == 1
+    with pytest.raises(RequestError):
+        bridge.dispatch("answer_call", {"call_id": 1})
+
+
+def test_calls_off_or_unavailable_show_no_card() -> None:
+    bridge = QuickshellBridge(CallsClient(error="calls are disabled"))  # type: ignore[arg-type]
+    assert bridge.dispatch("calls", {}) == {
+        "revision": 1, "visible": False, "ticking": False, "calls": [], "audio_hint": "",
+    }
+    assert bridge.dispatch("call_cards", {})["visible"] is False
+
+
+def test_the_call_card_carries_the_shared_call_audio_hint() -> None:
+    audio = {"state": "waiting", "muted": False,
+             "output": {"stream": False}, "input": {"stream": False}}
+    client = CallsClient({"state": "ready", "calls": [
+        {**_RINGING, "state": "active", "active_since": "2026-10-26T10:00:00+00:00"},
+    ], "audio": audio})
+    bridge = QuickshellBridge(client)  # type: ignore[arg-type]
+    assert bridge.dispatch("calls", {})["audio_hint"] == "Waiting for the call audio…"
+
+
+def test_calls_changed_is_forwarded_as_a_content_free_event(monkeypatch) -> None:
+    from blueferry import quickshell_bridge
+    from blueferry.protocol import EVENTS_IFACE
+
+    receivers: dict[str, tuple] = {}
+
+    class _Bus:
+        def add_signal_receiver(self, handler, signal_name, **keywords):
+            receivers[signal_name] = (handler, keywords)
+            return signal_name
+
+    monkeypatch.setattr(quickshell_bridge, "get_session_bus", lambda: _Bus())
+    output = io.StringIO()
+    bridge = QuickshellBridge(FakeClient(), output)  # type: ignore[arg-type]
+    quickshell_bridge._install_signal_receivers(bridge)
+    handler, keywords = receivers["CallsChanged"]
+    assert keywords["dbus_interface"] == EVENTS_IFACE
+    handler()
+    assert json.loads(output.getvalue()) == {"event": "calls-changed", "data": None}
 
 
 # ---- Welle B: pinned notifications and muted apps -----------------------------
@@ -2117,6 +2314,21 @@ def test_bridge_returns_plugin_cards_with_their_simple_buttons() -> None:
     reply = bridge.dispatch("plugin_cards", {})
     assert reply["message"] == ""
     assert reply["cards"][0]["items"][0]["id"] == "phone"
+
+
+def test_plugin_cards_reply_carries_the_glances_as_one_plain_line() -> None:
+    from blueferry import plugin_surfaces as surfaces
+    from blueferry.plugin_api.surfaces import CardItem
+    from blueferry.quickshell_bridge import plugin_cards_reply
+
+    cards = [surfaces.PluginCard("io.example.buds", "Buds", True, "", [
+        CardItem("buds", "<b>Buds Pro</b>", icon="audio-headphones", glance="90 %"),
+        CardItem("note", "Firmware update")])]
+    reply = plugin_cards_reply({"loaded": True, "cards": surfaces.card_rows(cards),
+                                "glances": surfaces.glance_rows(cards)})
+    assert reply["glanceSummary"] == "<b>Buds Pro</b> 90 %"
+    # An older model state without glances: nothing to show.
+    assert plugin_cards_reply({"loaded": True, "cards": []})["glanceSummary"] == ""
 
 
 def test_bridge_rejects_malformed_plugin_actions() -> None:

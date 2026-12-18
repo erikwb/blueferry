@@ -62,7 +62,9 @@ its switches: **From Plugins** (the items [plugins](plugins.md) offer, with
 their buttons, and **Send to…**; files dropped on a device item are sent to
 it) and **Tools** (screen mirroring, LocalSend, the iPhone's photos over
 USB). It stays as you left it and unfolds by itself when a plugin brings
-something new, such as a running transfer.
+something new, such as a running transfer. Levels plugins offer at a
+glance, such as your AirPods' or watch's battery, stay in the card strip
+next to the iPhone's battery while the panel is folded.
 
 Drag files from the file manager anywhere onto the window to send them to
 the iPhone through a **Send to…** plugin such as LocalSend; see
@@ -95,7 +97,7 @@ bottom in a narrow window, and the search button finds any setting:
 | --- | --- |
 | Phone | Pairing, connection health with **Reconnect**, **Run Diagnostics** (the same checks as `blueferry doctor`; the report opens in its own dialog with a copy button), pairing report, contact sync, contact photos |
 | Notifications | Which events create popups, contacts only, [muted apps](notification-mute.md), click rules, notification content, action buttons, sync notifications with iPhone, mark read on dismiss, keeping recent notifications, quick reply from message popups |
-| Calls & Audio | Phone calls, the replies offered when declining a call (add, edit, remove; up to 5), call history, battery warning, [iPhone sound on this computer](phone-audio.md), media control |
+| Calls & Audio | Phone calls, the replies offered when declining a call (add, edit, remove; up to 5), call history, battery warning, [charging over USB](phone-status.md#charging-over-usb-optional), [iPhone sound on this computer](phone-audio.md), media control |
 | Network | Opt-in [Bluetooth tethering](bluetooth-tethering.md) |
 | Security | One-time codes, away lock, local storage and its encryption, Clear History |
 | Plugins | Installed [plugins](plugins.md) with their switch, **Show Log**, **Check for Update** and **Remove**; the store, your own Git URL and the plugin lists. Every install asks first. A plugin's **Settings** open as a page of their own |
@@ -153,7 +155,7 @@ System Settings:
 | --- | --- |
 | Phone | Pairing, connection health, **Run Diagnostics** (the same checks as `blueferry doctor`, shown in the window), contact sync, contact photos |
 | Notifications | Which events create popups, contacts only, click rules, notification content, action buttons, sync notifications with iPhone, mark read on dismiss, muted apps |
-| Calls & Audio | Phone calls, saved replies for declining calls, call history, battery warning, [iPhone sound on this computer](phone-audio.md), media control |
+| Calls & Audio | Phone calls, saved replies for declining calls, call history, battery warning, [charging over USB](phone-status.md#charging-over-usb-optional), [iPhone sound on this computer](phone-audio.md), media control |
 | Network | [Bluetooth tethering](bluetooth-tethering.md), share iPhone Internet, automatic hotspot connection |
 | Security | One-time codes, away lock, local storage and its encryption, Clear History |
 | About | Version, the background service, keyboard shortcuts, Quit |
@@ -209,6 +211,10 @@ font, with a tinted conversation list and compact controls. Sent message bubbles
 across themes. Outside Omarchy, it uses the desktop palette. It's packaged
 for Arch-based distributions and Fedora 44 or newer.
 
+With [phone calls](calls.md) on, a compact card under the header shows each
+running call: the caller, its state or how long it has run, **Answer** while
+it rings, and **Hang Up** or **Decline**.
+
 ![Quickshell client](../../images/quickshell.png)
 
 On Omarchy Quattro, the
@@ -235,7 +241,7 @@ offers it.
 |---|---|
 | Phone | Pairing, connection health with **Reconnect**, resetting a stuck connection automatically, **Run Diagnostics**, **Sync Contacts**, contact photos |
 | Notifications | Which events create popups, contacts only, muted apps, notification content, action buttons, sync notifications with iPhone, mark read on dismiss, keeping recent iPhone notifications, and the recent notifications themselves with **Pin** / **Unpin** |
-| Calls & Audio | Phone calls with their speaker and microphone and the replies for declining a call, call history and missed-call popups, battery warning, iPhone sound on this computer, media control and MPRIS |
+| Calls & Audio | Phone calls with their speaker and microphone and the replies for declining a call, call history and missed-call popups, battery warning, charging over USB, iPhone sound on this computer, media control and MPRIS |
 | Security | One-time codes, away lock, the local storage setting, and **Reset Local Storage…** when the saved data can't be opened |
 | About | The background service, its version and **Restart Service** |
 
@@ -270,6 +276,8 @@ the strip shows the track's cover before the title.
 | iPhone volume buttons and level | ✓ phone card, Now Playing | ✓ phone card | ✓ `-` / `+`, iPhone Overview | ✓ now-playing strip | ✓ `blueferry media volume up\|down` |
 | Pin / unpin notifications | ✓ Notifications tab | ✓ Notifications tab | ✓ iPhone Notifications, `P` | ✓ Show Recent Notifications | ✓ `blueferry notifications pin\|unpin KEY` |
 | Mute apps | ✓ Settings › Notifications | ✓ Settings › Notifications | ✓ Settings › Notifications › Muted apps | ✓ iPhone settings › Notifications | ✓ `blueferry notifications apps\|mute\|unmute` |
+| Charging over USB (opt-in) | ✓ charging battery icon and word on the phone card, tray tooltip; switch in Settings › Calls & Audio | ✓ charging battery icon on the phone card; switch in Settings › Calls & Audio | ✓ "charging" in the connection line and iPhone Overview; switch in Settings › Calls & Audio | ✓ "CHARGING" in the header; switch in iPhone settings › Calls & Audio | ✓ `blueferry phone-status`, `blueferry features on usb_charging_state` |
+| [Battery from a plugin](phone-status.md#battery-from-a-plugin) | ✓ exact level and charging word on the phone card, tray tooltip | ✓ exact level and charging icon on the phone card | ✓ exact level in the connection line and iPhone Overview | ✓ exact level in the header | ✓ `blueferry phone-status` (names the plugin), `blueferry doctor` |
 
 **From Plugins** under the now-playing strip shows what your
 [plugins](plugins.md) offer while the conversations are shown, for example
@@ -296,9 +304,9 @@ Click a contact to see its numbers, email and postal addresses: **Call**
 calls a number after a confirmation, **Message** opens **New message** with
 the number or address filled in. A call hit has **Call** and **Message**
 for the caller. **Call** is greyed out, with the reason, until phone calls
-are on and ready. The panel has no calls view, so answer, hold and hang up
-on the iPhone or in another client. Nothing of this is read while the
-popup is closed, and it is forgotten when you close it.
+are on and ready. You can answer and hang up on the call card above the
+conversations. Closing the search popup clears its results and stops
+search requests.
 
 ### What the panel leaves out
 
@@ -310,9 +318,9 @@ Quickshell is a compact panel, so some parts stay with the other clients:
 | **Send to…**, card buttons that send files, and the **Photos** tab (plugin features) | Sending needs a file picker or file drop, which the panel does not have; photos need a grid of thumbnails, too large for the panel | Qt or GTK client (Photos with thumbnails, Send to), terminal client, `blueferry send`, `blueferry photos` |
 | Companion tools | Setting up desktop helpers is a one-time job, not a panel task | Qt or GTK settings, `blueferry tools` |
 | Clearing the message history | Not offered by the terminal client either | `blueferry history-clear` |
-| Click Rules, recent calls, the calls panel (and with it switching a running call to another speaker or microphone) | Not in the Quickshell client yet | Qt, GTK or terminal client, `blueferry calls audio … --this-call` |
-| Muting this computer during a call | Needs the calls panel, which the panel does not have | Qt, GTK or terminal client, `blueferry calls mute on` / `off` |
-| Declining a ringing call with a message | Needs the calls panel; the saved replies are edited in the panel's settings | Qt, GTK or terminal client, the reply button on the ringing call's popup (comes with the ringing popup of #230), `blueferry calls decline-with-message` |
+| Click Rules, recent calls, holding a call, keypad tones and switching a running call to another speaker or microphone | Not in the Quickshell client yet; its call card only answers and hangs up | Qt, GTK or terminal client, `blueferry calls audio … --this-call` |
+| Muting this computer during a call | The panel's call card only answers and hangs up | Qt, GTK or terminal client, `blueferry calls mute on` / `off` |
+| Declining a ringing call with a message | The panel's call card only answers and declines; the saved replies are edited in the panel's settings | Qt, GTK or terminal client, the reply button on the ringing call's popup (comes with the ringing popup of #230), `blueferry calls decline-with-message` |
 | Contact photos, copying card entries, writing an email (mail app), opening a call hit in the recent calls | The panel's search only finds a contact to call or write; it has no recent-calls list | `blueferry contacts show --photo`; recent calls in the Qt, GTK or terminal client |
 
 The panel loads no translation catalog, so its own labels are English.
@@ -348,7 +356,7 @@ tabs. A setting appears only when the running background service offers it.
 |---|---|
 | Phone | Background service state, **Reconnect** (also `b`), resetting a stuck connection automatically (also `B`), **Run Diagnostics**, contact sync, contact photos |
 | Notifications | Which events create popups, contacts only, **Click Rules** (also `l`), [muted apps](notification-mute.md), notification content, action buttons, sync notifications with iPhone, mark read on dismiss, keeping recent iPhone notifications |
-| Calls & Audio | Phone calls, call history and missed-call popups, battery warning, iPhone sound on this computer (also `a`), media control and MPRIS |
+| Calls & Audio | Phone calls, call history and missed-call popups, battery warning, charging over USB, iPhone sound on this computer (also `a`), media control and MPRIS |
 | Security | One-time codes, away lock, the local storage setting (shown; change it with `blueferry storage-policy-set`) |
 | Plugins | Installed [plugins](plugins.md) (Space on/off, Enter **Settings**, `u` update, Delete remove, `g` the log in the terminal), the plugin lists with install and update, your own Git URL and the lists themselves. Every install asks first. A plugin's **Settings** open as a form of their own |
 | About | Version, the background service with **Restart Service**, the keyboard map |
@@ -395,6 +403,7 @@ enabled) lists the newest items of that plugin; Enter opens one in your image vi
 | | Qt | GTK | TUI | Quickshell | CLI |
 |---|---|---|---|---|---|
 | Plugin cards with their buttons | ✓ | ✓ | ✓ iPhone overview | ✓ From Plugins, without buttons that send files | ✓ `blueferry cards` |
+| Plugin levels at a glance (icon and level next to the iPhone's battery) | ✓ phone panel, under the battery (shown with the panel) | ✓ card strip, also with Plugins & Tools folded | ✓ one text line in the iPhone overview; not in the main status line, which would have to start plugins in the background | ✓ one text line in the header, no icons (the panel loads no icon theme) | ✓ `blueferry cards` ends the item's line with `[level]` |
 | Plugin management and settings | ✓ | ✓ | ✓ Settings › Plugins | — | ✓ `blueferry plugins` |
 | Send to… | ✓ | ✓ | ✓ file paths | — | ✓ `blueferry send` |
 | Dropping files on the window or a card item | ✓ | ✓ | — a terminal gets no file drops | — | — |

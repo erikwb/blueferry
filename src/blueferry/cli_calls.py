@@ -15,6 +15,7 @@ from blueferry.models import CALLS_STATE_TEXT, CallInfo, CallsSnapshot, phone_st
 from blueferry.phone_link_view import call_duration
 from blueferry.quick_reply_view import custom_text_error
 from blueferry.text_safety import terminal_text
+from blueferry.usb_charging_view import tools_missing
 
 T = TypeVar("T")
 
@@ -406,7 +407,11 @@ def phone_status(
         return
     status = _run(lambda: _client().status(), "Could not read status")
     if as_json:
-        typer.echo(json.dumps({key: status.to_dict()[key] for key in PHONE_STATUS_KEYS}))
+        keys = (
+            *PHONE_STATUS_KEYS, "phone_battery_charging", "phone_battery_full",
+            "phone_battery_plugin",
+        )
+        typer.echo(json.dumps({key: status.to_dict()[key] for key in keys}))
         return
     fields = phone_status_fields(status)
     if not fields:
@@ -418,6 +423,13 @@ def phone_status(
         typer.echo(f"{label + ':':<9}{terminal_text(value)}")
     if status.phone_battery_source == "hfp":
         typer.echo("(Over the hands-free link the iPhone reports its battery in 20 % steps.)")
+    if status.phone_battery_plugin:
+        typer.echo(
+            f"(From the plugin {terminal_text(status.phone_battery_plugin)}; BlueFerry "
+            "cannot check that it reads your paired iPhone.)"
+        )
+    if status.phone_usb_charging == "unavailable":
+        typer.echo(f"Charging over USB: {tools_missing()}")
     if not status.calls_enabled:
         typer.echo("Signal and network need phone calls ('blueferry calls enable').")
     typer.echo(f"Low-battery warning: {'on' if status.phone_battery_warning else 'off'}.")

@@ -52,11 +52,13 @@ class _Setup(PluginService):
         return {"ok": True, "message": "New token\x1b[31m created", "open_uri": "file:///etc/passwd"}
 
 
-def test_the_minor_is_six_and_a_newer_manifest_is_ignored() -> None:
-    assert API_MINOR == 6
+def test_a_six_manifest_parses_and_a_newer_one_than_known_is_ignored() -> None:
+    assert API_MINOR >= 6
     assert _manifest().api_minor == 6
-    with pytest.raises(ManifestError, match=r"needs plugin API 1\.7; this BlueFerry supports 1\.6"):
-        _manifest(version="1.7")
+    newer = f"1.{API_MINOR + 1}"
+    expected = rf"needs plugin API {newer}; this BlueFerry supports 1\.{API_MINOR}"
+    with pytest.raises(ManifestError, match=expected):
+        _manifest(version=newer)
 
 
 def test_actions_and_help_link_names_are_parsed() -> None:

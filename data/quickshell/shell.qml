@@ -28,6 +28,10 @@ ShellRoot {
   property var backendStatus: ({})
   // Opt-in iPhone now playing as reduced by the bridge; empty while off.
   property var nowPlaying: ({})
+  // Running calls as reduced by the bridge (call card wording, duration
+  // included); empty while calls are off.
+  property var callsView: ({})
+  property bool callsWatched: false
   // Host fact from the bridge; kept when backendStatus is reset because the
   // daemon is unavailable. undefined means an older bridge did not send it.
   property var bluetoothRestartCommand: undefined
@@ -202,6 +206,25 @@ ShellRoot {
       backendBridge.cancelLatest("now_playing")
       root.nowPlaying = ({})
     }
+  }
+
+  // ListCalls only when calls are on: on a calls change, when they are
+  // switched on and after each action. The duration ticks via call_cards.
+  function refreshCalls() {
+    if (root.callsWatched) {
+      backendBridge.requestLatest("calls", {})
+    } else {
+      backendBridge.cancelLatest("calls")
+      backendBridge.cancelLatest("call_cards")
+      root.callsView = ({})
+    }
+  }
+
+  function applyCalls(result) {
+    // Reads, actions and ticks can finish out of order across methods.
+    if (result && result.revision < root.callsView.revision) return
+    root.callsView = root.callsWatched && typeof result === "object" && result !== null
+      ? result : ({})
   }
 
   function applyNowPlaying(result) {
@@ -483,6 +506,11 @@ ShellRoot {
     backendStatus = ({})
     backendBridge.cancelLatest("now_playing")
     nowPlaying = ({})
+    // Likewise the call card: a late calls reply cannot bring it back.
+    callsWatched = false
+    backendBridge.cancelLatest("calls")
+    backendBridge.cancelLatest("call_cards")
+    callsView = ({})
     statusErrorText = message
   }
 
@@ -671,6 +699,11 @@ ShellRoot {
         root.statusErrorText = ""
         root.maybeUnlockStorage()
         root.refreshNowPlaying()
+        const callsWanted = result.calls_enabled === true
+        if (callsWanted !== root.callsWatched || (daemonReturned && callsWanted)) {
+          root.callsWatched = callsWanted
+          root.refreshCalls()
+        }
       } else if (method === "threads") {
         if (!root.threadsBusy || requestId !== root.threadsRequestId) return
         root.threadsRequestId = 0
@@ -736,6 +769,9 @@ ShellRoot {
           root.pluginCards = result
       } else if (method === "now_playing") {
         root.applyNowPlaying(result)
+      } else if (method === "calls" || method === "call_cards"
+                 || method === "answer_call" || method === "hangup_call") {
+        root.applyCalls(result)
       } else if (method === "media_command") {
         // NowPlayingChanged refreshes the strip.
       } else if (method === "delete_threads") {
@@ -963,6 +999,12 @@ ShellRoot {
         })
       } else if (method === "now_playing") {
         root.nowPlaying = ({})
+      } else if (method === "calls" || method === "call_cards") {
+        root.callsView = ({})
+      } else if (method === "answer_call" || method === "hangup_call") {
+        root.errorText = message || "Could not control the call"
+        // The bridge re-read the calls after the failed action; show that.
+        if (root.callsWatched) backendBridge.requestLatest("call_cards", {})
       } else if (method === "media_command") {
         root.errorText = message || "Could not control iPhone playback"
         root.refreshNowPlaying()
@@ -1102,6 +1144,11 @@ ShellRoot {
         root.errorText = message || "Could not start the call"
       } else {
         avatars.disconnected()
+        // A restarted bridge begins numbering call replies from one.
+        if (!method) {
+          root.callsWatched = false
+          root.callsView = ({})
+        }
         root.statusBusy = false
         root.threadsRequestId = 0
         root.contactsBusy = false
@@ -1164,6 +1211,7 @@ ShellRoot {
       }
       else if (name === "call-history-changed") root.invalidateSearch()
       else if (name === "now-playing-changed") root.refreshNowPlaying()
+      else if (name === "calls-changed") root.refreshCalls()
       else if (name === "notifications-changed" && root.notificationListWatched)
         root.refreshNotificationList()
       else if (name === "notification-apps-changed") {
@@ -1188,6 +1236,18 @@ ShellRoot {
       root.reload()
       setupController.refreshConfiguration()
     }
+  }
+
+  // The call duration: the bridge formats it from its cached ListCalls, so
+  // this asks no D-Bus question; only while an answered call is shown.
+  Timer {
+    objectName: "callTicker"
+    interval: 1000
+    repeat: true
+    // A reopened window shows the current duration at once.
+    triggeredOnStart: true
+    running: root.callsWatched && root.callsView.ticking === true && window.visible
+    onTriggered: backendBridge.requestLatest("call_cards", {})
   }
 
   Component.onCompleted: {
@@ -1254,6 +1314,13 @@ ShellRoot {
             ferryTheme: theme
             status: root.backendStatus
           }
+          QuickshellPluginGlances {
+            objectName: "pluginGlances"
+            ferryTheme: theme
+            Layout.maximumWidth: theme.scaled(260)
+            visible: root.pluginCardsWatched && summary !== ""
+            view: root.pluginCards
+          }
           Rectangle {
             implicitWidth: theme.scaled(8)
             implicitHeight: implicitWidth
@@ -1267,6 +1334,15 @@ ShellRoot {
               : root.recovery.attention ? "iPhone offline" : "Connecting"
             color: theme.windowText
           }
+        }
+
+        QuickshellCalls {
+          objectName: "calls"
+          ferryTheme: theme
+          Layout.fillWidth: true
+          view: root.callsView
+          onAnswerRequested: callId => backendBridge.request("answer_call", {call_id: callId})
+          onHangupRequested: callId => backendBridge.request("hangup_call", {call_id: callId})
         }
 
         QuickshellNowPlaying {
@@ -2458,9 +2534,7 @@ ShellRoot {
         }
       }
 
-      // Every call is confirmed first, as in the other clients. The panel
-      // has no calls view: the running call stays on the iPhone and in the
-      // other BlueFerry clients.
+      // Confirm before dialing, as in the other clients.
       Popup {
         id: dialConfirmPopup
         objectName: "dialConfirmPopup"

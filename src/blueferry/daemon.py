@@ -111,6 +111,7 @@ from blueferry.phone_audio_preference import PhoneAudioPreference
 from blueferry.phone_audio_route import PhoneAudioRoute, ResumePlayback
 from blueferry.phone_audio_settings import PhoneAudioSettings
 from blueferry.phone_battery import BatteryWarningSettings, PhoneBattery
+from blueferry.plugin_battery import SOURCE_PLUGIN, PluginPhoneBattery
 from blueferry.plugin_notify import PluginPopup, PluginPopups
 from blueferry.profile_reset import (
     ProfileResetController,
@@ -141,6 +142,7 @@ from blueferry.storage_preparation import PreparedStorage, prepare_storage
 from blueferry.storage_security import StorageSecurity
 from blueferry.tether import NetworkLinkWatch, TetherController, TetherSettings
 from blueferry.tether_backends import choose_backend
+from blueferry.usb_charging import SOURCE_USB, STATE_UNAVAILABLE, UsbChargingMonitor
 from blueferry.wireplumber_policy import LegacyPhoneAudioPolicy, PhoneAudioAutoConnectPolicy
 
 if TYPE_CHECKING:
@@ -266,6 +268,9 @@ class Daemon:
         # Popups from plugins with the notify capability; watched once the
         # sinks exist. Inert while no such plugin is installed and enabled.
         self.plugin_popups: PluginPopups | None = None
+        # A plugin with the ``battery`` capability (plugin API 1.7); started
+        # with the popups, on the daemon's own bus connection.
+        self.plugin_battery: PluginPhoneBattery | None = None
         self.listener: MapEventListener | None = None
         self.mns_watch: MnsWatch | None = None
         # Missed incoming messages, listed once per MAP/MNS connection while
@@ -480,6 +485,17 @@ class Daemon:
         # The phone's battery over LE (GATT Battery Service or BlueZ's
         # Battery1), independent of calls and HFP. Construction does no I/O.
         self.phone_battery = PhoneBattery(device_path, on_change=self._phone_status_changed)
+        # Opt-in: whether the phone charges while it is on this computer's
+        # USB (libimobiledevice). sysfs reads and tool runs stay on its worker.
+        self._usb_charging_worker = BackgroundWorker("blueferry-usb-charging", maximum=1)
+        self.usb_charging = UsbChargingMonitor(
+            enabled=config.USB_CHARGING_STATE,
+            mac=config.IPHONE_MAC,
+            submit=self._usb_charging_worker.submit,
+            schedule=GLib.timeout_add_seconds,
+            cancel=GLib.source_remove,
+            on_change=self._phone_status_changed,
+        )
         # Opt-in: one low-battery warning per discharge cycle.
         self.battery_warning = BatteryWarningSettings()
         self.low_battery = LowBatteryMonitor(config.PHONE_BATTERY_LOW_PERCENT)
@@ -837,7 +853,12 @@ class Daemon:
             self._bluez_version = version
 
     def _calls_changed(self) -> None:
-        self.call_audio.calls_changed(self.calls.in_call)
+        self.call_audio.calls_changed(
+            self.calls.in_call,
+            active=self.calls.has_active_call,
+            answered_here=self.calls.answered_here,
+            call_id=self.calls.active_call_id,
+        )
         self._emit_calls_changed()
 
     def _emit_calls_changed(self) -> None:
@@ -902,9 +923,15 @@ class Daemon:
         """GetStatus keys for the phone's battery, signal and network.
 
         The battery comes from LE (exact percent) whenever the phone is
-        connected and offers it, otherwise from oFono's HFP indicator
-        (20 % steps) while calls are on. Signal and network exist only
-        through HFP, so only while calls are on.
+        connected and offers it. Without it, the opt-in USB monitor's exact
+        level fills in while the phone is matched on the cable (source
+        ``usb``, even without a Bluetooth link), then a plugin's level
+        (source ``plugin``, capability ``battery``, counted as exact; the
+        plugin's name is ``phone_battery_plugin``), and only then oFono's
+        HFP indicator (20 % steps) while calls are on. A plugin's
+        "charging" or "fully charged" fills in only what USB does not
+        report. Signal and network exist only through HFP, so only while
+        calls are on.
         """
         bearers = self.bearers
         present = bool(
@@ -917,16 +944,44 @@ class Daemon:
             self._exact_battery_seen = True
         hfp = self.calls.phone_status if self.calls.enabled else PhoneStatus()
         fields = hfp.to_status()
+        usb_level = self.usb_charging.battery_percent if le_level is None else None
+        plugin = self.plugin_battery.reading if self.plugin_battery is not None else None
+        used_plugin = False
         if le_level is not None:
             fields["phone_battery_level"] = le_level
             fields["phone_battery_source"] = self.phone_battery.source
+        elif usb_level is not None:
+            fields["phone_battery_level"] = usb_level
+            fields["phone_battery_source"] = SOURCE_USB
+        elif plugin is not None and plugin.percent is not None:
+            fields["phone_battery_level"] = plugin.percent
+            fields["phone_battery_source"] = SOURCE_PLUGIN
+            used_plugin = True
         else:
             fields["phone_battery_source"] = (
                 SOURCE_HFP if fields["phone_battery_level"] is not None else None
             )
         fields["phone_battery_warning"] = self.battery_warning.enabled
         fields["phone_battery_warning_percent"] = self.low_battery.threshold
+        # Over USB, independent of the Bluetooth link.
+        fields.update(self.usb_charging.snapshot())
+        if plugin is not None:
+            # Only True or None from a plugin (see PluginBatteryReading).
+            for key, value in (
+                ("phone_battery_charging", plugin.charging),
+                ("phone_battery_full", plugin.full),
+            ):
+                if fields.get(key) is None and value is not None:
+                    fields[key] = value
+                    used_plugin = True
+        fields["phone_battery_plugin"] = plugin.plugin_name if used_plugin and plugin else None
         return fields
+
+    def _missing_feature_tools(self) -> frozenset[str]:
+        """Feature switches that run without the programs they need."""
+        if self.usb_charging.state == STATE_UNAVAILABLE:
+            return frozenset({"usb_charging_state"})
+        return frozenset()
 
     def _phone_status_changed(self) -> None:
         """Battery, signal or network may have changed: warn, then publish."""
@@ -950,8 +1005,21 @@ class Daemon:
             # The LE level dropped out while HFP remains: an exact 23 % must
             # not read as the 20 % step and warn. Treat it as unknown, which
             # neither fires nor re-arms, until the exact level returns.
+            # The USB level does not count as "seen": an unplugged cable
+            # does not come back by itself, and muting the steps would
+            # silence the warning for the rest of the connection. A
+            # plugin's level does not count either, for the same reason.
             percent = None
-        due = self.low_battery.observe(percent, enabled=self.battery_warning.enabled)
+        # On this computer's cable and charging (or full), or charging (or
+        # full) by a plugin's word: no warning, but a level above the re-arm
+        # mark still re-arms.
+        charging = (
+            fields.get("phone_battery_charging") is True
+            or fields.get("phone_battery_full") is True
+        )
+        due = self.low_battery.observe(
+            percent, enabled=self.battery_warning.enabled and not charging,
+        )
         if due and percent is not None and self.battery_warning.enabled:
             log.info("iPhone battery is low; showing a desktop warning")
             exact = fields.get("phone_battery_source") != SOURCE_HFP
@@ -1103,7 +1171,7 @@ class Daemon:
                 phone_audio=self.audio_preference,
                 notification_log=self.notification_log,
                 notification_content=config.SHOW_NOTIFICATION_CONTENT,
-                features=FeatureSettings(),
+                features=FeatureSettings(missing=self._missing_feature_tools),
                 contact_photos=self._contact_photos_enabled,
                 set_contact_photos=self._set_contact_photos,
                 set_otp_autocopy=self._set_otp_autocopy,
@@ -1615,10 +1683,12 @@ class Daemon:
         if self.notification_log is not None and self.notification_log not in self.events.sinks:
             self.events.sinks.append(self.notification_log)
         self._start_plugin_popups()
+        self._start_plugin_battery()
         # Optional calls only observe oFono; failures there never degrade
         # messaging, and a missing oFono is retried in the background.
         self.calls.start()
         self.phone_battery.start()
+        self.usb_charging.start()
         self.phone_audio_route.start()
         self.cover_art.start()
 
@@ -1652,6 +1722,24 @@ class Daemon:
             log.warning("plugin popups are unavailable without a session bus")
             return
         self.plugin_popups.start()
+
+    def _start_plugin_battery(self) -> None:
+        """Follow a plugin that reports the iPhone's battery (capability
+        ``battery``); inert without one."""
+        if self.plugin_battery is not None:
+            return
+        if self._bus_name is None:
+            log.warning("plugin battery needs the daemon's bus name; it stays off")
+            return
+        try:
+            self.plugin_battery = PluginPhoneBattery(
+                self._bus_name.get_bus(), on_change=self._phone_status_changed,
+                schedule=GLib.timeout_add_seconds, cancel=GLib.source_remove,
+            )
+        except Exception:
+            log.warning("plugin battery is unavailable without a session bus")
+            return
+        self.plugin_battery.start()
 
     def _plugin_popup_action(self, popup: PluginPopup) -> None:
         if self.plugin_popups is not None:
@@ -2365,6 +2453,8 @@ class Daemon:
         self.call_audio.stop()
         self._call_audio_worker.close()
         self.phone_battery.stop()
+        self.usb_charging.stop()
+        self._usb_charging_worker.close()
         self.audio_preference.stop()
         self.phone_audio_route.stop()
         self.cover_art.stop()
@@ -2414,6 +2504,8 @@ class Daemon:
         self.solicitation.stop()
         if self.plugin_popups is not None:
             self.plugin_popups.stop()
+        if self.plugin_battery is not None:
+            self.plugin_battery.stop()
         self.events.stop()
         self._clear_photo_files()
         if self._sleep_match is not None:

@@ -2,15 +2,16 @@
 
 The Qt card, ``blueferry cards`` and ``blueferry send`` build the same
 things from these helpers: the "From Plugins" card section (capability
-``card``), the "Send to…" targets (capability ``share``) and the outcome of
-an action. Functions marked *blocking* call plugins over D-Bus with
-timeouts and belong on a worker thread or in the CLI. They never raise for a
-misbehaving plugin: a crash, a timeout or broken JSON becomes a dimmed hint
-on that plugin's section. Everything returned is plain text.
+``card``), the glance chips in the phone header (ApiVersion 1.7), the
+"Send to…" targets (capability ``share``) and the outcome of an action.
+Functions marked *blocking* call plugins over D-Bus with timeouts and
+belong on a worker thread or in the CLI. They never raise for a misbehaving
+plugin: a crash, a timeout or broken JSON becomes a dimmed hint on that
+plugin's section. Everything returned is plain text.
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from blueferry import __version__
@@ -18,13 +19,18 @@ from blueferry.i18n import _
 from blueferry.plugin_api import CAPABILITY_CARD, CAPABILITY_SHARE
 from blueferry.plugin_api.client import PluginClient, PluginError, plain_text
 from blueferry.plugin_api.manifest import Discovery, PluginManifest, discover
-from blueferry.plugin_api.surfaces import Action, CardItem, valid_id
-from blueferry.plugin_prefs import disabled_plugins
+from blueferry.plugin_api.surfaces import Action, CardItem, glance_items, valid_id
+from blueferry.plugin_prefs import disabled_plugins, display_order
 from blueferry.text_safety import control_text
 
 ClientFactory = Callable[[PluginManifest], PluginClient]
 # How many plugins the card asks; more are listed as one skipped line.
 MAX_CARD_PLUGINS = 8
+# Glance chips in the phone header across all plugins (ApiVersion 1.7); one
+# plugin gets at most plugin_api.surfaces.MAX_GLANCES_PER_PLUGIN of them.
+MAX_GLANCE_CHIPS = 4
+# Text-only clients name each glance by its item title, cut to this length.
+GLANCE_TITLE_CHARS = 24
 
 
 def surface_plugins(
@@ -32,10 +38,12 @@ def surface_plugins(
     found: Discovery | None = None,
     disabled: frozenset[str] | None = None,
 ) -> list[PluginManifest]:
-    """Enabled plugins with ``capability``; only manifest files are read."""
+    """Enabled plugins with ``capability`` by name (:func:`display_order`);
+    only manifest files are read."""
     found = found if found is not None else discover(blueferry_version=__version__)
     disabled = disabled if disabled is not None else disabled_plugins()
-    return [plugin for plugin in found.with_capability(capability) if plugin.id not in disabled]
+    return display_order(
+        plugin for plugin in found.with_capability(capability) if plugin.id not in disabled)
 
 
 def card_bus_names() -> list[str]:
@@ -150,6 +158,51 @@ def card_rows(cards: Iterable[PluginCard]) -> list[dict[str, object]]:
         }
         for card in cards
     ]
+
+
+def glance_rows(cards: Iterable[PluginCard]) -> list[dict[str, str]]:
+    """The phone header's glance chips (ApiVersion 1.7), in card order.
+
+    One per card item with a ``glance``: at most two per plugin and
+    :data:`MAX_GLANCE_CHIPS` in all, only from plugins that answered (a
+    disabled plugin is not in ``cards`` at all). ``text`` is the glance for
+    a plain-text label next to ``icon``. ``title`` names the chip
+    (``accessibleName`` adds the glance for screen readers); the tooltip is
+    the title with the subtitle on a second line, as ``tooltipPlain`` for
+    plain-text tooltips (GTK) and escaped as ``tooltip`` for Qt, whose
+    tooltips detect rich text. The text is the user's local data: show it,
+    never log it.
+    """
+    rows: list[dict[str, str]] = []
+    for card in cards:
+        if not card.ok or not card.plugin_id:
+            continue
+        for item in glance_items(card.items):
+            if len(rows) == MAX_GLANCE_CHIPS:
+                return rows
+            glance = item.glance or ""
+            tooltip = "\n".join(part for part in (item.title, item.subtitle) if part)
+            rows.append({
+                "pluginId": card.plugin_id, "itemId": item.id,
+                "icon": item.icon or "preferences-plugin", "text": glance,
+                "title": item.title,
+                "accessibleName": _("{title}: {glance}").format(title=item.title, glance=glance),
+                "tooltip": control_text(tooltip), "tooltipPlain": tooltip,
+            })
+    return rows
+
+
+def glance_summary(glances: Iterable[Mapping[str, object]]) -> str:
+    """One plain line for clients without icons (terminal, Quickshell):
+    ``"<title> <glance>"`` per chip of :func:`glance_rows`, titles cut to
+    :data:`GLANCE_TITLE_CHARS`, joined by " · "."""
+    parts = []
+    for glance in glances:
+        title = str(glance.get("title") or "")
+        if len(title) > GLANCE_TITLE_CHARS:
+            title = title[:GLANCE_TITLE_CHARS - 1].rstrip() + "…"
+        parts.append(" ".join(part for part in (title, str(glance.get("text") or "")) if part))
+    return " · ".join(part for part in parts if part)
 
 
 @dataclass(frozen=True, slots=True)

@@ -13,6 +13,7 @@ import re
 import signal
 import sys
 import threading
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import asdict
 from pathlib import Path
@@ -30,6 +31,7 @@ from blueferry import (
     phone_overview,
     quick_reply_view,
     search_view,
+    usb_charging_view,
 )
 from blueferry.backend_lifecycle import restart_backend
 from blueferry.bus import get_session_bus
@@ -43,8 +45,10 @@ from blueferry.client_activation import record_client_use
 from blueferry.config import FEATURE_SWITCHES
 from blueferry.contact_photos import image_type, valid_photo
 from blueferry.i18n import _
+from blueferry.models import CallsSnapshot
 from blueferry.phone_audio_view import phone_audio
 from blueferry.plugin_card_watch import CardChangeWatcher
+from blueferry.plugin_surfaces import glance_summary
 from blueferry.plugin_surfaces_model import PluginSurfacesModel
 from blueferry.protocol import BUS_NAME, EVENTS_IFACE, OBJECT_PATH, TETHER_IFACE
 from blueferry.reconnect_view import ManualReconnect, reconnect_view
@@ -424,6 +428,37 @@ def _volume_controls(snapshot: object, visible: bool) -> dict[str, Any]:
     }
 
 
+def calls_reply(snapshot: CallsSnapshot | None, now: float) -> dict[str, Any]:
+    """The running calls as the panel's call card shows them.
+
+    The wording comes from ``phone_link_view.call_card`` like in the other
+    clients, so the duration (``subtitle``) is formatted here and the shell
+    only asks again once a second while ``ticking``. Rows are a plain array
+    (see ``features_reply``). ``audio_hint`` is the shared call audio line,
+    empty without one. Caller names and numbers stay in this local reply.
+    """
+    rows: list[dict[str, Any]] = []
+    for call in snapshot.calls if snapshot is not None else ():
+        card = phone_link_view.call_card(call.to_dict(), now)
+        rows.append({
+            "call_id": call.call_id,
+            "title": str(card["title"]),
+            "subtitle": str(card["subtitle"]),
+            "ringing": card["ringing"] is True,
+            "active": card["active"] is True,
+            "answer": str(card["answer"]),
+            "hangup": str(card["hangup"]),
+        })
+    audio = snapshot.audio if snapshot is not None else None
+    hint = str(call_audio_view.call_audio(audio)["hint"]) if audio is not None and rows else ""
+    return {
+        "visible": bool(rows),
+        "ticking": any(row["active"] for row in rows),
+        "calls": rows,
+        "audio_hint": hint,
+    }
+
+
 class _InlineRunner:
     """The shared client models' ``TaskRunner`` inside a request worker.
 
@@ -472,6 +507,8 @@ def plugin_cards_reply(state: Mapping[str, Any]) -> dict[str, Any]:
     (``sendTo``) needs a file picker the panel does not have, so it is left
     out and ``sendHidden`` says so. Labels are the raw plugin text for the
     panel's plain-text buttons; nothing else of a card is passed.
+    ``glanceSummary`` is the plugins' glances (ApiVersion 1.7) as one plain
+    line for the header, which shows no icons.
     """
     cards = []
     hidden = False
@@ -496,6 +533,7 @@ def plugin_cards_reply(state: Mapping[str, Any]) -> dict[str, Any]:
         "message": str(state.get("message") or ""),
         "messageOk": state.get("messageOk") is not False,
         "sendHidden": hidden,
+        "glanceSummary": glance_summary(state.get("glances") or []),
         "sendHint": _("Buttons that send files are in the other BlueFerry clients and "
                       "blueferry send.") if hidden else "",
     }
@@ -530,6 +568,13 @@ class QuickshellBridge:
         # so the workers edit it one at a time: each read-modify-write
         # reads GetStatus right before it writes.
         self._quick_replies_lock = threading.Lock()
+        # The last ListCalls, so the once-a-second duration needs no D-Bus
+        # call; read again on CallsChanged and after each call action.
+        self._calls_lock = threading.Lock()
+        self._calls_generation = 0
+        self._calls_revision = 0
+        self._calls_snapshot: CallsSnapshot | None = None
+        self._clock: Callable[[], float] = time.time
         # SetNotificationAppMuted takes an app ID, the panel sends a row
         # index: each toggle rereads the list right before it writes, one
         # worker at a time, so a reordered list cannot hit the wrong app.
@@ -743,6 +788,39 @@ class QuickshellBridge:
                 raise RequestError("index is out of range")
             return self._saved_quick_replies(quick_reply_view.with_removed(current, index))
 
+    def _refresh_calls(self) -> dict[str, Any]:
+        # Actions and CallsChanged can read on different workers. Only the
+        # newest read may publish, without holding the lock across D-Bus.
+        with self._calls_lock:
+            self._calls_generation += 1
+            generation = self._calls_generation
+        try:
+            snapshot: CallsSnapshot | None = self.client.calls()
+        except BackendError:
+            # Calls off, oFono missing or an older daemon: no card. The
+            # settings page explains why calls are unavailable.
+            snapshot = None
+        with self._calls_lock:
+            if generation == self._calls_generation:
+                self._calls_snapshot = snapshot
+        return self._call_cards()
+
+    def _call_cards(self) -> dict[str, Any]:
+        with self._calls_lock:
+            snapshot = self._calls_snapshot
+            # A tick can also finish formatting after a newer reply was sent.
+            self._calls_revision += 1
+            revision = self._calls_revision
+        return {"revision": revision, **calls_reply(snapshot, self._clock())}
+
+    def _call_action(self, action: Callable[[str], None], call_id: str) -> dict[str, Any]:
+        try:
+            action(call_id)
+        finally:
+            # Also after a failure: the call may already be gone.
+            reply = self._refresh_calls()
+        return reply
+
     def _plugin_surfaces(self) -> PluginSurfacesModel:
         if self._surfaces is None:
             self._surfaces = self._surfaces_factory(
@@ -813,6 +891,9 @@ class QuickshellBridge:
             if "phone_reconnect_state" in status:
                 # Older daemons cannot reconnect on request: no row.
                 status["reconnect_view"] = self._reconnect_view(status)
+            if "phone_usb_charging" in status:
+                # The charging word and the switch wording, shared.
+                status["usb_charging_view"] = usb_charging_view.view(status)
             return status | self.host_info()
         if method == "threads":
             limit = args.get("limit", 200)
@@ -913,6 +994,14 @@ class QuickshellBridge:
             if direction not in call_audio_view.DIRECTIONS:
                 raise RequestError("direction must be output or input")
             return self.client.set_call_audio_device(direction, _text(args, "name"))
+        if method == "calls":
+            return self._refresh_calls()
+        if method == "call_cards":
+            return self._call_cards()
+        if method == "answer_call":
+            return self._call_action(self.client.answer_call, _text(args, "call_id"))
+        if method == "hangup_call":
+            return self._call_action(self.client.hangup_call, _text(args, "call_id"))
         if method == "quick_replies":
             # The saved decline replies with their wording; the panel has no
             # gettext and no call view, so it only edits the list.
@@ -1147,6 +1236,12 @@ def _install_signal_receivers(bridge: QuickshellBridge) -> list[object]:
         bus.add_signal_receiver(
             lambda: bridge.emit_event("notifications-changed"),
             signal_name="NotificationsChanged",
+            **common,
+        ),
+        # Content-free; the shell rereads the calls with "calls".
+        bus.add_signal_receiver(
+            lambda: bridge.emit_event("calls-changed"),
+            signal_name="CallsChanged",
             **common,
         ),
         # Content-free; the shell searches again while its search is shown.

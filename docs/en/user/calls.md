@@ -40,8 +40,10 @@ flowchart LR
   tones: each dial pad key and each 0-9, `*`, `#` typed outside a text
   field is sent at once and shown as "Sent: …"; a keypad-tone field with
   **Send Tones** takes whole sequences such as a PIN), the terminal client a calls panel (`c`: answer, hold/resume, hang up, keypad tones, contact
-  suggestions), and the CLI a `calls` command group. While a call is
-  answered, the cards, the panel and `blueferry calls` show how long it has
+  suggestions), the Quickshell panel a compact card above the conversations
+  (caller, state or duration, **Answer** while it rings, **Hang Up** or
+  **Decline**), and the CLI a `calls` command group. While a call is
+  answered, the cards, the panels and `blueferry calls` show how long it has
   run (`2:05`, from one hour on `1:02:05`), counted from the moment it was
   answered here or on the iPhone (or the other side picked up), not from
   the first ring. The desktop notification only names the start time:
@@ -115,6 +117,13 @@ While calls are on and the iPhone is connected, its hands-free link stays
 up with this computer: calls ring here and, once answered here, their audio
 plays here. Turning calls off (or quitting the backend) releases that link
 again, so call audio goes back to the phone.
+
+Answering on the computer normally sends call audio here. If BlueFerry
+detects no local audio after about 8 seconds, the speaker and microphone
+rows show **No local audio**. BlueFerry cannot tell which device is playing
+the call. To hear it here, choose this computer under **Audio** on the
+iPhone's call screen. The device names appear when BlueFerry detects the
+audio streams.
 
 `blueferry calls` should then show `ready` while the iPhone is connected.
 

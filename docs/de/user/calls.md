@@ -48,8 +48,11 @@ flowchart LR
   „Sent: …“; ein Feld für Tastentöne mit **Send Tones** nimmt ganze Folgen
   wie eine PIN), der
   Terminal-Client ein Anruf-Panel (`c`: annehmen, halten/fortsetzen, auflegen, Tastentöne,
-  Kontaktvorschläge) und die CLI die Befehlsgruppe `calls`. Läuft ein
-  angenommener Anruf, zeigen die Karten, das Panel und `blueferry calls`
+  Kontaktvorschläge), das Quickshell-Panel eine kompakte Karte über den
+  Unterhaltungen (Anrufer, Zustand oder Dauer, **Answer** solange es
+  klingelt, **Hang Up** oder **Decline**) und die CLI die Befehlsgruppe
+  `calls`. Läuft ein
+  angenommener Anruf, zeigen die Karten, die Panels und `blueferry calls`
   seine Dauer (`2:05`, ab einer Stunde `1:02:05`), gezählt ab dem Annehmen
   hier oder am iPhone (oder sobald die Gegenseite abnimmt), nicht ab dem
   ersten Klingeln. Die Desktop-Mitteilung nennt nur die Startzeit: Würde sie
@@ -128,6 +131,13 @@ Freisprech-Verbindung zu diesem Computer bestehen: Anrufe klingeln hier und
 laufen, wenn du sie hier annimmst, auch hier über Lautsprecher und Mikrofon.
 Schaltest du Anrufe aus (oder beendest das Backend), gibt BlueFerry diese
 Verbindung wieder frei, und das Gesprächsaudio geht zurück aufs Telefon.
+
+Wenn du einen Anruf am Computer annimmst, hörst du ihn normalerweise hier.
+Erkennt BlueFerry nach etwa 8 Sekunden keine lokalen Audiostreams, steht
+bei Lautsprecher und Mikrofon **No local audio**. BlueFerry kann nicht
+feststellen, welches Gerät den Ton wiedergibt. Wähle auf dem Anrufbildschirm
+des iPhones unter **Audio** diesen Computer. Sobald BlueFerry die Audiostreams
+erkennt, erscheinen die Gerätenamen.
 
 `blueferry calls` sollte dann `ready` zeigen, solange das iPhone verbunden
 ist.
