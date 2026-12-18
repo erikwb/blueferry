@@ -12,7 +12,6 @@ HEALTHY_SECONDS = 180
 # stream of LE disconnects, taking every other Bluetooth device down with
 # them. From the second filled window on, rest the budget for a long time,
 # doubling up to a ceiling, until the link has stayed healthy for a while.
-ESCALATE_AFTER_WINDOWS = 2
 ESCALATED_REST_SECONDS = 1800
 MAX_ESCALATED_REST_SECONDS = 7200
 ESCALATION_FORGIVE_SECONDS = 900
@@ -25,7 +24,8 @@ class LeRecoveryBudget:
         self._next = 0.0
         self._healthy_since: float | None = None
         self._last_health_check: float | None = None
-        self._filled_windows = 0
+        self._last_fill: float | None = None
+        self._rest_seconds = 0
 
     def take(self) -> bool:
         now = self._clock()
@@ -35,13 +35,18 @@ class LeRecoveryBudget:
             return False
         self._attempts.append(now)
         self._next = now + min(30 * 2 ** (len(self._attempts) - 1), 300)
-        if len(self._attempts) >= MAX_ATTEMPTS:
-            self._filled_windows += 1
-            if self._filled_windows >= ESCALATE_AFTER_WINDOWS:
-                rest = ESCALATED_REST_SECONDS * 2 ** (
-                    self._filled_windows - ESCALATE_AFTER_WINDOWS
+        # Keep the rolling limit, but count each attempt toward escalation
+        # only once. Replacing one expired entry is not a second full batch.
+        if len(self._attempts) == MAX_ATTEMPTS and (
+            self._last_fill is None or self._attempts[0] > self._last_fill
+        ):
+            if self._last_fill is not None:
+                self._rest_seconds = min(
+                    max(ESCALATED_REST_SECONDS, 2 * self._rest_seconds),
+                    MAX_ESCALATED_REST_SECONDS,
                 )
-                self._next = now + min(rest, MAX_ESCALATED_REST_SECONDS)
+                self._next = now + self._rest_seconds
+            self._last_fill = now
         self._healthy_since = None
         return True
 
@@ -59,4 +64,5 @@ class LeRecoveryBudget:
             self._attempts.clear()
             self._next = 0.0
         if now - self._healthy_since >= ESCALATION_FORGIVE_SECONDS:
-            self._filled_windows = 0
+            self._last_fill = None
+            self._rest_seconds = 0

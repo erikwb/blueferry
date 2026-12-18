@@ -48,27 +48,31 @@ def test_old_proof_and_missing_observations_do_not_forgive_budget():
     assert not budget.take()
 
 
+def _fill(budget, clock, start):
+    for offset in (0, 30, 90, 210):
+        clock[0] = start + offset
+        assert budget.take()
+    return clock[0]
+
+
 def test_repeatedly_filled_windows_escalate_to_a_long_rest():
     clock = [0.0]
     budget = LeRecoveryBudget(lambda: clock[0])
 
-    def fill(start):
-        for offset in (0, 30, 90, 210):
-            clock[0] = start + offset
-            assert budget.take()
-        return start + 210
-
-    last = fill(0)  # First filled window: the ordinary 600 s window applies.
-    last = fill(last + 600)  # Second filled window: rest for 30 minutes.
-    for clock[0] in (last + 600, last + 1799):  # noqa: B007 - injected clock
+    last = _fill(budget, clock, 0)  # First filled window: the ordinary 600 s window applies.
+    last = _fill(budget, clock, last + 600)  # Second filled window: rest for 30 minutes.
+    for clock[0] in (last + 600, last + 1799):
         assert not budget.take()
     clock[0] = last + 1800
-    last = fill(clock[0])  # Third: the rest doubles to an hour.
+    last = _fill(budget, clock, clock[0])  # Third: the rest doubles to an hour.
     clock[0] = last + 3599
     assert not budget.take()
     clock[0] = last + 3600
-    last = fill(clock[0])
-    clock[0] = last + 7200  # Capped at two hours.
+    last = _fill(budget, clock, clock[0])
+    clock[0] = last + 7199
+    assert not budget.take()
+    last = _fill(budget, clock, last + 7200)
+    clock[0] = last + 7200  # Capped at two hours even on the fifth fill.
     assert budget.take()
 
 
@@ -76,14 +80,9 @@ def test_short_health_lifts_the_window_but_not_the_escalation():
     clock = [0.0]
     budget = LeRecoveryBudget(lambda: clock[0])
 
-    def fill(start):
-        for offset in (0, 30, 90, 210):
-            clock[0] = start + offset
-            assert budget.take()
-        return start + 210
-
-    last = fill(fill(0) + 600)
-    for clock[0] in (last + 10, last + 90, last + 170, last + 190):  # noqa: B007
+    first = _fill(budget, clock, 0)
+    last = _fill(budget, clock, first + 600)
+    for clock[0] in (last + 10, last + 90, last + 170, last + 190):
         budget.observe_health(True, clock[0])
     assert budget.take()  # 180 s of health refunds the window as before...
     for offset in (30, 90, 210):
@@ -97,18 +96,32 @@ def test_sustained_health_forgives_the_escalation():
     clock = [0.0]
     budget = LeRecoveryBudget(lambda: clock[0])
 
-    def fill(start):
-        for offset in (0, 30, 90, 210):
-            clock[0] = start + offset
-            assert budget.take()
-        return start + 210
-
-    last = fill(fill(0) + 600)
+    first = _fill(budget, clock, 0)
+    last = _fill(budget, clock, first + 600)
     t = last
     while t <= last + 1000:
         clock[0] = t
         budget.observe_health(True, t)
         t += 60
-    fill(clock[0])  # Escalation forgiven: this filled window counts as the first.
+    _fill(budget, clock, clock[0])  # Escalation forgiven: this filled window counts as the first.
     clock[0] += 600
+    assert budget.take()
+
+
+def test_overlapping_windows_do_not_count_the_same_recovery_twice():
+    clock = [0.0]
+    budget = LeRecoveryBudget(lambda: clock[0])
+    for clock[0] in (0, 30, 90, 210):
+        assert budget.take()
+    # At 601 only the first attempt expired. The other three already
+    # counted toward the first full window. Keep the normal 240 s delay.
+    clock[0] = 601
+    assert budget.take()
+    clock[0] = 840
+    assert not budget.take()
+    for clock[0] in (841, 901, 1021):
+        assert budget.take()
+    clock[0] = 1021 + 1799
+    assert not budget.take()
+    clock[0] += 1
     assert budget.take()
