@@ -1056,7 +1056,7 @@ Rectangle {
         }
         // Speaker and microphone for calls; only while calls are on and the
         // daemon reports the saved choices. Rows and wording come from the
-        // bridge (call_audio_view); the panel has no running-call view.
+        // bridge (call_audio_view); the call card switches the running call.
         FerrySectionLabel {
           ferryTheme: root.theme
           visible: root.callAudioShown

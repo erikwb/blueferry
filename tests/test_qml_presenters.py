@@ -7454,6 +7454,183 @@ def test_quickshell_call_card_renders_the_bridge_view(qml_engine) -> None:
         QGuiApplication.processEvents()
 
 
+def _quickshell_call_card(qml_engine):
+    """The call card in a shown window; keep both references for the test."""
+    theme_component = _component(qml_engine, "data/quickshell/ThemePalette.qml")
+    theme = theme_component.create()
+    assert theme is not None, theme_component.errors()
+    theme.setParent(qml_engine)
+    component = _component(qml_engine, "data/quickshell/QuickshellCalls.qml")
+    card = component.createWithInitialProperties({"ferryTheme": theme})
+    assert card is not None, component.errors()
+    theme.setParent(card)
+    window = QQuickWindow()
+    window.resize(640, 320)
+    card.setParentItem(window.contentItem())
+    window.show()
+    QGuiApplication.processEvents()
+    return card, (window, component, theme_component)
+
+
+# Inert stand-ins for PipeWire node names and descriptions.
+_CALL_DEVICES = {
+    "outputs": [{"name": "speaker.desk", "description": "Desk Speaker", "default": True},
+                {"name": "speaker.headset", "description": "Headset"}],
+    "inputs": [{"name": "mic.desk", "description": "Desk Mic", "default": True},
+               {"name": "mic.cam", "description": "Camera Mic"}],
+}
+_ACTIVE_CALL = {"call_id": "voicecall01", "state": "active", "contact_name": "Kim",
+                "first_seen": "2026-10-26T09:59:50+00:00",
+                "active_since": "2026-10-26T10:00:00+00:00"}
+
+
+def _call_with_audio(**audio):
+    from blueferry.models import CallsSnapshot
+    from blueferry.quickshell_bridge import calls_reply
+
+    value = {
+        "state": "ready", "muted": False,
+        "output": {"stream": True, "description": "Headset", "selected": "speaker.headset"},
+        "input": {"stream": True, "description": "Desk Mic", "selected": ""},
+        **audio,
+    }
+    snapshot = CallsSnapshot.from_dict(
+        {"state": "ready", "calls": [_ACTIVE_CALL], "audio": value},
+    )
+    return calls_reply(snapshot, 1793008800.0 + 5, _CALL_DEVICES)
+
+
+def test_quickshell_call_card_switches_the_speaker_and_microphone_for_this_call(
+    qml_engine,
+) -> None:
+    card, _keep = _quickshell_call_card(qml_engine)
+    try:
+        card.setProperty("view", _call_with_audio())
+        QGuiApplication.processEvents()
+        speaker = _quickshell_items(card, "callAudioCombo_output")[0]
+        microphone = _quickshell_items(card, "callAudioCombo_input")[0]
+        assert speaker.property("visible") is True and microphone.property("visible") is True
+        # The device in use, and the picker with every choice, the chosen one selected.
+        assert _quickshell_items(card, "callAudioUsing_output")[0].property("text") == (
+            "In use: Headset"
+        )
+        assert _quickshell_items(card, "callAudioUsing_input")[0].property("text") == (
+            "In use: Desk Mic"
+        )
+        assert _quickshell_items(card, "callAudioLabel_output")[0].property("text") == "Speaker"
+        assert speaker.property("count") == 3
+        assert speaker.property("currentText") == "Headset"
+        assert microphone.property("count") == 3
+        assert microphone.property("currentText") == "Same as system (Desk Mic)"
+        assert _quickshell_items(card, "callAudioHint")[0].property("visible") is False
+
+        chosen, wanted = [], []
+        card.audioDeviceRequested.connect(lambda direction, name: chosen.append((direction, name)))
+        card.audioDevicesWanted.connect(lambda: wanted.append(True))
+        QMetaObject.invokeMethod(microphone, "activated", Q_ARG(int, 2))
+        assert chosen == [("input", "mic.cam")]
+        # The picker follows the daemon, not the click, until the reread arrives.
+        assert microphone.property("currentText") == "Same as system (Desk Mic)"
+        [popup] = [child for child in speaker.findChildren(QObject)
+                   if child.metaObject().indexOfMethod("open()") >= 0]
+        assert QMetaObject.invokeMethod(popup, "open")
+        QGuiApplication.processEvents()
+        assert wanted == [True]
+        assert QMetaObject.invokeMethod(popup, "close")
+
+        # The once-a-second duration tick keeps the pickers in place.
+        card.setProperty("view", _call_with_audio())
+        QGuiApplication.processEvents()
+        assert _quickshell_items(card, "callAudioCombo_output")[0] is speaker
+
+        card.setProperty("busy", True)
+        QGuiApplication.processEvents()
+        assert speaker.property("enabled") is False
+    finally:
+        card.deleteLater()
+        QGuiApplication.processEvents()
+
+
+def _visible_mute_buttons(card) -> list:
+    return [item for item in _quickshell_items(card, "callMuteButton")
+            if item.property("visible") is True]
+
+
+def test_quickshell_call_card_mutes_this_call(qml_engine) -> None:
+    card, _keep = _quickshell_call_card(qml_engine)
+    try:
+        card.setProperty("view", _call_with_audio())
+        QGuiApplication.processEvents()
+        # One button, beside the microphone.
+        [mute] = _visible_mute_buttons(card)
+        assert mute.property("text") == "Mute"
+        requests = []
+        card.muteRequested.connect(requests.append)
+        assert QMetaObject.invokeMethod(mute, "clicked")
+        assert requests == [True]
+
+        card.setProperty("view", _call_with_audio(muted=True))
+        QGuiApplication.processEvents()
+        [mute] = _visible_mute_buttons(card)
+        assert mute.property("text") == "Unmute"
+        assert QMetaObject.invokeMethod(mute, "clicked")
+        assert requests == [True, False]
+
+        # No microphone stream yet: the daemon would refuse, so no button.
+        card.setProperty("view", _call_with_audio(
+            state="waiting", input={"stream": False}, output={"stream": False},
+        ))
+        QGuiApplication.processEvents()
+        assert _visible_mute_buttons(card) == []
+        hint = _quickshell_items(card, "callAudioHint")[0]
+        assert hint.property("visible") is True
+        assert hint.property("text") == "Waiting for the call audio…"
+    finally:
+        card.deleteLater()
+        QGuiApplication.processEvents()
+
+
+def test_quickshell_call_card_hides_the_audio_rows_without_the_audio_part(qml_engine) -> None:
+    from blueferry.models import CallsSnapshot
+    from blueferry.quickshell_bridge import calls_reply
+
+    card, _keep = _quickshell_call_card(qml_engine)
+    try:
+        # An older daemon: ListCalls has no audio part.
+        card.setProperty("view", calls_reply(
+            CallsSnapshot.from_dict({"state": "ready", "calls": [_ACTIVE_CALL]}),
+            1793008800.0 + 5, _CALL_DEVICES,
+        ))
+        QGuiApplication.processEvents()
+        assert card.property("visible") is True
+        for name in ("callAudioCombo_output", "callAudioCombo_input", "callMuteButton"):
+            assert all(item.property("visible") is False
+                       for item in _quickshell_items(card, name)), name
+        assert _quickshell_items(card, "callAudioRows")[0].property("visible") is False
+    finally:
+        card.deleteLater()
+        QGuiApplication.processEvents()
+
+
+def test_quickshell_wires_the_call_audio_requests() -> None:
+    shell = (ROOT / "data/quickshell/shell.qml").read_text()
+    card = shell[shell.index("QuickshellCalls {"):]
+    card = card[:card.index("QuickshellNowPlaying {")]
+    assert 'request("set_call_audio_device_for_call", {direction: direction, name: name})' in card
+    assert 'request("set_call_muted", {muted: muted})' in card
+    assert 'requestLatest("call_audio_devices", {})' in card
+    assert "busy: root.callAudioForCallBusy" in card
+    # Replies are the reread calls; a failure shows the bridge's own reread.
+    replies = shell[shell.index('method === "calls" || method === "call_cards"'):]
+    replies = replies[:replies.index("root.applyCalls(result)")]
+    for method in ("set_call_audio_device_for_call", "set_call_muted", "call_audio_devices"):
+        assert f'"{method}"' in replies, method
+    failed = shell[shell.index('"Could not change the microphone for this call."'):]
+    failed = failed[:failed.index("} else if")]
+    assert 'requestLatest("call_cards"' in failed and "refreshCalls" not in failed
+    assert shell.count("root.callAudioForCallBusy = false") >= 3  # reply, failure, disconnect
+
+
 def test_quickshell_ticks_the_call_duration_only_while_a_call_is_answered() -> None:
     shell = (ROOT / "data/quickshell/shell.qml").read_text()
     ticker = shell[shell.index('objectName: "callTicker"'):]
@@ -7703,7 +7880,9 @@ def test_quickshell_discards_late_media_after_status_loss(qml_engine) -> None:
         if (!nowPlaying.visible) throw new Error("fresh media was hidden");
         return JSON.stringify(calls);
     })()'''
-    assert _evaluate(qml_engine, script) == '["now_playing","calls","call_cards"]'
+    assert _evaluate(qml_engine, script) == (
+        '["now_playing","calls","call_cards","call_audio_devices"]'
+    )
 
 
 # ---- Quickshell settings parity (QS-1) ----------------------------------------
@@ -8327,6 +8506,17 @@ Item {
         backendBridge.response("calls", 11, {revision: 3, visible: false})
         backendBridge.response("answer_call", 9, {revision: 1, visible: true})
         backendBridge.response("call_cards", 10, {revision: 2, visible: true})
+        root.callAudioForCallBusy = true
+        backendBridge.response("set_call_muted", 8, {revision: 1, visible: true})
+        check(!root.callAudioForCallBusy, "late mute left the controls busy")
+        const lateAudio = {supported: true, rows: [{direction: "output", options: []}],
+                           mute: {supported: true}}
+        backendBridge.response("call_audio_devices", 7, {revision: 2, visible: true, audio: lateAudio})
+        root.callAudioForCallBusy = true
+        backendBridge.response("set_call_audio_device_for_call", 6,
+                               {revision: 1, visible: true, audio: lateAudio})
+        check(!root.callAudioForCallBusy, "late device switch left the controls busy")
+        check(root.callsView.audio === undefined, "late device reply restored the audio controls")
         check(!root.callsView.visible, "late reply restored an ended call")
         backendBridge.failure("", 0, "bridge restarted")
         backendBridge.response("status", 12, {daemon: true, calls_enabled: true, calls_audio_output: ""})

@@ -42,7 +42,7 @@ flowchart LR
   **Send Tones** takes whole sequences such as a PIN), the terminal client a calls panel (`c`: answer, hold/resume, hang up, keypad tones, contact
   suggestions), the Quickshell panel a compact card above the conversations
   (caller, state or duration, **Answer** while it rings, **Hang Up** or
-  **Decline**), and the CLI a `calls` command group. While a call is
+  **Decline**, the call's speaker and microphone with **Mute**), and the CLI a `calls` command group. While a call is
   answered, the cards, the panels and `blueferry calls` show how long it has
   run (`2:05`, from one hour on `1:02:05`), counted from the moment it was
   answered here or on the iPhone (or the other side picked up), not from

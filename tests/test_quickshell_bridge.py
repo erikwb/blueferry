@@ -1420,11 +1420,32 @@ def test_bridge_edits_the_replies_one_request_at_a_time() -> None:
 class CallsClient:
     """Calls1 for the panel's call card; counts ListCalls reads."""
 
-    def __init__(self, payload=None, *, error: str = "") -> None:
-        self.requests: list[tuple[str, str]] = []
+    def __init__(self, payload=None, *, error: str = "", devices=None) -> None:
+        self.requests: list[tuple[object, ...]] = []
         self.payload = payload or {"state": "ready", "calls": []}
         self.error = error
         self.list_reads = 0
+        self.devices = devices
+        self.device_reads = 0
+
+    def call_audio_devices(self):
+        from blueferry.client import BackendError
+
+        self.device_reads += 1
+        if self.devices is None:
+            raise BackendError("PipeWire is not readable")
+        return self.devices
+
+    def set_call_audio_device_for_call(self, direction, name):
+        self.requests.append(("set_call_audio_device_for_call", direction, name))
+        audio = self.payload["audio"]
+        self.payload = {**self.payload, "audio": {
+            **audio, direction: {**audio[direction], "selected": name},
+        }}
+
+    def set_call_muted(self, muted):
+        self.requests.append(("set_call_muted", muted))
+        self.payload = {**self.payload, "audio": {**self.payload["audio"], "muted": muted}}
 
     def calls(self):
         from blueferry.client import BackendError
@@ -1540,9 +1561,12 @@ def test_a_failed_call_action_still_rereads_the_calls() -> None:
 
 def test_calls_off_or_unavailable_show_no_card() -> None:
     bridge = QuickshellBridge(CallsClient(error="calls are disabled"))  # type: ignore[arg-type]
-    assert bridge.dispatch("calls", {}) == {
-        "revision": 1, "visible": False, "ticking": False, "calls": [], "audio_hint": "",
+    view = bridge.dispatch("calls", {})
+    assert view["revision"] == 1
+    assert {key: view[key] for key in ("visible", "ticking", "calls", "audio_hint")} == {
+        "visible": False, "ticking": False, "calls": [], "audio_hint": "",
     }
+    assert view["audio"]["supported"] is False and view["audio"]["rows"] == []
     assert bridge.dispatch("call_cards", {})["visible"] is False
 
 
@@ -1554,6 +1578,212 @@ def test_the_call_card_carries_the_shared_call_audio_hint() -> None:
     ], "audio": audio})
     bridge = QuickshellBridge(client)  # type: ignore[arg-type]
     assert bridge.dispatch("calls", {})["audio_hint"] == "Waiting for the call audio…"
+
+
+# Inert stand-ins for PipeWire node names and descriptions.
+_DEVICES = {
+    "outputs": [{"name": "speaker.desk", "description": "Desk Speaker", "default": True},
+                {"name": "speaker.headset", "description": "Headset"}],
+    "inputs": [{"name": "mic.desk", "description": "Desk Mic", "default": True}],
+}
+_ACTIVE = {**_RINGING, "state": "active", "active_since": "2026-10-26T10:00:00+00:00"}
+_READY_AUDIO = {
+    "state": "ready", "muted": False,
+    "output": {"stream": True, "description": "Desk Speaker", "selected": ""},
+    "input": {"stream": True, "description": "Desk Mic", "selected": ""},
+}
+
+
+def _audio_client(**extra):
+    payload = {"state": "ready", "calls": [_ACTIVE], "audio": _READY_AUDIO}
+    return CallsClient({**payload, **extra}, devices=_DEVICES)
+
+
+@pytest.mark.parametrize(("method", "args"), [
+    ("calls", {}),
+    ("set_call_audio_device_for_call", {"direction": "output", "name": "speaker.headset"}),
+    ("set_call_muted", {"muted": True}),
+])
+def test_late_device_lookup_cannot_restore_an_ended_call(monkeypatch, method, args) -> None:
+    # The reread after a device switch or mute holds its device lookup too.
+    client = _audio_client()
+    late, tick = _hang_up_during_read(monkeypatch, client, "call_audio_devices", method, args)
+    for view in (late, tick):
+        assert not view["audio"]["supported"]
+        assert not view["audio"]["rows"]
+        assert not view["audio"]["mute"]["supported"]
+    assert client.device_reads == 1
+
+
+def test_late_picker_reload_cannot_restore_an_ended_call(monkeypatch) -> None:
+    client = _audio_client()
+    bridge = QuickshellBridge(client)  # type: ignore[arg-type]
+    assert bridge.dispatch("calls", {})["audio"]["supported"]
+    captured = threading.Event()
+    release = threading.Event()
+    original = client.call_audio_devices
+
+    def held():
+        result = original()
+        captured.set()
+        assert release.wait(5)
+        return result
+
+    monkeypatch.setattr(client, "call_audio_devices", held)
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        pending = worker.submit(bridge.dispatch, "call_audio_devices", {})
+        try:
+            assert captured.wait(5)
+            client.payload = {"state": "ready", "calls": []}
+            ended = bridge.dispatch("calls", {})
+            assert not ended["visible"]
+        finally:
+            release.set()
+        late = pending.result(timeout=5)
+    tick = bridge.dispatch("call_cards", {})
+    assert ended["revision"] < late["revision"] < tick["revision"]
+    for view in (late, tick):
+        assert not view["visible"] and not view["calls"]
+        assert not view["audio"]["supported"] and not view["audio"]["rows"]
+    assert client.device_reads == 2
+
+
+@pytest.mark.parametrize(("method", "args"), [
+    ("calls", {}),
+    ("set_call_muted", {"muted": True}),
+    ("call_audio_devices", {}),
+])
+def test_late_device_lookup_cannot_replace_a_newer_device_list(
+    monkeypatch, method, args,
+) -> None:
+    # The call keeps running; the headset was unplugged while one lookup hung.
+    client = _audio_client()
+    bridge = QuickshellBridge(client)  # type: ignore[arg-type]
+    bridge.dispatch("calls", {})
+    captured = threading.Event()
+    release = threading.Event()
+    original = client.call_audio_devices
+
+    def held():
+        result = original()
+        if not captured.is_set():
+            captured.set()
+            assert release.wait(5)
+        return result
+
+    monkeypatch.setattr(client, "call_audio_devices", held)
+    unplugged = {**_DEVICES, "outputs": _DEVICES["outputs"][:1]}
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        pending = worker.submit(bridge.dispatch, method, args)
+        try:
+            assert captured.wait(5)
+            client.devices = unplugged
+            newer = bridge.dispatch("calls", {})
+        finally:
+            release.set()
+        late = pending.result(timeout=5)
+    tick = bridge.dispatch("call_cards", {})
+    assert newer["revision"] < late["revision"] < tick["revision"]
+    for view in (newer, late, tick):
+        assert view["visible"]
+        speaker = view["audio"]["rows"][0]
+        assert [option["value"] for option in speaker["options"]] == ["", "speaker.desk"]
+
+
+def test_the_call_card_carries_the_shared_call_audio_rows() -> None:
+    client = _audio_client()
+    bridge = QuickshellBridge(client)  # type: ignore[arg-type]
+
+    audio = bridge.dispatch("calls", {})["audio"]
+    assert audio["supported"] is True
+    assert audio["call_hint"] == "Applies to this call only."
+    speaker, microphone = audio["rows"]
+    assert speaker["direction"] == "output" and speaker["label"] == "Speaker"
+    assert speaker["using"] == "In use: Desk Speaker"
+    assert [option["label"] for option in speaker["options"]] == [
+        "Same as system (Desk Speaker)", "Desk Speaker", "Headset",
+    ]
+    assert speaker["index"] == 0
+    assert microphone["label"] == "Microphone" and microphone["using"] == "In use: Desk Mic"
+    assert audio["mute"] == {
+        "supported": True, "available": True, "muted": False, "label": "Mute",
+        "hint": "Mutes this computer's microphone for this call only.",
+    }
+    # The once-a-second tick formats the cached devices too.
+    assert bridge.dispatch("call_cards", {})["audio"] == audio
+    assert client.device_reads == 1
+
+
+def test_the_call_card_reads_no_devices_without_a_call_or_its_audio_part() -> None:
+    client = CallsClient({"state": "ready", "calls": [_ACTIVE]}, devices=_DEVICES)
+    bridge = QuickshellBridge(client)  # type: ignore[arg-type]
+    assert bridge.dispatch("calls", {})["audio"]["supported"] is False
+
+    client.payload = {"state": "ready", "calls": [], "audio": _READY_AUDIO}
+    assert bridge.dispatch("calls", {})["audio"]["supported"] is False
+    assert client.device_reads == 0
+
+
+def test_unreadable_devices_still_offer_the_system_choice() -> None:
+    client = _audio_client()
+    client.devices = None
+    bridge = QuickshellBridge(client)  # type: ignore[arg-type]
+
+    speaker = bridge.dispatch("calls", {})["audio"]["rows"][0]
+    assert speaker["options"] == [{"value": "", "label": "Same as system"}]
+    assert speaker["using"] == "In use: Desk Speaker"
+
+
+def test_opening_the_picker_rereads_only_the_devices() -> None:
+    client = _audio_client()
+    bridge = QuickshellBridge(client)  # type: ignore[arg-type]
+    bridge.dispatch("calls", {})
+    client.devices = {**_DEVICES, "inputs": [*_DEVICES["inputs"], {"name": "mic.cam"}]}
+
+    view = bridge.dispatch("call_audio_devices", {})
+    assert [option["value"] for option in view["audio"]["rows"][1]["options"]] == [
+        "", "mic.desk", "mic.cam",
+    ]
+    assert client.device_reads == 2 and client.list_reads == 1
+
+
+def test_switching_a_device_for_this_call_rereads_the_call() -> None:
+    client = _audio_client()
+    bridge = QuickshellBridge(client)  # type: ignore[arg-type]
+    bridge.dispatch("calls", {})
+
+    view = bridge.dispatch(
+        "set_call_audio_device_for_call", {"direction": "output", "name": "speaker.headset"},
+    )
+    assert client.requests == [("set_call_audio_device_for_call", "output", "speaker.headset")]
+    assert view["audio"]["rows"][0]["index"] == 2
+    assert client.list_reads == 2
+
+
+@pytest.mark.parametrize("args", [
+    {}, {"direction": "speaker", "name": "x"}, {"direction": "output"},
+    {"direction": "input", "name": 5},
+])
+def test_bridge_rejects_malformed_per_call_device_requests(args) -> None:
+    client = _audio_client()
+    bridge = QuickshellBridge(client)  # type: ignore[arg-type]
+
+    with pytest.raises(RequestError):
+        bridge.dispatch("set_call_audio_device_for_call", args)
+    assert client.requests == [] and client.list_reads == 0
+
+
+def test_muting_the_call_rereads_the_real_state() -> None:
+    client = _audio_client()
+    bridge = QuickshellBridge(client)  # type: ignore[arg-type]
+
+    view = bridge.dispatch("set_call_muted", {"muted": True})
+    assert client.requests == [("set_call_muted", True)]
+    assert view["audio"]["mute"]["muted"] is True
+    assert view["audio"]["mute"]["label"] == "Unmute"
+    with pytest.raises(RequestError):
+        bridge.dispatch("set_call_muted", {"muted": "yes"})
+    assert client.requests == [("set_call_muted", True)]
 
 
 def test_calls_changed_is_forwarded_as_a_content_free_event(monkeypatch) -> None:
