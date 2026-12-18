@@ -22,6 +22,7 @@ from blueferry.bus import (
     new_obex_profile_bus,
     obex,
 )
+from blueferry.connectivity import is_map_connection_refused
 from blueferry.errors import ObexError
 
 log = logging.getLogger(__name__)
@@ -90,7 +91,11 @@ def _create_session(target: str) -> ObexSession:
 class SessionManager:
     """Opens and tracks one MAP and one PBAP session for the daemon lifetime."""
 
-    def __init__(self, on_lost: Callable[[str], None] | None = None) -> None:
+    def __init__(
+        self, on_lost: Callable[[str], None] | None = None, *,
+        trace: Callable[[str], None] = lambda _event: None,
+    ) -> None:
+        self._trace = trace
         self.map: ObexSession | None = None
         self.pbap: ObexSession | None = None
         self._on_lost = on_lost
@@ -151,6 +156,8 @@ class SessionManager:
                 lost.append("PBAP")
                 self.pbap = None
         if lost and not self._closing:
+            for profile in lost:
+                self._trace(f"{profile.lower()}_lost")
             self._notify_lost("/".join(lost) + " session disappeared")
 
     def _on_name_owner_changed(self, _name, old_owner, new_owner) -> None:
@@ -163,6 +170,7 @@ class SessionManager:
             self.map = None
             self.pbap = None
         if lost and not self._closing:
+            self._trace("obex_exited")
             self._notify_lost("obexd exited")
 
     def _publish(self, attribute: str, session: ObexSession) -> bool:
@@ -209,21 +217,26 @@ class SessionManager:
             for target, attribute in (("MAP", "map"), ("PBAP", "pbap")):
                 if getattr(self, attribute) is not None:
                     continue
+                self._trace(f"{attribute}_open_start")
                 try:
                     session = _create_session(target)
                 except Exception as error:
+                    category = "forbidden" if is_forbidden(error) else "failed"
                     with self._publish_lock:
-                        self._open_failures[attribute] = (
-                            "forbidden" if is_forbidden(error) else "failed"
-                        )
+                        self._open_failures[attribute] = category
+                    if is_map_connection_refused(error):
+                        category = "refused"
+                    self._trace(f"{attribute}_open_{category}")
                     failures.append(error)
                     continue
                 if not self._publish(attribute, session):
+                    self._trace(f"{attribute}_open_failed")
                     close_obex_profile_bus(target)
                     failures.append(SessionError(
                         f"{target} session disappeared while opening"
                     ))
                     continue
+                self._trace(f"{attribute}_open_ok")
                 log.info("%s session: %s", target, session.path)
         finally:
             with self._publish_lock:

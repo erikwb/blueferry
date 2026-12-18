@@ -3015,13 +3015,15 @@ def test_mns_registration_observes_selected_adapter_after_activation(monkeypatch
     monkeypatch.setattr(pair_setup.dbus, "Interface", lambda obj, _: obj)
     monkeypatch.setattr(pair_setup, "_dispatching_wait", dispatch)
     monkeypatch.setattr(pair_setup, "_check_mns_registration", _REAL_CHECK_MNS)
+    monkeypatch.setattr(pair_setup.mns_sdp, "inspect_mns", lambda: {"state": "unavailable"})
     monkeypatch.setattr(pair_setup, "_activate_obex_mns", lambda: calls.append("ping"))
     monkeypatch.setattr(bluez_setup, "prepare_classic", lambda **kwargs: True)
     pair_setup._prepare_classic_transport("hci2", attempt)
     assert calls[:3] == ["ping", ("org.bluez", "/org/bluez/hci2"), "probe"]
-    assert [row["event"] for row in attempt["timeline"]][-2:] == [
-        "obex_activated", f"obex_mns_{result}",
+    assert [row["event"] for row in attempt["timeline"]][-3:] == [
+        "obex_activated", f"obex_mns_{result}", "mns_sdp_checked",
     ]
+    assert attempt["mns_sdp"] == {"state": "unavailable"}
 
 
 def test_pairing_outcome_steps_only_cover_missing_profiles():

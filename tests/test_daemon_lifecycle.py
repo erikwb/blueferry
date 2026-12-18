@@ -855,6 +855,7 @@ def test_mns_loss_reconnects_map_once_per_outage():
     reconnects = []
     backfills = []
     instance = daemon.Daemon.__new__(daemon.Daemon)
+    instance.pairing_trace = daemon.PairingTrace()
     instance.profiles = SimpleNamespace(reconnect=reconnects.append)
     instance.backfill = SimpleNamespace(request=backfills.append)
     instance._mns_reconnect_spent = False

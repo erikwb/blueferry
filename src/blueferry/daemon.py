@@ -106,6 +106,7 @@ from blueferry.obex.worker import ObexWorker
 from blueferry.otp_context import OtpMetadata
 from blueferry.otp_settings import OtpSettings
 from blueferry.pair_setup import bond_status
+from blueferry.pairing_trace import PairingTrace
 from blueferry.phone_audio_preference import PhoneAudioPreference
 from blueferry.phone_audio_route import PhoneAudioRoute, ResumePlayback
 from blueferry.phone_audio_settings import PhoneAudioSettings
@@ -189,7 +190,8 @@ def _in_background(target: Callable[[], None], name: str) -> None:
 
 class Daemon:
     def __init__(self) -> None:
-        self.sessions = SessionManager()
+        self.pairing_trace = PairingTrace()
+        self.sessions = SessionManager(trace=self.pairing_trace.mark)
         self.obex_worker = ObexWorker()
         self.read_receipts = ReadReceiptQueue(
             self.sessions,
@@ -566,6 +568,7 @@ class Daemon:
             self.sessions,
             self.obex_worker,
             self.connectivity,
+            trace=self.pairing_trace.mark,
             on_ready=self._post_sessions_setup,
             on_lost=self._profiles_lost,
             on_status=self._emit_status,
@@ -1605,6 +1608,7 @@ class Daemon:
         if config.ANCS_ENABLED and self.ancs is None:
             candidate = AncsClient(
                 device_path,
+                trace=self.pairing_trace.mark,
                 on_event=self.events.ancs,
                 on_status=self._on_ancs_status,
                 on_transport_failure=self.bearers.recover_le_transport,
@@ -1963,7 +1967,7 @@ class Daemon:
                 config.IPHONE_MAC,
                 on_missing=self._mns_missing,
                 on_present=self._mns_present,
-                on_lost=self._emit_status_soon,
+                on_lost=self._mns_disconnected,
             )
             self.mns_watch.start()
             self.backfill.request("MAP connected")
@@ -1976,7 +1980,12 @@ class Daemon:
         if self._dbus_service is not None:
             self._dbus_service.emit_history_changed()
 
+    def _mns_disconnected(self) -> None:
+        self.pairing_trace.mark("mns_disconnected")
+        self._emit_status_soon()
+
     def _mns_present(self) -> None:
+        self.pairing_trace.mark("mns_connected")
         self._mns_reconnect_spent = False
         self.backfill.request("MAP notifications connected")
         self._emit_status()
@@ -2198,6 +2207,7 @@ class Daemon:
             "initializing": self._initializing,
             "ancs": bool(ancs and ancs.connected),
             "obex_open_failures": self.sessions.open_failures(),
+            "pairing_trace": self.pairing_trace.snapshot(),
             "mns_connected": bool(self.mns_watch and self.mns_watch.connected),
             "ancs_subscribed": bool(ancs and ancs.subscribed),
             "ancs_authorized": bool(ancs and ancs.authorized),

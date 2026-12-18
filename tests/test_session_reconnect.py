@@ -257,7 +257,8 @@ def test_failed_attempt_closes_its_owner_including_unknown_late_sessions(owned_s
 
 def test_map_refusal_gives_pbap_a_turn_before_retry(owned_sessions):
     owners, _, calls, failures = owned_sessions
-    manager = SessionManager()
+    events = []
+    manager = SessionManager(trace=events.append)
     manager.start_monitoring = lambda: None
     failures.append(dbus.exceptions.DBusException("Forbidden", name="org.bluez.obex.Error.Failed"))
     with pytest.raises(sessions_mod.SessionError, match="Forbidden"):
@@ -270,6 +271,10 @@ def test_map_refusal_gives_pbap_a_turn_before_retry(owned_sessions):
     assert calls == [(0, "MAP"), (1, "PBAP"), (2, "MAP")]
     assert manager.pbap is pbap
     assert manager.open_failures() == {}
+    assert events == [
+        "map_open_start", "map_open_forbidden", "pbap_open_start", "pbap_open_ok",
+        "map_open_start", "map_open_ok",
+    ]
 
 
 def test_standalone_contacts_retries_forbidden_once(owned_sessions):

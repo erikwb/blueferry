@@ -170,6 +170,37 @@ contact download. In compatibility mode the pairing report allows up to
 two seconds for the return connection after MAP and PBAP open. This
 observation window is independent of the daemon's recovery timers.
 
+When BlueZ exposes its local SDP socket, pairing and `blueferry doctor` also
+issue a read-only ServiceSearchAttribute request for MNS (0x1133) over
+`/var/run/sdp`. The pairing report's `mns_sdp` field records the result.
+The check follows the [BlueZ MNS record](https://github.com/bluez/bluez/blob/master/src/profile.c).
+A verified record contains the MNS class, L2CAP → RFCOMM → OBEX descriptors,
+a usable RFCOMM channel and a MAP (0x1134) profile version. The report
+includes the GOEP L2CAP PSM and supported feature mask when present.
+This database is host-wide. Only the adapter UUID check is specific to
+the selected controller. Neither check establishes what the phone saw.
+
+The SDP read has a 500 ms deadline and a 2 KiB response limit.
+[BlueZ's SDP server](https://github.com/bluez/bluez/blob/master/src/sdpd-server.c)
+may omit the compatibility socket or restrict access. Those cases leave the
+record unverified and do not block pairing. BlueFerry never changes the
+Bluetooth service configuration to enable this check.
+
+The pairing helper reads a bounded startup trace from the restarted daemon
+through GetStatus. It records MAP and PBAP opens and results, profile
+retries, MNS connections and losses, ANCS characteristic discovery,
+subscription attempts, and authorization probe writes, responses, failures
+and retries. The worker and GLib loop timestamp events at their source.
+The helper merges overlapping snapshots by monotonic timestamp and saves
+elapsed seconds in the pairing timeline. An ANCS write acknowledgement is
+separate from a matching response. A refusal alone cannot distinguish an
+open iOS prompt from a declined one.
+
+The daemon exposes up to 128 entries for the first two minutes after
+startup and marks overflow with `pairing_trace_truncated`. Entries use
+fixed event names only. The saved timeline ends when the helper stops
+observing the daemon. Older daemons retain the poll-based milestones.
+
 BlueFerry no longer restricts the adapter's audio roles: removing the A2DP
 sink made `Device1.Connect()` fail before authentication with
 `br-connection-unknown` on BlueZ 5.87. Old BlueFerry WirePlumber fragments

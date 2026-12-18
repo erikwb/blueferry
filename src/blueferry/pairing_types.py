@@ -18,6 +18,8 @@ class PairingAttempt(TypedDict, total=False):
     pairing_path: str
     session: dict[str, Any]
     _t0: float
+    _trace_ns: int
+    mns_sdp: dict[str, str | int]
     _aliases: list[str]
     timeline: list[dict[str, Any]]
     bluez_trace: list[dict[str, Any]]

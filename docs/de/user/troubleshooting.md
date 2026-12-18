@@ -53,7 +53,12 @@ Notification Server (MNS)** auf dem Rechner. Senden und Kontaktabgleich können
 auch ohne diesen Dienst funktionieren. Führe bei verbundenem BlueFerry
 `blueferry doctor` aus: Es prüft die MNS-UUID
 `00001133-0000-1000-8000-00805f9b34fb` am konfigurierten Adapter. Eine vorhandene
-UUID bestätigt die lokale Registrierung, aber noch keine Verbindung des iPhones.
+UUID bestätigt die lokale Registrierung. Wenn BlueZ den lokalen Dienstkatalog
+bereitstellt, prüft derselbe Befehl den MNS-Eintrag und zeigt den RFCOMM-Kanal
+und die MAP-Version an. Auf vielen Systemen ist der Katalog nicht zugänglich.
+Dafür musst du die Bluetooth-Konfiguration nicht ändern. Wenn BlueFerry noch
+auf eingehende Nachrichten wartet, hat das iPhone die Rückverbindung noch
+nicht aufgebaut.
 
 Fehlt MNS trotz laufendem obexd, prüfe dessen Logs und Startoptionen. Bei systemd:
 

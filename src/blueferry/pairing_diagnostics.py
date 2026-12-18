@@ -11,6 +11,7 @@ from typing import Any
 from blueferry import quirks_report
 from blueferry.ancs.constants import ANCS_CHAR_UUIDS, ANCS_SERVICE_UUID
 from blueferry.bluetooth_devices import PairedDevice
+from blueferry.pairing_trace import merge_trace
 from blueferry.pairing_types import PairingAttempt, PairingTransports
 
 BLUEZ_SNAPSHOT_TIMEOUT_SECONDS = 5.0
@@ -225,6 +226,7 @@ def remember_daemon_status(attempt: PairingAttempt | None, status: object) -> No
     extra = getattr(status, "extra", {}) or {}
     if not isinstance(extra, dict):
         extra = {}
+    merge_trace(attempt, extra.get("pairing_trace"))
     subscribed = bool(extra.get("ancs_subscribed"))
     authorized = bool(extra.get("ancs_authorized"))
     last_le_error = str(extra.get("last_le_error") or "")[:256]
@@ -269,10 +271,10 @@ def remember_daemon_status(attempt: PairingAttempt | None, status: object) -> No
         for item in attempt.get("timeline", ())
         if isinstance(item, dict)
     }
-    # Preserve transient refusals even after access is granted. Only record
-    # the first observation of each category and never include raw bus errors.
+    # Older daemons expose only the last failure per profile. With a trace
+    # we already have each result, including the more specific MAP refusal.
     failures = extra.get("obex_open_failures")
-    if isinstance(failures, dict):
+    if isinstance(failures, dict) and not extra.get("pairing_trace"):
         for profile in ("map", "pbap"):
             category = failures.get(profile)
             if category in ("forbidden", "failed"):

@@ -17,7 +17,7 @@ import dbus.exceptions
 from gi.repository import GLib
 
 from blueferry import bluetooth_capabilities as capabilities
-from blueferry import config, pairing_diagnostics, quirks_report
+from blueferry import config, mns_sdp, pairing_diagnostics, quirks_report
 from blueferry.audio_activity import audio_activity
 from blueferry.bearer_supervisor import preferred_bearer_unavailable
 from blueferry.bluetooth_devices import PairedDevice
@@ -843,12 +843,17 @@ def _check_mns_registration(adapter: str, attempt: PairingAttempt) -> None:
     except dbus.exceptions.DBusException:
         log.warning("Could not query local MAP notification service on %s", adapter)
         quirks_report.mark(attempt, "obex_mns_unknown")
-        return
+        registered = None
     if registered:
         quirks_report.mark(attempt, "obex_mns_ready")
-    else:
+    elif registered is False:
         log.warning("BlueZ has not reported the MAP notification service on %s", adapter)
         quirks_report.mark(attempt, "obex_mns_missing")
+    record = mns_sdp.inspect_mns()
+    attempt["mns_sdp"] = record
+    quirks_report.mark(attempt, "mns_sdp_checked", state=record["state"])
+    if record["state"] in ("invalid", "missing", "ambiguous"):
+        log.warning("Local MAP notification SDP record: %s", record["state"])
 
 
 def _wait_for_daemon_transports(

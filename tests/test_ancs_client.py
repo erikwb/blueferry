@@ -131,9 +131,11 @@ def test_revoked_permission_on_health_probe_clears_access_and_retries(
     bus = _CharacteristicBus({"/device/cp": _ControlPoint()})
     monkeypatch.setattr(client_module, "get_system_bus", lambda: bus)
     monkeypatch.setattr(client_module.dbus, "Interface", lambda value, _iface: value)
+    events = []
     client = AncsClient(
         "/device",
         lambda _event: None,
+        trace=events.append,
         on_status=lambda: statuses.append(client.connected),
         on_transport_failure=lambda: resets.append(True),
         schedule=lambda delay, callback: scheduled.append((delay, callback)) or 7,
@@ -168,6 +170,11 @@ def test_revoked_permission_on_health_probe_clears_access_and_retries(
     assert client.connected is True
     assert statuses == [False, True]
     assert resets == []
+    assert events == [
+        "ancs_probe_start", "ancs_probe_not_permitted", "ancs_probe_retry_scheduled",
+        "ancs_probe_retry", "ancs_probe_start", "ancs_probe_written",
+        "ancs_probe_response", "ancs_authorized",
+    ]
 
 
 def test_duplicate_notification_uid_is_coalesced_before_control_point_exists() -> None:
@@ -575,9 +582,11 @@ def test_start_notify_failure_retries_without_rediscovery(monkeypatch) -> None:
     )
     monkeypatch.setattr(client_module, "get_system_bus", lambda: bus)
     monkeypatch.setattr(client_module.dbus, "Interface", lambda value, _iface: value)
+    events = []
     client = AncsClient(
         "/device",
         lambda _event: None,
+        trace=events.append,
         schedule=lambda delay, callback: scheduled.append((delay, callback)) or 7,
         cancel=lambda _timer: None,
     )
@@ -608,6 +617,11 @@ def test_start_notify_failure_retries_without_rediscovery(monkeypatch) -> None:
     assert client.connected is True
     assert ns.start_calls == 2
     assert ds.start_calls == 1
+    assert events == [
+        "ancs_subscribe_start", "ancs_subscribe_failed", "ancs_subscribe_retry_scheduled",
+        "ancs_subscribe_retry", "ancs_subscribe_start", "ancs_subscribed",
+        "ancs_probe_start", "ancs_probe_written", "ancs_probe_response", "ancs_authorized",
+    ]
 
 
 def test_initial_subscription_waits_for_a_settled_le_bearer(monkeypatch) -> None:
@@ -1396,6 +1410,7 @@ def test_authorization_timeout_resets_previously_authorized_transport(
 def test_initial_authorization_timeout_keeps_retrying_without_transport_reset(
     monkeypatch,
 ) -> None:
+    events = []
     scheduled = []
     resets = []
 
@@ -1410,6 +1425,7 @@ def test_initial_authorization_timeout_keeps_retrying_without_transport_reset(
     client = AncsClient(
         "/device",
         lambda _event: None,
+        trace=events.append,
         on_transport_failure=lambda: resets.append(True),
         schedule=lambda delay, callback: scheduled.append((delay, callback)) or 7,
         cancel=lambda _timer: None,
@@ -1430,6 +1446,10 @@ def test_initial_authorization_timeout_keeps_retrying_without_transport_reset(
         (client_module.AUTHORIZATION_RETRY_SECONDS, client._retry_authorization),
     ]
     assert resets == []
+    assert events == [
+        "ancs_probe_start", "ancs_probe_written", "ancs_probe_timeout",
+        "ancs_probe_retry_scheduled",
+    ]
 
 
 def test_request_timeout_is_armed_and_cancelled_through_injected_timers(
@@ -3116,3 +3136,14 @@ def test_retired_write_failure_does_not_retry_old_content(monkeypatch, error_nam
     assert client._cp_busy_retry_id is None
     if error_name.endswith("NotConnected"):
         assert not client.connected
+
+
+def test_discovery_trace_records_each_target_characteristic_once() -> None:
+    events = []
+    client = AncsClient("/device", lambda _event: None, trace=events.append)
+    for device in ("/other", "/device", "/device"):
+        for index, uuid in enumerate((NOTIFICATION_SOURCE_CHAR, DATA_SOURCE_CHAR, CONTROL_POINT_CHAR)):
+            client._on_iface_added(
+                f"{device}/service1/char{index}", {"org.bluez.GattCharacteristic1": {"UUID": uuid}},
+            )
+    assert events == ["ancs_notification_source", "ancs_data_source", "ancs_control_point"]

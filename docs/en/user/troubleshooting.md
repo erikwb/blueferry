@@ -50,7 +50,12 @@ computer to deliver incoming MAP messages. Sending and contact sync can work
 even when that service is missing. With BlueFerry connected, run
 `blueferry doctor`: it checks for MNS UUID
 `00001133-0000-1000-8000-00805f9b34fb` on the configured adapter. A present UUID
-confirms local registration; it does not prove that the iPhone connected to it.
+confirms local registration. When BlueZ makes its local service database
+available, the same command checks the MNS record and reports the RFCOMM
+channel and MAP version. An unavailable database is normal on many systems.
+You can leave the Bluetooth configuration alone. In BlueFerry's connection
+health view, **Waiting for incoming messages** means the phone has yet to
+open its return connection.
 
 If MNS is missing while obexd is running, inspect its logs and launch options.
 On systemd:

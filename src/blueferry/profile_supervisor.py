@@ -56,6 +56,7 @@ class ProfileSupervisor:
         worker: ProfileWorker,
         connectivity: Connectivity,
         *,
+        trace: Callable[[str], None] = lambda _event: None,
         on_ready: Callable[[], None],
         on_lost: Callable[[str], None],
         on_status: Callable[[], None],
@@ -66,6 +67,7 @@ class ProfileSupervisor:
         schedule: Schedule = GLib.timeout_add_seconds,
         cancel: Cancel = GLib.source_remove,
     ) -> None:
+        self._trace = trace
         self.sessions = sessions
         self.worker = worker
         self.connectivity = connectivity
@@ -310,6 +312,7 @@ class ProfileSupervisor:
     def _schedule_retry(self, delay: int) -> None:
         if self._stopping or self._retry_id is not None:
             return
+        self._trace("profiles_retry_scheduled")
         self._retry_id = self._schedule(delay, self._retry)
         log.warning("daemon stays available; retrying profiles in %ds", delay)
 
@@ -322,6 +325,7 @@ class ProfileSupervisor:
     def _retry(self) -> bool:
         self._retry_id = None
         if not self._stopping:
+            self._trace("profiles_retry")
             log.info("retrying MAP/PBAP session open ...")
             self.open()
         return False
