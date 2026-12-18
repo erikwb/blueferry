@@ -1,4 +1,6 @@
 """Recovery cannot turn a flapping phone into an unbounded dial/reset loop."""
+from itertools import pairwise
+
 from blueferry.le_recovery_budget import LeRecoveryBudget
 
 
@@ -57,6 +59,33 @@ def test_budget_peek_matches_take_and_changes_nothing() -> None:
     clock[0] += 30
     assert budget.available() and budget.available()
     assert budget.take()
+
+
+def test_peek_agrees_with_take_across_escalated_rests() -> None:
+    # Drive the budget through filled windows that escalate (a 30 min rest,
+    # then 60 min lifted early by short health, then 2 h), trying every 10 s. Before each take
+    # the peek must answer exactly what take() then decides, and a twin that
+    # is never peeked must decide the same, so peeking changes nothing.
+    clock = [0.0]
+    budget = LeRecoveryBudget(lambda: clock[0])
+    twin = LeRecoveryBudget(lambda: clock[0])
+    granted = []
+    while clock[0] <= 4 * 3600:
+        if 4000 <= clock[0] <= 4300:
+            budget.observe_health(True, clock[0])
+            twin.observe_health(True, clock[0])
+        peek = budget.available()
+        assert budget.available() == peek
+        took = budget.take()
+        assert took == peek
+        assert twin.take() == took
+        if took:
+            granted.append(clock[0])
+        clock[0] += 10
+    gaps = [b - a for a, b in pairwise(granted)]
+    # The rests really happened: 30 min, then the doubled rest after health
+    # only lifted the window, so the next fill rests 2 h.
+    assert 1800 in gaps and 7200 in gaps
 
 
 def _fill(budget, clock, start):

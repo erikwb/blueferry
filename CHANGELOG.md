@@ -310,9 +310,9 @@
   minutes with the classic link up, BlueFerry reconnects the phone once, as
   `bluetoothctl disconnect` did by hand; never during a call, a transfer or a
   message send, at most every 30 minutes, backing off to two hours while it
-  does not help. The automatic profile reset switch covers it. The log no
-  longer repeats "allowing 3s to settle before LE" every five seconds while
-  an LE attempt cannot start anyway.
+  does not help, and not while LE recovery is resting. The automatic profile
+  reset switch covers it. The log no longer repeats "allowing 3s to settle
+  before LE" every five seconds while an LE attempt cannot start anyway.
 - The terminal client now opens conversations at the newest message even
   when long replies wrap after the first refresh. Scrolling up still keeps
   your reading position.

@@ -681,15 +681,20 @@ A change to these rules has to be made in both places.
   10 min old, the controller asks `BearerSupervisor.reconnect_device_for_le()`
   for one whole-device reconnect: the `reset_profiles` guards and mechanics,
   charged to the rolling LE recovery budget like every host-initiated LE
-  recovery. A busy phone postpones it (logged once): startup, adapter
-  discovery (pairing), bluetoothd unresponsive, the adapter recovery, a call
-  (ringing, dialing, active or held), any queued or running OBEX operation
-  (transfer, message send), a held LE gate during a MAP/PBAP attempt, a dial,
-  manual reconnect or another reset in flight, or a refusing LE budget. The
-  next automatic reconnect waits 30 min, then 60, capped at 2 h, and needs a
-  fresh failed LE connect after the previous one, so a reconnect that did
-  not bring LE back never loops. Five minutes of a connected LE bearer with
-  authorized ANCS end the escalation; the 30 min spacing after the last
+  recovery: one `take()`, so one attempt that counts toward at most one
+  filled window of the budget's escalation. A busy phone postpones it (logged
+  once): startup, adapter discovery (pairing), bluetoothd unresponsive, the
+  adapter recovery, a call (ringing, dialing, active or held), any queued or
+  running OBEX operation (transfer, message send), a held LE gate during a
+  MAP/PBAP attempt, a dial, manual reconnect or another reset in flight, or a
+  refusing LE budget, including its escalated rest (30 min, doubling to 2 h,
+  after repeatedly filled windows). The next automatic reconnect waits
+  30 min, then 60, capped at 2 h, and needs a fresh failed LE connect after
+  the previous one, so a reconnect that did not bring LE back never loops.
+  Only a reconnect that started sets this spacing; a postponed one is
+  retried on the next health tick, so the two limits overlap rather than add
+  up, and neither bypasses the other. Five minutes of a connected LE bearer
+  with authorized ANCS end the escalation; the 30 min spacing after the last
   reconnect stays. The same `auto_profile_reset` opt-out applies, since it
   is the same reset. Log lines carry counts and durations only.
 - **BlueZ health:** `bluez_health` marks bluetoothd unresponsive after two

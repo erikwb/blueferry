@@ -846,8 +846,11 @@ BlueFerry now does the same by itself (`le_connect_reset`): with BR/EDR
 connected throughout, LE never connected in between and at least two failed
 outbound LE connects (a BlueZ error or an `InProgress` timeout), the first at
 least 10 min old, it asks for one whole-device reconnect (`Device1.Disconnect`,
-3 s, `Device1.Connect`). That a whole-device reconnect cures this has been
-seen once, by hand; the automatic path is tested only against fakes.
+3 s, `Device1.Connect`). The reconnect drops LE like any host-initiated LE
+recovery, so it is one attempt from the LE recovery budget and waits out the
+budget's escalated rest when a phone keeps filling it. That a whole-device
+reconnect cures this has been seen once, by hand; the automatic path is
+tested only against fakes.
 
 The same log showed `iPhone BR/EDR connected; allowing 3s to settle before LE`
 every five seconds in long runs. The settle timer was not starving the dial:

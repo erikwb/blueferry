@@ -418,6 +418,36 @@ def test_device_reset_for_le_is_charged_to_the_le_budget() -> None:
     assert ("disconnect", "device") not in stack.calls
 
 
+def test_device_reset_waits_out_an_escalated_budget_rest(caplog) -> None:
+    caplog.set_level(logging.INFO)
+    stack = Stack()
+    budget = stack.supervisor._le_recovery_budget
+    # Two filled windows in a row: the budget rests for 30 min after the last.
+    for start in (0, 810):
+        for offset in (0, 30, 90, 210):
+            stack.clock.now = 1000 + start + offset
+            assert budget.take()
+    rest_end = stack.clock.now + 1800
+    stack.supervisor.start()
+    stack.run(5)
+    # The supervisor cannot dial during the rest; report the stuck symptom.
+    stack.controller.le_connect_failed()
+    stack.run(STUCK_SECONDS)
+    stack.controller.le_connect_failed()
+    stack.run(int(rest_end - stack.clock.now) - 10)
+    assert stack.clock.now < rest_end
+    assert ("disconnect", "device") not in stack.calls
+    assert ("connect", "le") not in stack.calls
+    postponed = [line for line in _info(caplog) if "postponing the device reconnect" in line]
+    assert postponed == [
+        "iPhone LE connect looks stuck; postponing the device reconnect (le-budget)",
+    ]
+    # Refusals did not start the controller's own 30 min spacing: the
+    # reconnect follows within a minute of the rest ending.
+    stack.run(70)
+    assert ("disconnect", "device") in stack.calls
+
+
 # ---- daemon busy reasons ---------------------------------------------------------
 
 def _daemon(**overrides) -> SimpleNamespace:
