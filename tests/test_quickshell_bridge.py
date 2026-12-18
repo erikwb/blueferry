@@ -1599,13 +1599,95 @@ def _audio_client(**extra):
     return CallsClient({**payload, **extra}, devices=_DEVICES)
 
 
-def test_late_device_lookup_cannot_restore_an_ended_call(monkeypatch) -> None:
+@pytest.mark.parametrize(("method", "args"), [
+    ("calls", {}),
+    ("set_call_audio_device_for_call", {"direction": "output", "name": "speaker.headset"}),
+    ("set_call_muted", {"muted": True}),
+])
+def test_late_device_lookup_cannot_restore_an_ended_call(monkeypatch, method, args) -> None:
+    # The reread after a device switch or mute holds its device lookup too.
     client = _audio_client()
-    late, tick = _hang_up_during_read(monkeypatch, client, "call_audio_devices", "calls", {})
+    late, tick = _hang_up_during_read(monkeypatch, client, "call_audio_devices", method, args)
     for view in (late, tick):
         assert not view["audio"]["supported"]
         assert not view["audio"]["rows"]
+        assert not view["audio"]["mute"]["supported"]
     assert client.device_reads == 1
+
+
+def test_late_picker_reload_cannot_restore_an_ended_call(monkeypatch) -> None:
+    client = _audio_client()
+    bridge = QuickshellBridge(client)  # type: ignore[arg-type]
+    assert bridge.dispatch("calls", {})["audio"]["supported"]
+    captured = threading.Event()
+    release = threading.Event()
+    original = client.call_audio_devices
+
+    def held():
+        result = original()
+        captured.set()
+        assert release.wait(5)
+        return result
+
+    monkeypatch.setattr(client, "call_audio_devices", held)
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        pending = worker.submit(bridge.dispatch, "call_audio_devices", {})
+        try:
+            assert captured.wait(5)
+            client.payload = {"state": "ready", "calls": []}
+            ended = bridge.dispatch("calls", {})
+            assert not ended["visible"]
+        finally:
+            release.set()
+        late = pending.result(timeout=5)
+    tick = bridge.dispatch("call_cards", {})
+    assert ended["revision"] < late["revision"] < tick["revision"]
+    for view in (late, tick):
+        assert not view["visible"] and not view["calls"]
+        assert not view["audio"]["supported"] and not view["audio"]["rows"]
+    assert client.device_reads == 2
+
+
+@pytest.mark.parametrize(("method", "args"), [
+    ("calls", {}),
+    ("set_call_muted", {"muted": True}),
+    ("call_audio_devices", {}),
+])
+def test_late_device_lookup_cannot_replace_a_newer_device_list(
+    monkeypatch, method, args,
+) -> None:
+    # The call keeps running; the headset was unplugged while one lookup hung.
+    client = _audio_client()
+    bridge = QuickshellBridge(client)  # type: ignore[arg-type]
+    bridge.dispatch("calls", {})
+    captured = threading.Event()
+    release = threading.Event()
+    original = client.call_audio_devices
+
+    def held():
+        result = original()
+        if not captured.is_set():
+            captured.set()
+            assert release.wait(5)
+        return result
+
+    monkeypatch.setattr(client, "call_audio_devices", held)
+    unplugged = {**_DEVICES, "outputs": _DEVICES["outputs"][:1]}
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        pending = worker.submit(bridge.dispatch, method, args)
+        try:
+            assert captured.wait(5)
+            client.devices = unplugged
+            newer = bridge.dispatch("calls", {})
+        finally:
+            release.set()
+        late = pending.result(timeout=5)
+    tick = bridge.dispatch("call_cards", {})
+    assert newer["revision"] < late["revision"] < tick["revision"]
+    for view in (newer, late, tick):
+        assert view["visible"]
+        speaker = view["audio"]["rows"][0]
+        assert [option["value"] for option in speaker["options"]] == ["", "speaker.desk"]
 
 
 def test_the_call_card_carries_the_shared_call_audio_rows() -> None:

@@ -8509,6 +8509,14 @@ Item {
         root.callAudioForCallBusy = true
         backendBridge.response("set_call_muted", 8, {revision: 1, visible: true})
         check(!root.callAudioForCallBusy, "late mute left the controls busy")
+        const lateAudio = {supported: true, rows: [{direction: "output", options: []}],
+                           mute: {supported: true}}
+        backendBridge.response("call_audio_devices", 7, {revision: 2, visible: true, audio: lateAudio})
+        root.callAudioForCallBusy = true
+        backendBridge.response("set_call_audio_device_for_call", 6,
+                               {revision: 1, visible: true, audio: lateAudio})
+        check(!root.callAudioForCallBusy, "late device switch left the controls busy")
+        check(root.callsView.audio === undefined, "late device reply restored the audio controls")
         check(!root.callsView.visible, "late reply restored an ended call")
         backendBridge.failure("", 0, "bridge restarted")
         backendBridge.response("status", 12, {daemon: true, calls_enabled: true, calls_audio_output: ""})
