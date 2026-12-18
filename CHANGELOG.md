@@ -289,6 +289,10 @@
 - Edit the replies for declining a call in the Quickshell settings
   (Calls & Audio). Muting during a call and declining with a message stay
   with the other clients, because the panel has no call view.
+- The Quickshell panel shows running calls in a compact card with the
+  caller, the state or the live duration, **Answer** and **Hang Up**/
+  **Decline**; muting and declining with a message stay in the other
+  clients ([#230](https://github.com/erikwb/blueferry/issues/230)).
 
 ### Changed
 

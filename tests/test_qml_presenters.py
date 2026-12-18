@@ -7400,6 +7400,79 @@ def test_quickshell_now_playing_renders_the_bridge_view(qml_engine) -> None:
         QGuiApplication.processEvents()
 
 
+def test_quickshell_call_card_renders_the_bridge_view(qml_engine) -> None:
+    from blueferry.models import CallsSnapshot
+    from blueferry.quickshell_bridge import calls_reply
+
+    theme = _component(qml_engine, "data/quickshell/ThemePalette.qml").create()
+    component = _component(qml_engine, "data/quickshell/QuickshellCalls.qml")
+    card = component.createWithInitialProperties({"ferryTheme": theme})
+    assert card is not None, component.errors()
+    window = QQuickWindow()
+    window.resize(640, 200)
+    card.setParentItem(window.contentItem())
+    window.show()
+    QGuiApplication.processEvents()
+    try:
+        assert card.property("visible") is False
+        ringing = {"call_id": "voicecall01", "state": "incoming",
+                   "contact_name": "<b>Kim</b>", "first_seen": "2026-10-26T09:59:50+00:00"}
+        card.setProperty("view", calls_reply(
+            CallsSnapshot.from_dict({"state": "ready", "calls": [ringing]}), 0.0,
+        ))
+        QGuiApplication.processEvents()
+        assert card.property("visible") is True
+        title = _quickshell_items(card, "callTitle")[0]
+        assert title.property("text") == "📞  <b>Kim</b>"
+        assert _quickshell_items(card, "callSubtitle")[0].property("text") == "Incoming call…"
+        answer = _quickshell_items(card, "callAnswer")[0]
+        hangup = _quickshell_items(card, "callHangup")[0]
+        assert answer.property("visible") is True and answer.property("text") == "Answer"
+        assert hangup.property("text") == "Decline"
+
+        answered, hung_up = [], []
+        card.answerRequested.connect(answered.append)
+        card.hangupRequested.connect(hung_up.append)
+        assert QMetaObject.invokeMethod(answer, "clicked")
+        assert QMetaObject.invokeMethod(hangup, "clicked")
+        assert answered == ["voicecall01"] and hung_up == ["voicecall01"]
+
+        active = {**ringing, "state": "active", "active_since": "2026-10-26T10:00:00+00:00"}
+        card.setProperty("view", calls_reply(
+            CallsSnapshot.from_dict({"state": "ready", "calls": [active]}),
+            1793008800.0 + 3725,
+        ))
+        QGuiApplication.processEvents()
+        assert _quickshell_items(card, "callSubtitle")[0].property("text") == "1:02:05"
+        assert _quickshell_items(card, "callAnswer")[0].property("visible") is False
+        assert _quickshell_items(card, "callHangup")[0].property("text") == "Hang Up"
+
+        card.setProperty("view", calls_reply(None, 0.0))
+        assert card.property("visible") is False
+    finally:
+        card.deleteLater()
+        QGuiApplication.processEvents()
+
+
+def test_quickshell_ticks_the_call_duration_only_while_a_call_is_answered() -> None:
+    shell = (ROOT / "data/quickshell/shell.qml").read_text()
+    ticker = shell[shell.index('objectName: "callTicker"'):]
+    ticker = ticker[:ticker.index("}")]
+    assert 'root.callsView.ticking === true' in ticker and "window.visible" in ticker
+    # The tick formats the bridge's cache; ListCalls only on a change.
+    assert 'requestLatest("call_cards"' in ticker
+    # Reopening the window mid-call must not show the old duration for a second.
+    assert "triggeredOnStart: true" in ticker
+    # A failed action shows the bridge's own re-read instead of a second ListCalls.
+    failed = shell[shell.index('root.errorText = message || "Could not control the call"'):]
+    failed = failed[:failed.index("} else if")]
+    assert 'requestLatest("call_cards"' in failed and "refreshCalls" not in failed
+    assert '"calls-changed") root.refreshCalls()' in shell
+    card = (ROOT / "data/quickshell/QuickshellCalls.qml").read_text()
+    # Caller names are remote text: every label is plain text.
+    assert card.count("textFormat: Text.PlainText") == card.count("FerryLabel {")
+
+
 def test_quickshell_now_playing_shows_the_shared_volume_buttons(qml_engine) -> None:
     from blueferry.quickshell_bridge import now_playing_view
 
@@ -7576,16 +7649,42 @@ def test_quickshell_fetches_now_playing_only_with_the_opt_in(qml_engine) -> None
     assert 'name === "now-playing-changed") root.refreshNowPlaying()' in source
 
 
+def test_quickshell_ignores_an_older_call_card_after_hangup(qml_engine) -> None:
+    source = (ROOT / "data/quickshell/shell.qml").read_text()
+    functions = _qml_functions(source, ("applyCalls",))
+    script = """(function() {
+        var root = {callsWatched: true, callsView: {}};
+    """ + functions + """
+        applyCalls({revision: 1, visible: true});
+        applyCalls({revision: 4, visible: false});
+        // A delayed action reply and a duration tick arrive after hangup.
+        applyCalls({revision: 2, visible: true});
+        applyCalls({revision: 3, visible: true});
+        if (root.callsView.visible) throw new Error("ended call came back");
+        applyCalls({revision: 5, visible: true});
+        return root.callsView.revision;
+    })()"""
+    assert _evaluate(qml_engine, script) == 5
+
+
 def test_quickshell_discards_late_media_after_status_loss(qml_engine) -> None:
     source = (ROOT / "data/quickshell/shell.qml").read_text()
-    functions = _qml_functions(source, ("markStatusUnavailable", "applyNowPlaying"))
+    functions = _qml_functions(
+        source, ("markStatusUnavailable", "applyNowPlaying", "applyCalls"),
+    )
     script = '''(function() {
         var calls = [];
         var backendBridge = {cancelLatest: function(method) { calls.push(method); }};
         var backendStatus = {media_control_enabled: true};
         var nowPlaying = {visible: true};
         var statusErrorText = "";
+        var callsWatched = true;
+        var callsView = {visible: true};
         var root = {};
+        Object.defineProperty(root, "callsWatched", {get: function() {return callsWatched;}});
+        Object.defineProperty(root, "callsView", {
+            get: function() {return callsView;}, set: function(value) {callsView = value;}
+        });
         Object.defineProperty(root, "backendStatus", {get: function() {return backendStatus;}});
         Object.defineProperty(root, "nowPlaying", {
             get: function() {return nowPlaying;}, set: function(value) {nowPlaying = value;}
@@ -7594,6 +7693,8 @@ def test_quickshell_discards_late_media_after_status_loss(qml_engine) -> None:
         markStatusUnavailable("gone");
         applyNowPlaying({visible: true, title: "old"});
         if (nowPlaying.visible) throw new Error("late media restored after status loss");
+        applyCalls({visible: true, calls: [{call_id: "voicecall01"}]});
+        if (callsView.visible) throw new Error("late calls restored after status loss");
         backendStatus = {media_control_enabled: false};
         applyNowPlaying({visible: true});
         if (nowPlaying.visible) throw new Error("late media restored after opt-out");
@@ -7602,7 +7703,7 @@ def test_quickshell_discards_late_media_after_status_loss(qml_engine) -> None:
         if (!nowPlaying.visible) throw new Error("fresh media was hidden");
         return JSON.stringify(calls);
     })()'''
-    assert _evaluate(qml_engine, script) == '["now_playing"]'
+    assert _evaluate(qml_engine, script) == '["now_playing","calls","call_cards"]'
 
 
 # ---- Quickshell settings parity (QS-1) ----------------------------------------
@@ -8222,6 +8323,16 @@ Item {
         // daemon offers them; a save rereads the rows and the status.
         backendBridge.take("")
         backendBridge.response("status", 10, {daemon: true, calls_enabled: true, calls_audio_output: ""})
+        check(backendBridge.take("latest:calls") === 1, "calls not read on enable")
+        backendBridge.response("calls", 11, {revision: 3, visible: false})
+        backendBridge.response("answer_call", 9, {revision: 1, visible: true})
+        backendBridge.response("call_cards", 10, {revision: 2, visible: true})
+        check(!root.callsView.visible, "late reply restored an ended call")
+        backendBridge.failure("", 0, "bridge restarted")
+        backendBridge.response("status", 12, {daemon: true, calls_enabled: true, calls_audio_output: ""})
+        check(backendBridge.take("latest:calls") === 1, "calls not read on restart")
+        backendBridge.response("calls", 13, {revision: 1, visible: true})
+        check(root.callsView.visible, "fresh call ignored after restart")
         check(backendBridge.take("latest:call_audio_settings") === 1, "call audio not read")
         backendBridge.response("call_audio_settings", 11, {supported: true, hint: "h", rows: []})
         check(phoneSettingsPage.callAudio.supported === true, "call audio rows ignored")

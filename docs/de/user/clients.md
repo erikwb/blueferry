@@ -208,6 +208,11 @@ dünnen Rahmen. Gesendete Nachrichten bleiben in jedem Theme blau. Außerhalb
 von Omarchy nutzt der Client die Desktop-Palette. Pakete gibt es für
 Arch-basierte Distributionen und Fedora ab 44.
 
+Sind [Anrufe](calls.md) eingeschaltet, zeigt eine kompakte Karte unter der
+Kopfzeile jeden laufenden Anruf: den Anrufer, seinen Zustand oder wie lange
+er schon dauert, **Answer** solange es klingelt und **Hang Up** oder
+**Decline**.
+
 ![Quickshell-Client](../../images/quickshell.png)
 
 Unter Omarchy Quattro zeigt das Leisten-Widget
@@ -303,10 +308,10 @@ einer Nachricht sind fett. Ein Klick auf eine Unterhaltung oder Nachricht
 Postadressen: **Call** ruft eine Nummer nach einer Bestätigung an,
 **Message** öffnet **New message** mit der Nummer oder Adresse. Ein
 Anruf-Treffer hat **Call** und **Message** für den Anrufer. **Call** ist mit
-Begründung ausgegraut, bis Telefonate eingeschaltet und bereit sind. Das
-Panel hat keine Anrufansicht; annehmen, halten und auflegen geht auf dem
-iPhone oder in einem anderen Client. Solange das Fenster zu ist, wird nichts
-davon gelesen, und beim Schließen wird es vergessen.
+Begründung ausgegraut, bis Telefonate eingeschaltet und bereit sind.
+Auf der Anrufkarte über den Unterhaltungen kannst du Anrufe annehmen
+und auflegen. Beim Schließen des Suchfensters werden die Ergebnisse
+verworfen und keine weiteren Suchanfragen gestellt.
 
 ### Was das Panel weglässt
 
@@ -319,9 +324,9 @@ anderen Clients:
 | **Send to…**, Kartenknöpfe, die Dateien senden, und der Tab **Photos** (Plugin-Funktionen) | Senden braucht eine Dateiauswahl oder Drag & Drop, die das Panel nicht hat; Fotos brauchen ein Raster aus Vorschaubildern, zu groß für das Panel | Qt- oder GTK-Client (Photos mit Vorschaubildern, Send to), Terminal-Client, `blueferry send`, `blueferry photos` |
 | Begleitwerkzeuge | Desktop-Helfer richtet man einmal ein; das ist keine Aufgabe für ein Panel | Qt- oder GTK-Einstellungen, `blueferry tools` |
 | Nachrichtenverlauf löschen | Bietet auch der Terminal-Client nicht an | `blueferry history-clear` |
-| Click Rules, letzte Anrufe, das Anruf-Panel (und damit das Umschalten eines laufenden Anrufs auf einen anderen Lautsprecher oder ein anderes Mikrofon) | Noch nicht im Quickshell-Client | Qt-, GTK- oder Terminal-Client, `blueferry calls audio … --this-call` |
-| Diesen Computer während eines Anrufs stummschalten | Braucht das Anruf-Panel, das das Panel nicht hat | Qt-, GTK- oder Terminal-Client, `blueferry calls mute on` / `off` |
-| Einen klingelnden Anruf mit einer Nachricht ablehnen | Braucht das Anruf-Panel; die gespeicherten Antworten bearbeitest du in den Einstellungen des Panels | Qt-, GTK- oder Terminal-Client, der Antwortknopf im Popup des klingelnden Anrufs (kommt mit dem Klingel-Popup aus #230), `blueferry calls decline-with-message` |
+| Click Rules, letzte Anrufe, Halten, Tastentöne und das Umschalten eines laufenden Anrufs auf einen anderen Lautsprecher oder ein anderes Mikrofon | Noch nicht im Quickshell-Client; seine Anrufkarte nimmt nur an und legt auf | Qt-, GTK- oder Terminal-Client, `blueferry calls audio … --this-call` |
+| Diesen Computer während eines Anrufs stummschalten | Die Anrufkarte des Panels nimmt nur an und legt auf | Qt-, GTK- oder Terminal-Client, `blueferry calls mute on` / `off` |
+| Einen klingelnden Anruf mit einer Nachricht ablehnen | Die Anrufkarte des Panels nimmt nur an und lehnt ab; die gespeicherten Antworten bearbeitest du in den Einstellungen des Panels | Qt-, GTK- oder Terminal-Client, der Antwortknopf im Popup des klingelnden Anrufs (kommt mit dem Klingel-Popup aus #230), `blueferry calls decline-with-message` |
 | Kontaktfotos, Einträge einer Karte kopieren, eine E-Mail schreiben (Mail-Programm), einen Anruf-Treffer in den letzten Anrufen öffnen | Die Suche im Panel findet nur einen Kontakt zum Anrufen oder Schreiben; eine Liste der letzten Anrufe hat das Panel nicht | `blueferry contacts show --photo`; die letzten Anrufe im Qt-, GTK- oder Terminal-Client |
 
 Das Panel lädt keinen Übersetzungskatalog, seine eigenen Beschriftungen
