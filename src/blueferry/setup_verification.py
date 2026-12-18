@@ -79,14 +79,14 @@ def remaining_iphone_setup_tasks(
     """Suggest actions separately from the live connection readiness check.
 
     Old evidence avoids repeating instructions during a reconnect. A fresh
-    profile refusal takes precedence, and ANCS needs a live authorization.
+    profile refusal takes precedence. Live ANCS readiness is checked separately.
     """
     completed = set(verified)
     if live is not None:
         failures = live.get("obex_open_failures")
         for profile, task in (("map", MESSAGE_NOTIFICATIONS), ("pbap", CONTACTS)):
             failure = failures.get(profile) if isinstance(failures, dict) else None
-            if live.get(profile) or failure == "failed" or (
+            if live.get(profile) or (
                 profile == "map" and live.get("map_connection_refused")
             ):
                 completed.add(task)
@@ -96,8 +96,6 @@ def remaining_iphone_setup_tasks(
             completed.discard(MESSAGE_NOTIFICATIONS)
         if live.get("ancs"):
             completed.add(NOTIFICATION_ACCESS)
-        else:
-            completed.discard(NOTIFICATION_ACCESS)
     required = _ORDER if notifications_supported else (MESSAGE_NOTIFICATIONS, CONTACTS)
     return tuple(task for task in required if task not in completed)
 

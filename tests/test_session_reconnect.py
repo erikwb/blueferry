@@ -270,3 +270,14 @@ def test_map_refusal_gives_pbap_a_turn_before_retry(owned_sessions):
     assert calls == [(0, "MAP"), (1, "PBAP"), (2, "MAP")]
     assert manager.pbap is pbap
     assert manager.open_failures() == {}
+
+
+def test_standalone_contacts_retries_forbidden_once(owned_sessions):
+    owners, _, calls, failures = owned_sessions
+    manager = SessionManager()
+    manager.start_monitoring = lambda: None
+    failures.append(dbus.exceptions.DBusException("Forbidden", name="org.bluez.obex.Error.Failed"))
+    manager.open_pbap_only()
+    assert calls == [(0, "PBAP"), (1, "PBAP")]
+    assert owners[0].closed
+    assert manager.pbap is not None

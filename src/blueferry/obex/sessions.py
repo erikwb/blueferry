@@ -245,7 +245,13 @@ class SessionManager:
         MAP connection.
         """
         self.start_monitoring()
-        self.pbap = _create_session("PBAP")
+        # Standalone calls have no supervisor to retry a transient refusal.
+        try:
+            self.pbap = _create_session("PBAP")
+        except SessionError as error:
+            if not is_forbidden(error):
+                raise
+            self.pbap = _create_session("PBAP")
         log.info("PBAP session: %s", self.pbap.path)
 
     def close_all(self, *, remove_remote: bool = True) -> None:

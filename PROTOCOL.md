@@ -166,7 +166,9 @@ waits up to three seconds for the local Message Notification Server UUID
 `obex_mns_missing` or `obex_mns_unknown`. This check is advisory. Only the
 phone's return connection to obexd establishes `mns_connected`. Setup checks
 that connection alongside MAP and PBAP without waiting for a message or a
-contact download.
+contact download. In compatibility mode the pairing report allows up to
+two seconds for the return connection after MAP and PBAP open. This
+observation window is independent of the daemon's recovery timers.
 
 BlueFerry no longer restricts the adapter's audio roles: removing the A2DP
 sink made `Device1.Connect()` fail before authentication with
@@ -223,6 +225,9 @@ interrupted probe is retried while MAP/PBAP remains available. The same
 applies after access was granted: an explicit `NotAuthorized`/`NotPermitted`
 rejection, as when notification sharing is turned off on the iPhone, ends
 ANCS readiness and resumes the probe retry without resetting LE.
+When access was verified before, a lost LE link shows notification
+reconnection progress. If the subscription returns and authorization is
+still missing, the client points to Share System Notifications.
 
 Without the relevant permission, MAP or PBAP can be visible at the SDP level
 but reject an OBEX connection with `Forbidden`/`0x43`; that state resolves

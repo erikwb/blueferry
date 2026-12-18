@@ -870,6 +870,7 @@ def _wait_for_daemon_transports(
         reader = status_reader
     deadline = time.monotonic() + timeout
     next_bluez_snapshot = 0.0
+    mns_deadline: float | None = None
     previous: PairingTransports | None = None
     quirks_report.mark(attempt, "waiting_for_transports")
     while time.monotonic() < deadline:
@@ -900,10 +901,17 @@ def _wait_for_daemon_transports(
             previous = current
             if transports_changed is not None:
                 transports_changed(current)
-        if current.ancs or (
-            not notifications_supported and current.map and current.pbap
-        ):
+        if current.ancs:
             return current
+        if not notifications_supported and current.map and current.pbap:
+            # Without an ANCS wait the return connection can lag MAP by a
+            # second. Give it a short window to appear in the pairing report.
+            if getattr(status, "extra", {}).get("mns_connected") is not False:
+                return current
+            if mns_deadline is None:
+                mns_deadline = now + 2.0
+            if now >= mns_deadline:
+                return current
         time.sleep(0.5)
     return previous or PairingTransports()
 

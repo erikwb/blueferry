@@ -51,6 +51,8 @@ def ancs_unavailable_detail(
                 "and tap Allow when prompted. If you declined, enable Share System "
                 "Notifications for this computer."
             )
+        if NOTIFICATION_ACCESS in values.get("verified_iphone_setup", ()):
+            return _("Reconnecting iPhone notifications…")
         if values.get("le"):
             return _(
                 "Waiting for the iPhone notification service. Keep the iPhone unlocked "
@@ -113,6 +115,7 @@ class OnboardingStage(str, Enum):
     SELECT_DEVICE = "select-device"
     STARTING = "starting"
     IPHONE_SETTINGS = "iphone-settings"
+    RECONNECTING_NOTIFICATIONS = "reconnecting-notifications"
     READY = "ready"
     READY_WITHOUT_ANCS = "ready-without-ancs"
 
@@ -133,7 +136,10 @@ class OnboardingTransition:
 
     @property
     def became_ready(self) -> bool:
-        return self.current in _READY_STAGES and self.previous not in _READY_STAGES
+        return (
+            self.current in _READY_STAGES and self.previous not in _READY_STAGES
+            and self.previous != OnboardingStage.RECONNECTING_NOTIFICATIONS
+        )
 
 
 class OnboardingState:
@@ -205,6 +211,8 @@ def derive_stage(
             return OnboardingStage.READY_WITHOUT_ANCS
         if status_values.get("ancs"):
             return OnboardingStage.READY
+        if NOTIFICATION_ACCESS in status_values.get("verified_iphone_setup", ()):
+            return OnboardingStage.RECONNECTING_NOTIFICATIONS
         return OnboardingStage.IPHONE_SETTINGS
     if status_values.get("daemon"):
         return OnboardingStage.IPHONE_SETTINGS

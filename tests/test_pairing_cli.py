@@ -64,10 +64,13 @@ def test_cli_explains_group_threads_need_notification_access(capsys) -> None:
         ancs_ready=False,
     )
 
+    output = capsys.readouterr().out
+    assert "1. Open Settings" not in output
+    assert "toggles" not in output
     assert (
         "Without System Notification access, group texts appear as individual "
         "conversations with their sender."
-    ) in capsys.readouterr().out
+    ) in output
 
 
 def test_cli_compatibility_mode_does_not_claim_the_controller_lacks_ancs(
@@ -447,7 +450,7 @@ def test_cli_wizard_handles_pending_notification_access_and_incoming_messages(
             )
 
     statuses = iter([
-        BackendStatus(daemon=True, map=True, pbap=True),
+        BackendStatus(daemon=True, map=True, pbap=True, extra={"mns_connected": False}),
         BackendStatus(daemon=True, map=True, pbap=True, ancs=True, extra={"mns_connected": False}),
         BackendStatus(daemon=True, map=True, pbap=True, ancs=True, extra={"mns_connected": True}),
     ])
@@ -471,6 +474,7 @@ def test_cli_wizard_handles_pending_notification_access_and_incoming_messages(
     assert "sudo systemctl restart" not in output
     assert "Waiting for Bluetooth LE" in output
     assert "Sync Contacts" not in output
-    assert "Show Message Notifications" not in output
+    assert "Show Message Notifications" in output
+    assert "notification server" not in output
     assert ("Setup verified" in output) is verify
     assert sleeps == ([2] if verify else [])

@@ -9816,10 +9816,28 @@ def test_notification_access_is_live_and_independent_of_sms_history(qml_engine, 
         assert "Show Message Notifications" not in instructions()
         assert "Sync Contacts" not in instructions()
         key = "backendStatus" if shell else "status"
-        assert presenter.setProperty(key, {**status, "verified_iphone_setup": ["notification-access"]})
-        assert "working before" in instructions()
-        if shell:
-            assert presenter.property("stage") == "iphone-settings"
+        assert presenter.setProperty(key, {
+            "daemon": True, "ancs": True, "obex_open_failures": {"map": "failed", "pbap": "failed"},
+        })
+        assert "Show Message Notifications" in instructions()
+        assert "Sync Contacts" in instructions()
+        verified = {**status, "verified_iphone_setup": ["notification-access"]}
+        if not shell:
+            presenter.setProperty("stage", "reconnecting-notifications")
+        for subscribed in (False, True):
+            assert presenter.setProperty(key, {**verified, "ancs_subscribed": subscribed})
+            assert presenter.property("stage") == "reconnecting-notifications"
+            if shell:
+                assert not instructions()
+                hint = _evaluate(qml_engine, "accessSetup.notificationHint()")
+            else:
+                hint = instructions()
+            assert ("working before" if subscribed else "Reconnecting iPhone notifications") in hint
+            assert "tap Allow" not in hint
+            assert "Finish Setup" not in hint
+        if not shell:
+            presenter.setProperty("stage", "iphone-settings")
+        else:
             presenter.setProperty(key, {**status, "ancs": True})
             assert presenter.property("stage") == "ready"
         assert presenter.setProperty(key, {**status, "ancs": True, "mns_connected": False})

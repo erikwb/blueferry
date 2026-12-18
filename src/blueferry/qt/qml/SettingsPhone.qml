@@ -122,7 +122,8 @@ ColumnLayout {
     OnboardingSummary {
         id: onboardingSummary
         visible: !iphonePage.choosing
-            && !(iphonePage.needsAttention && iphonePage.effectiveStage === "iphone-settings")
+            && !(iphonePage.needsAttention && (iphonePage.effectiveStage === "iphone-settings"
+                || iphonePage.effectiveStage === "reconnecting-notifications"))
         Layout.fillWidth: true
         stage: compatibilityMode.checked
             && iphonePage.effectiveStage === "activate-bluetooth"

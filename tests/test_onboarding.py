@@ -226,6 +226,17 @@ def test_onboarding_state_reports_only_transitions_into_ready() -> None:
     assert first.became_ready is True
     assert second.became_ready is False
 
+    dropped = BackendStatus(
+        daemon=True, map=True, pbap=True, verified_iphone_setup=status.verified_iphone_setup,
+        extra={"le": False, "mns_connected": True},
+    )
+    args = dict(setup_loaded=True, compatibility=COMPATIBLE, configuration=configuration)
+    transition = state.update(**args, status=dropped)
+    assert transition.current is OnboardingStage.RECONNECTING_NOTIFICATIONS
+    assert not transition.became_ready
+    assert "Reconnecting iPhone notifications" in ancs_unavailable_detail(status=dropped.to_dict())
+    assert not state.update(**args, status=status).became_ready
+
 
 def test_saved_ancs_opt_out_derives_ready_without_notifications() -> None:
     state = OnboardingState()
@@ -274,7 +285,7 @@ def test_previous_notification_access_does_not_mask_current_loss() -> None:
     }
     assert derive_stage(
         setup_loaded=True, configured=True, compatibility=COMPATIBLE, status=status,
-    ) is OnboardingStage.IPHONE_SETTINGS
+    ) is OnboardingStage.RECONNECTING_NOTIFICATIONS
     hint = ancs_unavailable_detail(status=status)
     assert "Share System Notifications" in hint
     assert "working before" in hint

@@ -78,10 +78,17 @@ def test_only_current_permission_actions_appear_in_setup() -> None:
     assert remaining_iphone_setup_tasks(
         verified, notifications_supported=True,
         live={"map": True, "pbap": False, "obex_open_failures": {"pbap": "forbidden"}},
-    ) == (CONTACTS, NOTIFICATION_ACCESS)
+    ) == (CONTACTS,)
     assert remaining_iphone_setup_tasks(
         (), notifications_supported=False,
         live={"map_connection_refused": True, "obex_open_failures": {"pbap": "failed"}},
+    ) == (CONTACTS,)
+    failed = {"obex_open_failures": {"map": "failed", "pbap": "failed"}}
+    assert remaining_iphone_setup_tasks(
+        (), notifications_supported=False, live=failed,
+    ) == (MESSAGE_NOTIFICATIONS, CONTACTS)
+    assert remaining_iphone_setup_tasks(
+        verified, notifications_supported=True, live=failed,
     ) == ()
     assert remaining_iphone_setup_tasks(
         verified, notifications_supported=False, live={"map": False, "pbap": True},

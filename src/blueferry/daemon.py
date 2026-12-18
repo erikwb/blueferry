@@ -1963,6 +1963,7 @@ class Daemon:
                 config.IPHONE_MAC,
                 on_missing=self._mns_missing,
                 on_present=self._mns_present,
+                on_lost=self._emit_status_soon,
             )
             self.mns_watch.start()
             self.backfill.request("MAP connected")
@@ -1983,6 +1984,7 @@ class Daemon:
     def _mns_missing(self, reason: str) -> None:
         """Recreate MAP, whose registration is what makes the iPhone open MNS."""
         if self._mns_reconnect_spent:
+            # A replacement session that never opened has no loss signal.
             self._emit_status()
             log.warning(
                 "%s again after reconnecting MAP; new messages will not arrive "

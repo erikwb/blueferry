@@ -3030,3 +3030,27 @@ def test_pairing_outcome_steps_only_cover_missing_profiles():
     assert "Sync Contacts" in steps
     assert "Show Message Notifications" not in steps
     assert "Allow" not in steps
+
+
+@pytest.mark.parametrize(("arrival", "elapsed"), [(None, 2.0), (1.0, 1.0)])
+def test_compatibility_report_waits_briefly_for_incoming_messages(monkeypatch, arrival, elapsed):
+    from blueferry.models import BackendStatus
+
+    now = [0.0]
+    attempt = {"timeline": []}
+    monkeypatch.setattr(pair_setup.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(pair_setup.time, "sleep", lambda seconds: now.__setitem__(0, now[0] + seconds))
+    monkeypatch.setattr(pair_setup, "_record_bluez_state", lambda *_args: None)
+
+    def read_status():
+        return BackendStatus(
+            map=True, pbap=True,
+            extra={"mns_connected": arrival is not None and now[0] >= arrival},
+        )
+
+    result = pair_setup._wait_for_daemon_transports(
+        status_reader=read_status, notifications_supported=False, attempt=attempt,
+    )
+    assert result.as_tuple() == (True, True, False)
+    assert now[0] == elapsed
+    assert attempt["daemon"]["mns_connected"] is (arrival is not None)

@@ -27,16 +27,21 @@ Kirigami.InlineMessage {
             .replace(/>/g, "&gt;")
     }
 
+    function needsNotificationSetup() {
+        return compatibility.notifications_supported && !status.ancs
+            && (status.verified_iphone_setup || []).indexOf("notification-access") < 0
+    }
+
     function pendingTasks(storagePolicy, storageState) {
         const verified = status.verified_iphone_setup || []
         const failures = status.obex_open_failures || {}
         const tasks = []
         if (status.map && status.mns_connected === false)
             tasks.push(qsTr("Waiting for incoming messages to connect. Check Show Message Notifications. If this persists, run blueferry doctor."))
-        else if (!status.map && !status.map_connection_refused && failures.map !== "failed"
+        else if (!status.map && !status.map_connection_refused
                 && (failures.map === "forbidden" || verified.indexOf("message-notifications") < 0))
             tasks.push(qsTr("Check Show Message Notifications"))
-        if (!status.pbap && failures.pbap !== "failed"
+        if (!status.pbap
                 && (failures.pbap === "forbidden" || verified.indexOf("contacts") < 0)) {
             if (failures.pbap === "forbidden")
                 tasks.push(qsTr("Check Sync Contacts"))
@@ -47,7 +52,7 @@ Kirigami.InlineMessage {
             else
                 tasks.push(qsTr("Check Sync Contacts"))
         }
-        if (compatibility.notifications_supported && !status.ancs)
+        if (needsNotificationSetup())
             tasks.push(ancsUnavailableHint())
         return tasks
     }
@@ -55,7 +60,7 @@ Kirigami.InlineMessage {
     function pendingTasksText(storagePolicy, storageState) {
         const tasks = pendingTasks(storagePolicy, storageState)
         if (!tasks.length) return qsTr("Waiting for the phone to reconnect.")
-        if (tasks.length === 1 && compatibility.notifications_supported && !status.ancs)
+        if (tasks.length === 1 && needsNotificationSetup())
             return tasks[0]
         return qsTr("On your iPhone, open Settings → Bluetooth and tap ⓘ next to this computer.")
             + "\n• " + tasks.join("\n• ")
@@ -73,6 +78,7 @@ Kirigami.InlineMessage {
             "select-device": qsTr("Pair an iPhone"),
             "starting": qsTr("Starting the Background Service"),
             "iphone-settings": qsTr("Finish Setup on the iPhone"),
+            "reconnecting-notifications": qsTr("Messages and Contacts Are Connected"),
             "ready": qsTr("BlueFerry Is Connected"),
             "ready-without-ancs": qsTr("Messages Are Connected")
         }
@@ -88,6 +94,7 @@ Kirigami.InlineMessage {
             "select-device": qsTr("Keep your iPhone unlocked with Settings → Bluetooth open. For system notifications, tap Allow when prompted."),
             "starting": qsTr("The configured backend is starting. This normally takes a few seconds."),
             "iphone-settings": pendingTasksText(storagePolicy, storageState),
+            "reconnecting-notifications": ancsUnavailableHint(),
             "ready": qsTr("Messages, contacts and system notifications are connected."),
             "ready-without-ancs": ancsLimitedDetail()
         }
@@ -127,6 +134,8 @@ Kirigami.InlineMessage {
                 return qsTr("Notification access was working before. Check Share System Notifications in this computer’s Bluetooth settings on the iPhone.")
             return qsTr("Waiting for notification access. Keep the iPhone unlocked in Settings and tap Allow when prompted. If you declined, enable Share System Notifications for this computer.")
         }
+        if ((status.verified_iphone_setup || []).indexOf("notification-access") >= 0)
+            return qsTr("Reconnecting iPhone notifications…")
         if (status.le)
             return qsTr("Waiting for the iPhone notification service. Keep the iPhone unlocked in Settings until the prompt appears.")
         return qsTr("Waiting for Bluetooth LE. Keep the iPhone nearby and unlocked in Settings until the notification prompt appears.")

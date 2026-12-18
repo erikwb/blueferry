@@ -340,9 +340,6 @@ def run_wizard(
         notifications_supported=ancs_enabled,
         live=status.to_dict(),
     )
-    if status.map and status.extra.get("mns_connected") is False:
-        typer.echo("Waiting for the iPhone to connect incoming messages. "
-                   "If this persists, run blueferry doctor to check the notification server.")
     _print_iphone_steps(
         result.device.uuids,
         remaining=remaining,
@@ -386,6 +383,10 @@ def run_wizard(
                 typer.echo("New incoming messages will appear automatically.")
                 return 0
             time.sleep(2)
+        if status.map and status.extra.get("mns_connected") is False:
+            typer.echo("Incoming messages are still offline. "
+                       "Run blueferry doctor to check the notification server.")
+            return 0
         typer.echo(
             typer.style(
                 "Profiles are not ready yet. The daemon will keep retrying; "
@@ -408,19 +409,20 @@ def _print_iphone_steps(
     if not remaining:
         return
     typer.echo(typer.style("\n=== On the iPhone ===\n", fg=typer.colors.CYAN, bold=True))
-    typer.echo("  1. Open Settings → Bluetooth")
-    typer.echo("  2. Tap the (i) next to your computer's name in My Devices")
-    if MESSAGE_NOTIFICATIONS in remaining:
-        typer.echo("  • Check Show Message Notifications")
-    if CONTACTS in remaining:
-        typer.echo("  • Check Sync Contacts")
-    typer.echo("If needed, back out and tap the (i) again. Check both entries if listed twice.")
+    if MESSAGE_NOTIFICATIONS in remaining or CONTACTS in remaining:
+        typer.echo("  1. Open Settings → Bluetooth")
+        typer.echo("  2. Tap the (i) next to your computer's name in My Devices")
+        if MESSAGE_NOTIFICATIONS in remaining:
+            typer.echo("  • Check Show Message Notifications")
+        if CONTACTS in remaining:
+            typer.echo("  • Check Sync Contacts")
+        typer.echo("If needed, back out and tap the (i) again. Check both entries if listed twice.")
+        typer.echo("If the toggles still do not appear, run `blueferry doctor` before re-pairing.")
     if NOTIFICATION_ACCESS in remaining or not ancs_enabled:
         typer.echo(
             "Without System Notification access, group texts appear as "
             "individual conversations with their sender."
         )
-    typer.echo("If the toggles still do not appear, run `blueferry doctor` before re-pairing.")
 
     ancs_uuid = "7905f431-b5ce-4e99-a40f-4b1e122d00d0"
     if not notifications_supported:

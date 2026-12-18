@@ -127,20 +127,11 @@ Rectangle {
   function ancsUnavailableHint() {
     if (root.ancsLimited())
       return root.ancsExpectedDetail();
-    if (root.status.bluez_unresponsive !== true)
-      return onboarding.notificationHint();
-    return bluetoothRestartHint();
+    return onboarding.notificationHint();
   }
 
   function bluetoothRestartHint() {
-    // shell.qml passes the bridge's bluetooth_restart_command: the init
-    // system's command, or "" when unknown. Older bridges omit it.
-    var command = root.status.bluetooth_restart_command;
-    if (typeof command !== "string")
-      command = "sudo systemctl restart bluetooth.service";
-    return "Bluetooth is unresponsive. "
-      + (command === "" ? "Try restarting the Bluetooth service" : "Try running " + command)
-      + ", then wait for BlueFerry to reconnect. This briefly disconnects all Bluetooth devices.";
+    return onboarding.bluetoothRestartHint()
   }
 
   onVisibleChanged: if (!visible) root.notificationsExpanded = false
@@ -284,6 +275,7 @@ Rectangle {
           text: !root.setup.configured
             ? "Keep your iPhone unlocked with Settings → Bluetooth open. For system notifications, tap Allow when prompted."
             : onboarding.stage === "ready" ? "Messages, contacts and system notifications are connected."
+            : onboarding.stage === "reconnecting-notifications" ? "Messages and contacts are connected."
             : onboarding.stage === "ready-without-ancs"
               ? (root.ancsLimited() ? root.ancsExpectedDetail()
                 : "Messages and contacts are ready. Without system notifications, group texts may appear as individual conversations.")
