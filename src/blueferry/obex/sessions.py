@@ -51,7 +51,13 @@ class ObexSession:
         return obex(self.path, "org.freedesktop.DBus.Properties")
 
 
-def _create_session(target: str, *, retry_on_forbidden: bool = True) -> ObexSession:
+def is_forbidden(error: Exception) -> bool:
+    return isinstance(error, SessionError) and (
+        "Forbidden" in str(error) or "0x43" in str(error)
+    )
+
+
+def _create_session(target: str) -> ObexSession:
     log.info("creating OBEX session (Target=%s)", target)
     log.debug("OBEX destination: %s", config.IPHONE_MAC)
     # A per-profile owner lets us discard stale or timed-out attempts without
@@ -73,9 +79,8 @@ def _create_session(target: str, *, retry_on_forbidden: bool = True) -> ObexSess
     except dbus.exceptions.DBusException as e:
         close_obex_profile_bus(target)
         msg = e.get_dbus_message() or ""
-        if retry_on_forbidden and ("Forbidden" in msg or "0x43" in msg):
-            log.warning("OBEX %s got Forbidden — retrying once with a fresh owner", target)
-            return _create_session(target, retry_on_forbidden=False)
+        # The phone can learn a capability even when access is pending.
+        # Let the supervisor schedule retries after both profiles have had a turn.
         raise SessionError(f"CreateSession({target}) failed: {e.get_dbus_name()}: {msg}")
     except Exception:
         close_obex_profile_bus(target)
@@ -97,6 +102,7 @@ class SessionManager:
         # path. Remember them for the duration of the open so that a session
         # removed before publication is reported as a failed open.
         self._publish_lock = threading.Lock()
+        self._open_failures: dict[str, str] = {}
         self._removed_while_opening: set[str] | None = None
         self._obexd_exited_while_opening = False
 
@@ -165,7 +171,9 @@ class SessionManager:
                 self._obexd_exited_while_opening
                 or session.path in (self._removed_while_opening or ())
             ):
+                self._open_failures[attribute] = "failed"
                 return False
+            self._open_failures.pop(attribute, None)
             setattr(self, attribute, session)
             return True
 
@@ -184,6 +192,11 @@ class SessionManager:
             self.pbap = None
             self._notify_lost(text[:160])
 
+    def open_failures(self) -> dict[str, str]:
+        """Only stable categories may leave the daemon, never an OBEX error string."""
+        with self._publish_lock:
+            return dict(self._open_failures)
+
     def open_all(self) -> None:
         self.start_monitoring()
         if self.map is not None and self.pbap is not None:
@@ -199,6 +212,10 @@ class SessionManager:
                 try:
                     session = _create_session(target)
                 except Exception as error:
+                    with self._publish_lock:
+                        self._open_failures[attribute] = (
+                            "forbidden" if is_forbidden(error) else "failed"
+                        )
                     failures.append(error)
                     continue
                 if not self._publish(attribute, session):
@@ -255,6 +272,8 @@ class SessionManager:
         finally:
             self.map = None
             self.pbap = None
+            with self._publish_lock:
+                self._open_failures.clear()
             self._closing = False
 
     # Convenience accessors

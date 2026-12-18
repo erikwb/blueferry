@@ -28,6 +28,7 @@ def _exercise_gtk_controls():
     from unittest.mock import patch
 
     from blueferry.bluetooth_devices import PairedDevice
+    from blueferry.models import BackendStatus
     from blueferry.setup_client import BluetoothCompatibility, ConfigurationState
     from blueferry.ui import status
 
@@ -126,6 +127,24 @@ def _exercise_gtk_controls():
                         assert options["explicit_pairing"] is explicit
                         assert options["compatibility_mode"] is compatibility
                         assert options["replace_saved_mac"] == ("OLD" if replace else "")
+
+        page._configuration = ConfigurationState.from_dict({"configured": True})
+        page._compatibility = BluetoothCompatibility.from_dict({
+            "pairing_ready": True, "notifications_supported": True,
+        })
+        rows = page._iphone_setup_rows
+        page._last_status = BackendStatus(
+            daemon=True, map=True, pbap=True, extra={"ancs_subscribed": True, "mns_connected": False},
+        )
+        page._update_iphone_setup_tasks()
+        assert "tap Allow" in rows["notification-access"].get_subtitle()
+        assert "Waiting for incoming messages" in rows["message-notifications"].get_subtitle()
+        assert not rows["contacts"].get_visible()
+        page._last_status = BackendStatus(
+            daemon=True, map=True, pbap=True, ancs=True, extra={"mns_connected": True},
+        )
+        page._update_iphone_setup_tasks()
+        assert not page._iphone_setup_group.get_visible()
 
 
 def _exercise_error_toasts():

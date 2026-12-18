@@ -214,7 +214,7 @@ QtObject {
             || typeof data.ancs !== "boolean") return
         pairingTransports = {map: data.map, pbap: data.pbap, ancs: data.ancs}
         pairingStatus = data.map && data.pbap
-          ? "Messages and contacts are connected. Finishing setup…"
+          ? "Contacts and outgoing messages are connected. Checking incoming messages…"
           : "Checking Bluetooth services…"
       } else if (data.event === "display") {
         pairingPasskey = String(data.passkey || "")
@@ -332,7 +332,7 @@ QtObject {
           ? String(data.device.adapter_path).split("/").pop() : active.context.adapter
         ancsEnabled = data.ancs_enabled !== false
         pairingIssueReport = String(data.quirks_report || data.report_path || "")
-        pairingStatus = "Paired. Enable Show Message Notifications and Sync Contacts on the iPhone."
+        pairingStatus = "Paired. Checking iPhone services…"
         loadDevices(false)
         reloadRequested()
       } else if (kind === "forget") {

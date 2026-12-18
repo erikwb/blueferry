@@ -127,12 +127,18 @@ Rectangle {
   function ancsUnavailableHint() {
     if (root.ancsLimited())
       return root.ancsExpectedDetail();
+    if (root.status.bluez_unresponsive !== true)
+      return onboarding.notificationHint();
+    return bluetoothRestartHint();
+  }
+
+  function bluetoothRestartHint() {
     // shell.qml passes the bridge's bluetooth_restart_command: the init
     // system's command, or "" when unknown. Older bridges omit it.
     var command = root.status.bluetooth_restart_command;
     if (typeof command !== "string")
       command = "sudo systemctl restart bluetooth.service";
-    return "FYI: If ANCS remains unavailable, BlueZ may be retaining stale Bluetooth state. "
+    return "Bluetooth is unresponsive. "
       + (command === "" ? "Try restarting the Bluetooth service" : "Try running " + command)
       + ", then wait for BlueFerry to reconnect. This briefly disconnects all Bluetooth devices.";
   }
@@ -276,8 +282,8 @@ Rectangle {
           ferryTheme: root.theme
           visible: !root.reconnect.attention && root.setup.pairingReady
           text: !root.setup.configured
-            ? "Keep your iPhone unlocked with Settings → Bluetooth open."
-            : onboarding.stage === "ready" ? "Bluetooth services and iPhone permissions have been verified."
+            ? "Keep your iPhone unlocked with Settings → Bluetooth open. For system notifications, tap Allow when prompted."
+            : onboarding.stage === "ready" ? "Messages, contacts and system notifications are connected."
             : onboarding.stage === "ready-without-ancs"
               ? (root.ancsLimited() ? root.ancsExpectedDetail()
                 : "Messages and contacts are ready. Without system notifications, group texts may appear as individual conversations.")
@@ -528,7 +534,10 @@ Rectangle {
           objectName: "messagesConnection"
           visible: root.setup.configured || root.setup.pairing
           label: "Messages"
-          value: onboarding.mapConnectionRefused() ? "Connection refused" : root.connectionStatus.map ? "Connected" : "Unavailable"
+          value: onboarding.mapConnectionRefused() ? "Connection refused"
+            : !root.connectionStatus.map ? "Unavailable"
+            : root.connectionStatus.mns_connected === false ? "Connected for sending. Waiting for incoming messages."
+            : "Connected"
           Layout.fillWidth: true
         }
         FerryLabel {
@@ -558,7 +567,7 @@ Rectangle {
         }
         FerryLabel {
           ferryTheme: root.theme
-          visible: root.setup.configured && onboarding.notificationsSupported && root.connectionStatus.map === true && root.connectionStatus.pbap === true && !root.connectionStatus.ancs
+          visible: !root.showIphoneSetup && !root.reconnect.attention && root.setup.configured && onboarding.notificationsSupported && root.connectionStatus.map === true && root.connectionStatus.pbap === true && !root.connectionStatus.ancs
           text: root.ancsUnavailableHint()
           color: root.ancsLimited() ? root.theme.surfaceText : root.theme.warning
           wrapMode: Text.Wrap

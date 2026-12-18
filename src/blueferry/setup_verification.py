@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 from blueferry import config
@@ -63,12 +63,41 @@ class SetupVerification:
         return True
 
 
+def message_profiles_ready(status: Mapping[str, object]) -> bool:
+    """Older daemons only reported the outbound sessions."""
+    return bool(
+        status.get("map") and status.get("pbap") and status.get("mns_connected") is not False
+    )
+
+
 def remaining_iphone_setup_tasks(
     verified: Iterable[str],
     *,
     notifications_supported: bool,
+    live: Mapping[str, object] | None = None,
 ) -> tuple[str, ...]:
-    completed = frozenset(str(task) for task in verified)
+    """Suggest actions separately from the live connection readiness check.
+
+    Old evidence avoids repeating instructions during a reconnect. A fresh
+    profile refusal takes precedence, and ANCS needs a live authorization.
+    """
+    completed = set(verified)
+    if live is not None:
+        failures = live.get("obex_open_failures")
+        for profile, task in (("map", MESSAGE_NOTIFICATIONS), ("pbap", CONTACTS)):
+            failure = failures.get(profile) if isinstance(failures, dict) else None
+            if live.get(profile) or failure == "failed" or (
+                profile == "map" and live.get("map_connection_refused")
+            ):
+                completed.add(task)
+            elif failure == "forbidden":
+                completed.discard(task)
+        if live.get("map") and live.get("mns_connected") is False:
+            completed.discard(MESSAGE_NOTIFICATIONS)
+        if live.get("ancs"):
+            completed.add(NOTIFICATION_ACCESS)
+        else:
+            completed.discard(NOTIFICATION_ACCESS)
     required = _ORDER if notifications_supported else (MESSAGE_NOTIFICATIONS, CONTACTS)
     return tuple(task for task in required if task not in completed)
 

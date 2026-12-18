@@ -14,7 +14,7 @@ from typing import Any, Protocol
 from gi.repository import GLib
 
 from blueferry.connectivity import Connectivity, is_map_connection_refused
-from blueferry.obex.sessions import ObexSession, SessionError
+from blueferry.obex.sessions import ObexSession, is_forbidden
 
 log = logging.getLogger(__name__)
 
@@ -260,12 +260,9 @@ class ProfileSupervisor:
             )
             self._consumers_active = True
             self._on_partial_ready()
-        authorization_required = isinstance(error, SessionError) and (
-            "Forbidden" in message or "0x43" in message
-        )
+        authorization_required = is_forbidden(error)
         if authorization_required:
-            log.warning("  → Check Show Message Notifications and Sync Contacts")
-            log.warning("    under the iPhone's Bluetooth entry for this computer.")
+            log.warning("iPhone permission may still be pending for the refused profile")
         map_connection_refused = is_map_connection_refused(error)
         if map_connection_refused:
             log.warning(

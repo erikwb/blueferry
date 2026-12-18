@@ -132,6 +132,7 @@ def test_session_removed_before_publication_fails_the_open(monkeypatch, removal)
         manager.open_all()
 
     assert manager.pbap is None
+    assert manager.open_failures() == {"pbap": "failed"}
     assert released == ["PBAP"]
     if removal == "session removed":
         assert manager.map == ObexSession("MAP", "/session/map1")
@@ -143,6 +144,7 @@ def test_session_removed_before_publication_fails_the_open(monkeypatch, removal)
     manager.open_all()
 
     assert manager.pbap == ObexSession("PBAP", "/session/pbap2")
+    assert manager.open_failures() == {}
 
 
 def test_close_clears_state_even_when_obexd_is_unreachable(monkeypatch) -> None:
@@ -246,12 +248,25 @@ def test_retry_releases_own_stale_map_without_remove_session_or_pbap_loss(owned_
 def test_failed_attempt_closes_its_owner_including_unknown_late_sessions(owned_sessions, name, message):
     owners, active, calls, failures = owned_sessions
     failures.append(dbus.exceptions.DBusException(message, name=name))
-    if message == 'Forbidden':
-        result = sessions_mod._create_session('MAP')
-        assert result.path in active
-        assert calls == [(0, 'MAP'), (1, 'MAP')]
-    else:
-        with pytest.raises(sessions_mod.SessionError, match='Timed out'):
-            sessions_mod._create_session('MAP')
-        assert not active
+    with pytest.raises(sessions_mod.SessionError, match=message):
+        sessions_mod._create_session('MAP')
+    assert not active
+    assert calls == [(0, 'MAP')]
     assert owners[0].closed
+
+
+def test_map_refusal_gives_pbap_a_turn_before_retry(owned_sessions):
+    owners, _, calls, failures = owned_sessions
+    manager = SessionManager()
+    manager.start_monitoring = lambda: None
+    failures.append(dbus.exceptions.DBusException("Forbidden", name="org.bluez.obex.Error.Failed"))
+    with pytest.raises(sessions_mod.SessionError, match="Forbidden"):
+        manager.open_all()
+    assert calls == [(0, "MAP"), (1, "PBAP")]
+    assert owners[0].closed
+    assert manager.open_failures() == {"map": "forbidden"}
+    pbap = manager.pbap
+    manager.open_all()
+    assert calls == [(0, "MAP"), (1, "PBAP"), (2, "MAP")]
+    assert manager.pbap is pbap
+    assert manager.open_failures() == {}

@@ -10,34 +10,56 @@ from typing import Any, Protocol
 from blueferry.i18n import _
 from blueferry.models import BackendStatus
 from blueferry.pairing_policy import notifications_active
+from blueferry.reconnect_view import bluez_text
 from blueferry.service_manager import bluetooth_restart_command
-from blueferry.setup_verification import remaining_iphone_setup_tasks
-
-ANCS_REPAIR_HINT = _(
-    "FYI: If ANCS remains unavailable, BlueZ may be retaining stale "
-    "Bluetooth state. Try running {command}, "
-    "then wait for BlueFerry to reconnect. This briefly disconnects all "
-    "Bluetooth devices."
-)
-ANCS_REPAIR_HINT_GENERIC = _(
-    "FYI: If ANCS remains unavailable, BlueZ may be retaining stale "
-    "Bluetooth state. Try restarting the Bluetooth service, "
-    "then wait for BlueFerry to reconnect. This briefly disconnects all "
-    "Bluetooth devices."
-)
-ANCS_REPAIR_HINT_CLI = _(
-    "FYI: If ANCS remains unavailable after setup, BlueZ may be "
-    "retaining stale Bluetooth state."
-)
+from blueferry.setup_verification import NOTIFICATION_ACCESS, message_profiles_ready
 
 
-def ancs_unavailable_detail(*, limited: bool = False, vendor: str = "") -> str:
-    """Explain missing iPhone notifications after messages and contacts work."""
+def ancs_unavailable_detail(
+    *, status: Mapping | None = None, limited: bool = False, vendor: str = "",
+) -> str:
+    """A subscription can precede consent. A refused probe cannot tell us why."""
+    values = status or {}
     if not limited:
-        command = bluetooth_restart_command()
-        if command is None:
-            return ANCS_REPAIR_HINT_GENERIC
-        return ANCS_REPAIR_HINT.format(command=command)
+        if values.get("bluez_unresponsive"):
+            if values.get("bluez_unresponsive_reason") == "kernel":
+                return bluez_text(values)
+            command = bluetooth_restart_command()
+            if command is None:
+                return _(
+                    "Bluetooth is unresponsive. Try restarting the Bluetooth service, "
+                    "then wait for BlueFerry to reconnect. This briefly disconnects all "
+                    "Bluetooth devices."
+                )
+            return _(
+                "Bluetooth is unresponsive. Try running {command}, then wait for "
+                "BlueFerry to reconnect. This briefly disconnects all Bluetooth devices."
+            ).format(command=command)
+        if values.get("le_bond_suspect"):
+            return _(
+                "The Bluetooth LE connection keeps dropping. "
+                "Run blueferry doctor to check the pairing."
+            )
+        if values.get("ancs_subscribed") and not values.get("ancs_authorized"):
+            if NOTIFICATION_ACCESS in values.get("verified_iphone_setup", ()):
+                return _(
+                    "Notification access was working before. Check Share System "
+                    "Notifications for this computer in Bluetooth settings on the iPhone."
+                )
+            return _(
+                "Waiting for notification access. Keep the iPhone unlocked in Settings "
+                "and tap Allow when prompted. If you declined, enable Share System "
+                "Notifications for this computer."
+            )
+        if values.get("le"):
+            return _(
+                "Waiting for the iPhone notification service. Keep the iPhone unlocked "
+                "in Settings until the prompt appears."
+            )
+        return _(
+            "Waiting for Bluetooth LE. Keep the iPhone nearby and unlocked in Settings "
+            "until the notification prompt appears."
+        )
     name = str(vendor or "").strip()
     if name:
         return _(
@@ -176,16 +198,14 @@ def derive_stage(
         return OnboardingStage.ACTIVATE_BLUETOOTH
     if not configured:
         return OnboardingStage.SELECT_DEVICE
-    remaining_tasks = remaining_iphone_setup_tasks(
-        status_values.get("verified_iphone_setup", ()),
-        notifications_supported=bool(compatibility.get("notifications_supported")),
-    )
-    if status_values.get("map") and status_values.get("pbap"):
-        if remaining_tasks:
-            return OnboardingStage.IPHONE_SETTINGS
+    # Stored evidence survives disconnects. Only live sessions and an
+    # authorized ANCS round trip can establish current readiness.
+    if message_profiles_ready(status_values):
         if not compatibility.get("notifications_supported"):
             return OnboardingStage.READY_WITHOUT_ANCS
-        return OnboardingStage.READY
+        if status_values.get("ancs"):
+            return OnboardingStage.READY
+        return OnboardingStage.IPHONE_SETTINGS
     if status_values.get("daemon"):
         return OnboardingStage.IPHONE_SETTINGS
     return OnboardingStage.STARTING

@@ -160,7 +160,14 @@ same defaults;
 `--no-explicit-pairing` selects Connect-first instead. This does not change the
 ANCS compatibility mode or require explicit pairing on other Realtek adapters.
 
-Both modes activate obexd's local Message Notification Server before pairing.
+Both modes activate obexd before pairing (`obex_activated`). BlueFerry then
+waits up to three seconds for the local Message Notification Server UUID
+(0x1133) in Adapter1.UUIDs. The report records `obex_mns_ready`,
+`obex_mns_missing` or `obex_mns_unknown`. This check is advisory. Only the
+phone's return connection to obexd establishes `mns_connected`. Setup checks
+that connection alongside MAP and PBAP without waiting for a message or a
+contact download.
+
 BlueFerry no longer restricts the adapter's audio roles: removing the A2DP
 sink made `Device1.Connect()` fail before authentication with
 `br-connection-unknown` on BlueZ 5.87. Old BlueFerry WirePlumber fragments
@@ -208,7 +215,10 @@ only that the GATT subscriptions exist. It does not prove that iOS authorized
 notification contents. During setup BlueFerry therefore sends a minimal
 Control Point request for the Messages app's display name and reports ANCS
 ready only after the corresponding Data Source response arrives. This probe
-contains no notification identifier or notification content. A rejected or
+contains no notification identifier or notification content. While the
+prompt is open, iOS can return the same error as when access is denied.
+Keep the phone unlocked in Settings and allow system notifications, or
+check Share System Notifications if access was declined. A rejected or
 interrupted probe is retried while MAP/PBAP remains available. The same
 applies after access was granted: an explicit `NotAuthorized`/`NotPermitted`
 rejection, as when notification sharing is turned off on the iPhone, ends
@@ -514,7 +524,10 @@ stops the daemon's connection attempts.
   or unfinished session. Route session, message, and transfer calls through
   the corresponding owner. Do not infer ownership from `Session1.Target`
   (which is a UUID), restart obexd, or use its crash-prone `RemoveSession` path.
-- On `Forbidden`, retry once with a fresh owner for that profile.
+- Try each missing profile once per cycle. Even after a MAP `Forbidden`,
+  give PBAP its first attempt before retrying MAP with a fresh owner on
+  the next cycle. The pairing report records the first observed failure
+  per profile and category, such as `map_open_forbidden` or `pbap_open_failed`.
 - Treat disappearance of a session object or the `org.bluez.obex` bus owner as
   connection loss. Poll MAP/PBAP every 5 seconds until the first successful
   connection, then every 15 seconds for later reconnects. Preserve an iPhone

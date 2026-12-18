@@ -15,6 +15,7 @@ from blueferry.bluetooth_devices import iphone_candidates
 _BLUEZ_DEVICE_SNAPSHOT = pair_setup._bluez_device_snapshot
 _REAL_REMOVE_PHONE_AUDIO_POLICY = pair_setup._remove_legacy_phone_audio_policy
 _REAL_WAIT_AUDIO_PROFILES = pair_setup._wait_for_pairing_audio_profiles
+_REAL_CHECK_MNS = pair_setup._check_mns_registration
 
 
 @pytest.fixture(autouse=True)
@@ -39,6 +40,7 @@ def _pairing_reports_in_tmp(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(pair_setup, "_remove_legacy_phone_audio_policy", lambda _attempt: None)
     monkeypatch.setattr(pair_setup, "_wait_for_pairing_audio_profiles", lambda _adapter: None)
+    monkeypatch.setattr(pair_setup, "_check_mns_registration", lambda *_args: None)
 
 
 def _device(*, paired: bool) -> pair_setup.PairedDevice:
@@ -2986,3 +2988,45 @@ def test_pairing_without_bearer_api_continues_with_map_and_pbap(monkeypatch):
     assert result.ancs == "disabled"
     assert result.ancs_enabled is False
     assert result.ancs_ready is False
+
+
+@pytest.mark.parametrize("result", ["ready", "missing", "unknown"])
+def test_mns_registration_observes_selected_adapter_after_activation(monkeypatch, result):
+    from types import SimpleNamespace
+
+    attempt = {"timeline": []}
+    calls = []
+
+    def get(interface, name, *, timeout):
+        assert (interface, name, timeout) == ("org.bluez.Adapter1", "UUIDs", 1)
+        calls.append("probe")
+        if result == "unknown":
+            raise pair_setup.dbus.exceptions.DBusException("unavailable")
+        if result == "ready" and calls.count("probe") == 2:
+            return ["00001133-0000-1000-8000-00805F9B34FB"]
+        return ["00001132-0000-1000-8000-00805f9b34fb"]
+
+    def dispatch(_deadline, done):
+        return done() or done()
+
+    props = SimpleNamespace(Get=get)
+    bus = SimpleNamespace(get_object=lambda service, path: calls.append((service, path)) or props)
+    monkeypatch.setattr(pair_setup, "get_system_bus", lambda: bus)
+    monkeypatch.setattr(pair_setup.dbus, "Interface", lambda obj, _: obj)
+    monkeypatch.setattr(pair_setup, "_dispatching_wait", dispatch)
+    monkeypatch.setattr(pair_setup, "_check_mns_registration", _REAL_CHECK_MNS)
+    monkeypatch.setattr(pair_setup, "_activate_obex_mns", lambda: calls.append("ping"))
+    monkeypatch.setattr(bluez_setup, "prepare_classic", lambda **kwargs: True)
+    pair_setup._prepare_classic_transport("hci2", attempt)
+    assert calls[:3] == ["ping", ("org.bluez", "/org/bluez/hci2"), "probe"]
+    assert [row["event"] for row in attempt["timeline"]][-2:] == [
+        "obex_activated", f"obex_mns_{result}",
+    ]
+
+
+def test_pairing_outcome_steps_only_cover_missing_profiles():
+    assert pair_setup._iphone_steps(pair_setup.PairingTransports(True, True, True), True) == ()
+    steps = " ".join(pair_setup._iphone_steps(pair_setup.PairingTransports(True, False, False), False))
+    assert "Sync Contacts" in steps
+    assert "Show Message Notifications" not in steps
+    assert "Allow" not in steps

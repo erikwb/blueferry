@@ -1978,10 +1978,12 @@ class Daemon:
     def _mns_present(self) -> None:
         self._mns_reconnect_spent = False
         self.backfill.request("MAP notifications connected")
+        self._emit_status()
 
     def _mns_missing(self, reason: str) -> None:
         """Recreate MAP, whose registration is what makes the iPhone open MNS."""
         if self._mns_reconnect_spent:
+            self._emit_status()
             log.warning(
                 "%s again after reconnecting MAP; new messages will not arrive "
                 "until the iPhone reconnects",
@@ -2193,6 +2195,8 @@ class Daemon:
             "phone_profile_id": config.current_profile_id(config.IPHONE_MAC),
             "initializing": self._initializing,
             "ancs": bool(ancs and ancs.connected),
+            "obex_open_failures": self.sessions.open_failures(),
+            "mns_connected": bool(self.mns_watch and self.mns_watch.connected),
             "ancs_subscribed": bool(ancs and ancs.subscribed),
             "ancs_authorized": bool(ancs and ancs.authorized),
             "ancs_actions": self._ancs_actions_active(),

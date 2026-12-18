@@ -96,12 +96,15 @@ To undo it, remove the override you added and reload/restart obex.service.
 
 ## Messages and contacts work, but iPhone notifications never connect
 
-This usually means the Bluetooth LE half of the pairing is stale. The pairing
-covers two links: Bluetooth Classic for messages and contacts, and Bluetooth
-LE for notifications. They can get out of sync, typically after the pairing
-was removed on the computer only.
+Keep the iPhone unlocked in **Settings → Bluetooth** and tap **Allow**
+when prompted. If you declined, tap **ⓘ** next to the computer and enable
+**Share System Notifications**. BlueFerry retries automatically. If there
+are two entries for the computer, check both.
 
-Typical signs:
+If the Bluetooth LE link repeatedly drops, run `blueferry doctor`. The LE
+pairing for notifications can become stale while Bluetooth Classic still
+works, especially if you removed the pairing only on the computer. Look for
+these signs before resetting the pairing.
 
 - Messages and contacts work normally.
 - iPhone Notifications never become connected.

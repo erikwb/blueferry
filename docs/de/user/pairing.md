@@ -19,12 +19,14 @@ Der Terminal-Assistent `blueferry pair-setup` bietet denselben Ablauf.
    **Andere Geräte** antippen.
 4. Wenn die Anfrage auf dem iPhone erscheint, bestätige sie und prüfe, dass
    beide Geräte denselben Code zeigen. Das kann rund 15 Sekunden dauern.
-5. Tippe auf dem iPhone auf **ⓘ** neben dem Rechner und schalte die
-   Schalter unten ein. Wenn iOS fragt, ob Systemmitteilungen erlaubt werden
-   sollen, bestätige auch das.
-6. Warte, bis Nachrichten und Kontakte in BlueFerry als verbunden angezeigt
-   werden. Beim voreingestellten verschlüsselten Speicher bestätigst du
-   zusätzlich die Abfrage des Desktop-Schlüsselbunds.
+5. Lass das iPhone entsperrt und **Einstellungen → Bluetooth** geöffnet.
+   Tippe auf **ⓘ** neben dem Rechner und prüfe die Schalter unten. Für
+   iPhone-Mitteilungen tippe bei der Abfrage auf **Erlauben**. Sie kann
+   auch erst erscheinen, wenn Nachrichten und Kontakte schon verbunden sind.
+6. Warte, bis BlueFerry die Verbindungen für eingehende Nachrichten und
+   Kontakte bestätigt. Du musst dafür keine Nachricht empfangen. Beim
+   voreingestellten verschlüsselten Speicher bestätigst du zusätzlich die
+   Abfrage des Desktop-Schlüsselbunds.
 
 Nach der Einrichtung startet das Backend automatisch mit deiner Sitzung und
 verbindet sich nach normalen Bluetooth-Unterbrechungen neu.

@@ -100,12 +100,15 @@ den hinzugefügten Override und lade/starte obex.service erneut.
 
 ## Nachrichten und Kontakte gehen, iPhone-Mitteilungen verbinden nie
 
-Meist ist dann die Bluetooth-LE-Hälfte der Kopplung veraltet. Eine Kopplung
-umfasst zwei Verbindungen: Bluetooth Classic für Nachrichten und Kontakte und
-Bluetooth LE für Mitteilungen. Beide können auseinanderlaufen, typischerweise
-wenn die Kopplung nur am Rechner entfernt wurde.
+Lass das iPhone entsperrt und **Einstellungen → Bluetooth** geöffnet.
+Tippe bei der Abfrage auf **Erlauben**. Falls du abgelehnt hast, tippe
+neben dem Rechner auf **ⓘ** und aktiviere **Systemmitteilungen teilen**.
+BlueFerry versucht es automatisch erneut. Prüfe bei zwei Einträgen beide.
 
-Typische Anzeichen:
+Falls die Bluetooth-LE-Verbindung wiederholt abbricht, führe
+`blueferry doctor` aus. Die LE-Kopplung für Mitteilungen kann veraltet sein,
+obwohl Bluetooth Classic noch funktioniert, besonders wenn du die Kopplung
+nur am Rechner entfernt hast. Achte vor dem Zurücksetzen auf diese Anzeichen.
 
 - Nachrichten und Kontakte funktionieren normal.
 - iPhone-Mitteilungen werden nie verbunden.

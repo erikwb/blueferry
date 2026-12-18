@@ -244,6 +244,8 @@ def remember_daemon_status(attempt: PairingAttempt | None, status: object) -> No
         "bredr": extra.get("bredr"),
         "le": extra.get("le"),
     }
+    if isinstance(extra.get("mns_connected"), bool):
+        daemon["mns_connected"] = extra["mns_connected"]
     le_bond = le_bond_findings(extra)
     if le_bond["le_bond_suspect"] or le_bond["le_flap_count"]:
         daemon.update(le_bond)
@@ -267,6 +269,18 @@ def remember_daemon_status(attempt: PairingAttempt | None, status: object) -> No
         for item in attempt.get("timeline", ())
         if isinstance(item, dict)
     }
+    # Preserve transient refusals even after access is granted. Only record
+    # the first observation of each category and never include raw bus errors.
+    failures = extra.get("obex_open_failures")
+    if isinstance(failures, dict):
+        for profile in ("map", "pbap"):
+            category = failures.get(profile)
+            if category in ("forbidden", "failed"):
+                event = f"{profile}_open_{category}"
+                if event not in seen:
+                    quirks_report.mark(attempt, event)
+    if daemon.get("mns_connected") and "mns_connected" not in seen:
+        quirks_report.mark(attempt, "mns_connected")
     if subscribed and "ancs_subscribed" not in seen:
         quirks_report.mark(attempt, "ancs_subscribed")
     if authorized and "ancs_authorized" not in seen:
@@ -338,6 +352,8 @@ def pairing_outcome(
     }
     daemon = attempt.get("daemon")
     if isinstance(daemon, dict):
+        if "mns_connected" in daemon:
+            outcome["mns_connected"] = daemon["mns_connected"]
         if "ancs_subscribed" in daemon:
             outcome["ancs_subscribed"] = daemon["ancs_subscribed"]
         if "ancs_authorized" in daemon:

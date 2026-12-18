@@ -19,10 +19,13 @@ The terminal wizard `blueferry pair-setup` offers the same flow.
    Pairing**. You can leave **Other Devices** on the iPhone alone.
 4. When the request appears on the iPhone, approve it and check that both
    devices show the same code. It can take around 15 seconds to appear.
-5. On the iPhone, tap **ⓘ** next to the computer and turn on the switches
-   below. If iOS asks to allow system notifications, approve that too.
-6. Wait until Messages and Contacts show as connected in BlueFerry. With the
-   default encrypted storage, approve the desktop wallet prompt.
+5. Keep the iPhone unlocked in **Settings → Bluetooth**. Tap **ⓘ** next
+   to the computer and check the switches below. For iPhone notifications,
+   tap **Allow** when prompted. The prompt can appear after messages and
+   contacts connect.
+6. Wait for BlueFerry to verify incoming messages and contacts. You don't
+   need to receive a text. With the default encrypted storage, approve the
+   desktop wallet prompt.
 
 After setup, the backend starts automatically with your session and
 reconnects after normal Bluetooth interruptions.

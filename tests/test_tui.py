@@ -675,13 +675,33 @@ def test_textual_explains_a_suspect_le_bond(monkeypatch) -> None:
     _run_headless(scenario())
 
 
-def test_textual_warns_about_bluez_restart_when_only_ancs_is_missing(
+def test_textual_shows_when_only_outbound_messages_are_connected() -> None:
+    class SendOnlyBackend(_Backend):
+        @staticmethod
+        def status() -> BackendStatus:
+            return BackendStatus(
+                daemon=True, map=True, pbap=True, ancs=True, extra={"mns_connected": False},
+            )
+
+    async def scenario() -> None:
+        app = BlueFerryApp(TuiState(SendOnlyBackend()), monitor_factory=lambda: None)
+        async with app.run_test(size=(120, 36)) as pilot:
+            summary = await _wait_for_static_text_containing(
+                app, pilot, "#connection-summary", "Waiting for incoming messages",
+            )
+            assert summary.has_class("warn")
+
+    _run_headless(scenario())
+
+
+def test_textual_waits_for_access_when_subscribed(
     monkeypatch,
 ) -> None:
     class MissingAncsBackend(_Backend):
         @staticmethod
         def status() -> BackendStatus:
-            return BackendStatus(daemon=True, map=True, pbap=True, ancs=False)
+            return BackendStatus(daemon=True, map=True, pbap=True, ancs=False,
+                                 extra={"ancs_subscribed": True})
 
     async def scenario() -> None:
         app = BlueFerryApp(TuiState(MissingAncsBackend()), monitor_factory=lambda: None)
@@ -691,9 +711,10 @@ def test_textual_warns_about_bluez_restart_when_only_ancs_is_missing(
                 app,
                 pilot,
                 "#notice-bar",
-                "sudo systemctl restart bluetooth.service",
+                "Waiting for notification access",
             )
             assert notice.has_class("warn")
+            assert "restart" not in notice.render().plain
             for _attempt in range(30):
                 if notice.region.height >= 3:
                     break

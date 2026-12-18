@@ -304,6 +304,10 @@
 
 ### Fixed
 
+- iPhone setup checks the incoming message connection and notification
+  access without waiting for a text. It shows which permissions still
+  need attention and lets contacts connect before retrying refused
+  message access.
 - The terminal client now opens conversations at the newest message even
   when long replies wrap after the first refresh. Scrolling up still keeps
   your reading position.
