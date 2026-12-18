@@ -545,17 +545,7 @@ ShellRoot {
     onFinished: (id, kind, code, output, diagnostic) => setupController.finish(id, kind, code, output, diagnostic)
   }
 
-  BackendBridge {
-    id: backendBridge
-    desktopClient: true
-    // Call revisions start over with each bridge process.
-    onReadyChanged: {
-      if (!ready) {
-        root.callsWatched = false
-        root.callsView = ({})
-      }
-    }
-  }
+  BackendBridge { id: backendBridge; desktopClient: true }
   AvatarCache { id: avatars; bridge: backendBridge; backendStatus: root.backendStatus }
 
   // An empty or one-letter query lists (or filters) the contact cards; a
@@ -1154,6 +1144,11 @@ ShellRoot {
         root.errorText = message || "Could not start the call"
       } else {
         avatars.disconnected()
+        // A restarted bridge begins numbering call replies from one.
+        if (!method) {
+          root.callsWatched = false
+          root.callsView = ({})
+        }
         root.statusBusy = false
         root.threadsRequestId = 0
         root.contactsBusy = false
