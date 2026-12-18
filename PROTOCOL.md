@@ -374,7 +374,14 @@ Messages ANCS notification supplies the missing display information:
   parser decodes as U+FFFD; correlation allows for both.
 - For the observed unnamed group, the title is the sender and the subtitle is
   shaped like `To you & participant` (with further names separated by commas
-  or ampersands).
+  or ampersands). iOS writes it in the iPhone's language from
+  `UserNotifications.framework` strings (`COMMUNICATION_CONTEXT_CONTACT_SUMMARY_*`):
+  in French it reads `À vous et participant` (fr) or
+  `Pour vous, participant et participant` (fr_CA). Other languages are not
+  recognised yet and are read as a group name. iOS also has strings for a
+  trailing count (`2 others`, `many others`; `2 autres`, `beaucoup d’autres`).
+  If a subtitle ends with one, BlueFerry keeps it as an unresolved member, so
+  replies stay disabled until the user confirms the roster.
 - For the observed named group, the title is the sender and the subtitle is the
   group name. This is display metadata, not a unique conversation identifier,
   and contains no member roster.
