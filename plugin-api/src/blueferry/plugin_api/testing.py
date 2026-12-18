@@ -7,8 +7,9 @@ directly, through the same validation the real D-Bus transport gets.
 ``ScriptedTransport`` replays canned replies for client-only tests.
 ``FakeHost`` plays BlueFerry's side of the ApiVersion 1.2 surfaces (card,
 share, notify; popups the 1.5 way), the 1.3 settings helpers (TestConfig,
-ConfigLogin) and the 1.6 settings buttons (RunConfigAction) against a
-service, with the clients' own validation.
+ConfigLogin), the 1.6 settings buttons (RunConfigAction) and the 1.7
+phone battery (GetPhoneBattery) against a service, with the clients' own
+validation.
 """
 from __future__ import annotations
 
@@ -136,6 +137,15 @@ class FakeHost:
     sends ConfigLoginCancel. ``host.config_action(id)`` (ApiVersion 1.6)
     presses a ``[ConfigAction <id>]`` button; a checked ``open_uri`` lands
     in ``host.opened`` too.
+
+    ``host.glances()`` (ApiVersion 1.7) are the card items whose ``glance``
+    the clients show in the window's header, after the same validation.
+
+    Phone battery (ApiVersion 1.7): on PhoneBatteryChanged the host calls
+    GetPhoneBattery like BlueFerry does and appends the validated
+    :class:`~blueferry.plugin_api.surfaces.PhoneBattery` to
+    ``host.phone_batteries``; ``host.phone_battery()`` asks directly. A
+    malformed reply raises ``PluginError`` (BlueFerry ignores it).
     """
 
     def __init__(
@@ -144,6 +154,7 @@ class FakeHost:
         self.service = service
         self.card_changes = 0
         self.notifications: list[surfaces.Notification] = []
+        self.phone_batteries: list[surfaces.PhoneBattery] = []
         self.opened: list[str] = []
         self.transport = ServiceTransport(service)
         self.client = PluginClient(
@@ -156,6 +167,8 @@ class FakeHost:
             service.CardChanged = self._card_changed
         if hasattr(service, "NotifyChanged"):
             service.NotifyChanged = self._notify_changed
+        if hasattr(service, "PhoneBatteryChanged"):
+            service.PhoneBatteryChanged = self._phone_battery_changed
 
     def _card_changed(self) -> None:
         self.card_changes += 1
@@ -168,8 +181,17 @@ class FakeHost:
             if not more:
                 return
 
+    def _phone_battery_changed(self) -> None:
+        self.phone_batteries.append(self.phone_battery())
+
+    def phone_battery(self) -> surfaces.PhoneBattery:
+        return self.client.phone_battery()
+
     def card_items(self) -> list[surfaces.CardItem]:
         return self.client.card_items()
+
+    def glances(self) -> list[surfaces.CardItem]:
+        return surfaces.glance_items(self.card_items())
 
     def invoke(
         self, item_id: str, action_id: str, args: Mapping[str, object] | None = None,

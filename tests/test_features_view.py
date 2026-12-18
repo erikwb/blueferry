@@ -74,7 +74,8 @@ def test_switch_rows_explain_every_source_and_old_daemons() -> None:
     assert all(not row["usable"] and "local.env" in row["note"]
                for row in old["switches"].values())
     assert set(old["switches"]) == {
-        "show_notification_content", "mark_read_on_dismiss", "notification_history"}
+        "show_notification_content", "mark_read_on_dismiss", "notification_history",
+        "usb_charging_state"}
 
 
 def test_doctor_summary_names_the_worst_outcome() -> None:
@@ -135,3 +136,19 @@ def test_a_doctor_check_that_runs_too_long_is_killed() -> None:
     assert report == DoctorReport(False, False, "blueferry doctor did not finish: TimeoutExpired")
     ok = doctor_report.run_doctor(command=[sys.executable, "-c", "print('WARNING x')"])
     assert ok.ok and ok.warnings and ok.text == "WARNING x"
+
+
+def test_a_running_switch_without_its_program_says_so() -> None:
+    item = {"value": True, "running": True, "source": "settings",
+            "variable": "BLUEFERRY_USB_CHARGING_STATE", "restart_required": False,
+            "prerequisite_missing": True}
+    state = features_view.loaded(features_view.initial(), {"usb_charging_state": item})
+    row = features_view.switch(state, "usb_charging_state")
+    assert row["active"] is True and row["editable"] is True
+    assert "libimobiledevice" in row["note"] and "not installed" in row["note"]
+    # A pending restart is the more urgent note.
+    pending = {**item, "value": False, "restart_required": True}
+    state = features_view.loaded(features_view.initial(), {"usb_charging_state": pending})
+    assert features_view.switch(state, "usb_charging_state")["note"] == (
+        "Applies after the service restarts."
+    )

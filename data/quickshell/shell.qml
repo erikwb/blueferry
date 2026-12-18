@@ -43,6 +43,7 @@ ShellRoot {
   readonly property bool threadsBusy: threadsRequestId !== 0
   property bool contactsBusy: false
   property bool sendBusy: false
+  property var pendingReply: null
   property bool newMessageSendBusy: false
   property bool groupParticipantsBusy: false
   property bool deleteThreadsBusy: false
@@ -70,9 +71,45 @@ ShellRoot {
   property var featurePending: ({})
   property bool restartBusy: false
   property bool reconnectBusy: false
+  readonly property var recovery: backendStatus.reconnect_view || ({})
   property bool syncContactsBusy: false
   property string contactsSyncNotice: ""
   property var doctor: ({})
+  // Speaker and microphone for calls: the bridge's settings rows, read
+  // when Settings opens while the daemon offers the choice.
+  property var callAudio: ({})
+  property bool callAudioBusy: false
+  readonly property bool callAudioWanted: root.featuresWanted
+    && root.backendStatus.calls_audio_output !== undefined
+  // StatusChanged also reports choices saved by another client.
+  readonly property string callAudioKey: root.callAudioWanted
+    ? JSON.stringify([root.backendStatus.calls_audio_output, root.backendStatus.calls_audio_input])
+    : ""
+  onCallAudioKeyChanged: root.loadCallAudio()
+
+  function loadCallAudio() {
+    if (root.callAudioWanted) backendBridge.requestLatest("call_audio_settings", {})
+    else {
+      backendBridge.cancelLatest("call_audio_settings")
+      root.callAudio = ({})
+    }
+  }
+  // Replies offered when declining a call: the bridge's list with its
+  // wording, read when Settings opens while the daemon offers them and
+  // again when the saved list changes (e.g. from the command line).
+  property var quickReplies: ({})
+  property bool quickRepliesBusy: false
+  readonly property bool quickRepliesWanted: root.featuresWanted
+    && root.backendStatus.calls_quick_replies !== undefined
+  onQuickRepliesWantedChanged: root.loadQuickReplies()
+
+  function loadQuickReplies() {
+    if (root.quickRepliesWanted) backendBridge.requestLatest("quick_replies", {})
+    else {
+      backendBridge.cancelLatest("quick_replies")
+      root.quickReplies = ({})
+    }
+  }
   // Recent iPhone notifications: private, read only while the settings
   // page shows the list in a visible window, forgotten otherwise.
   property var notificationList: ({})
@@ -234,7 +271,10 @@ ShellRoot {
     backendBridge.request("mark_thread_read", {thread_key: String(thread.key)})
   }
 
-  onSelectedThreadKeyChanged: root.markSelectedThreadRead()
+  onSelectedThreadKeyChanged: {
+    conversationLogic.switchDraft(root.selectedThreadKey, composer)
+    root.markSelectedThreadRead()
+  }
   onPhoneSettingsVisibleChanged: root.markSelectedThreadRead()
   // Read the switches when Settings opens, or once setup finishes while it
   // is open; configurationUpdated repeats every refresh and would poll.
@@ -313,18 +353,39 @@ ShellRoot {
   function selectMessage(handle) {
     const thread = conversationLogic.threadForMessage(threads, handle)
     if (!thread) return false
+    pendingThreadKey = ""
     selectedThreadKey = thread.key
     pendingMessageHandle = ""
     phoneSettingsVisible = false
+    // Wait for the pane and its draft to follow the selected key. This is
+    // a one-shot request, including a second click on the same conversation.
+    Qt.callLater(() => {
+      if (root.selectedThreadKey !== thread.key || root.pendingMessageHandle
+          || !composer.visible || applicationSurface.Overlay.overlay.activeFocus) return
+      messageList.stickToBottom = true
+      messageList.scrollToBottom()
+      if (composer.enabled) composer.forceActiveFocus()
+    })
     return true
   }
 
-  function presentWindow() {
+  // Keep the optional compositor module out of other desktops' imports.
+  Loader {
+    id: hyprlandFocus
+    active: !!Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")
+    source: "HyprlandFocus.qml"
+  }
+
+  function presentWindow(reply = false) {
     phoneSettingsVisible = false
     window.visible = true
     backendBridge.request("client_active", {})
     Qt.callLater(function() {
-      if (applicationSurface.Window.window) applicationSurface.Window.window.requestActivate()
+      const surface = applicationSurface.Window.window
+      if (!surface) return
+      surface.requestActivate()
+      if (reply && !surface.active && hyprlandFocus.item)
+        hyprlandFocus.item.activate()
     })
   }
 
@@ -341,9 +402,14 @@ ShellRoot {
       presentWindow()
       return
     }
+    pendingThreadKey = ""
     pendingMessageHandle = handle
-    presentWindow()
-    if (!selectMessage(handle)) reload()
+    presentWindow(true)
+    if (!selectMessage(handle)) {
+      // While waiting, a keystroke must not go to the previous recipient.
+      threadList.forceActiveFocus()
+      reload()
+    }
   }
 
   function groupSignature(thread) {
@@ -378,6 +444,7 @@ ShellRoot {
       senderConfirmPopup.open()
       return
     }
+    pendingReply = {key: thread.key, body: composer.text}
     sendBusy = true
     backendBridge.request("send_to_thread", {
       thread_key: thread.key,
@@ -395,6 +462,7 @@ ShellRoot {
     senderConfirmPopup.close()
     if (!thread || !selected || selected.key !== thread.key
         || composer.text !== senderConfirmDraft) return
+    pendingReply = {key: thread.key, body: composer.text}
     sendBusy = true
     backendBridge.request("send_to_thread", {
       thread_key: thread.key,
@@ -430,8 +498,12 @@ ShellRoot {
     onReloadRequested: root.reload()
     onHistoryReset: {
       root.threadsRequestId = 0
+      root.pendingMessageHandle = ""
+      root.pendingThreadKey = ""
       root.threads = []
       root.selectedThreadKey = ""
+      conversationLogic.retainDrafts([])
+      root.pendingReply = null
       root.backendStatus = ({})
       root.phoneSettingsVisible = true
     }
@@ -540,7 +612,12 @@ ShellRoot {
         // The service came back: the switches read while it was away are
         // only the local.env fallback.
         const daemonReturned = result.daemon === true && root.backendStatus.daemon !== true
+        // A changed saved list rereads the replies; when they only now
+        // become wanted, onQuickRepliesWantedChanged reads them.
+        const repliesChanged = root.quickRepliesWanted && JSON.stringify(result.calls_quick_replies)
+          !== JSON.stringify(root.backendStatus.calls_quick_replies)
         root.backendStatus = result
+        if (repliesChanged && !root.quickRepliesBusy) root.loadQuickReplies()
         if (daemonReturned && root.featuresWanted) root.loadFeatures()
         let searchedAgain = false
         if (result.contact_card_epoch !== root.contactCardEpoch) {
@@ -606,6 +683,7 @@ ShellRoot {
         root.selectedThreadKey = selected ? selected.key : ""
         if (root.pendingMessageHandle !== "")
           root.selectMessage(root.pendingMessageHandle)
+        conversationLogic.retainDrafts(root.threads)
         root.warnAboutRosterChanges()
         root.markSelectedThreadRead()
         root.errorText = ""
@@ -614,8 +692,12 @@ ShellRoot {
         root.contactResults = Array.isArray(result) ? result : []
       } else if (method === "send_to_thread") {
         root.sendBusy = false
-        composer.text = ""
-        messageList.stickToBottom = true
+        const sent = root.pendingReply
+        root.pendingReply = null
+        if (sent) {
+          conversationLogic.replySent(sent.key, sent.body, composer)
+          if (sent.key === root.selectedThreadKey) messageList.stickToBottom = true
+        }
         root.reload()
       } else if (method === "send") {
         root.newMessageSendBusy = false
@@ -770,6 +852,24 @@ ShellRoot {
         root.contactsSyncNotice = typeof result === "object" && result !== null
           ? String(result.text || "") : ""
         root.reload()
+      } else if (method === "call_audio_settings") {
+        root.callAudio = root.callAudioWanted && typeof result === "object" && result !== null ? result : ({})
+      } else if (method === "set_call_audio_device") {
+        root.callAudioBusy = false
+        root.loadCallAudio()
+        root.reload()
+      } else if (method === "quick_replies") {
+        root.quickReplies = root.quickRepliesWanted && typeof result === "object" && result !== null ? result : ({})
+      } else if (method === "save_quick_reply" || method === "remove_quick_reply") {
+        // The reply is the new list, or the unchanged one with the reason.
+        // A saved list goes into the status too, so the next status round
+        // does not read the replies a second time.
+        root.quickRepliesBusy = false
+        root.quickReplies = root.quickRepliesWanted && typeof result === "object" && result !== null ? result : ({})
+        if (root.quickReplies.saved === true && Array.isArray(root.quickReplies.replies))
+          root.backendStatus = Object.assign({}, root.backendStatus, {
+            calls_quick_replies: root.quickReplies.replies
+          })
       } else if (method === "features") {
         root.applyFeatures(result)
       } else if (method === "set_feature") {
@@ -842,6 +942,7 @@ ShellRoot {
         root.errorText = message || "Contact search failed"
       } else if (method === "send_to_thread") {
         root.sendBusy = false
+        root.pendingReply = null
         root.errorText = message
       } else if (method === "send") {
         root.newMessageSendBusy = false
@@ -953,6 +1054,18 @@ ShellRoot {
         root.syncContactsBusy = false
         root.contactsSyncNotice = ""
         root.errorText = "Contact sync failed: " + (message || "BlueFerry is unavailable")
+      } else if (method === "call_audio_settings") {
+        root.callAudio = ({})
+      } else if (method === "set_call_audio_device") {
+        root.callAudioBusy = false
+        root.errorText = message || "Could not save the call audio device"
+        root.loadCallAudio()
+      } else if (method === "quick_replies") {
+        root.quickReplies = ({})
+      } else if (method === "save_quick_reply" || method === "remove_quick_reply") {
+        root.quickRepliesBusy = false
+        root.errorText = message || "Could not save the replies"
+        root.loadQuickReplies()
       } else if (method === "features") {
         root.features = ({})
       } else if (method === "set_feature") {
@@ -993,6 +1106,7 @@ ShellRoot {
         root.threadsRequestId = 0
         root.contactsBusy = false
         root.sendBusy = false
+        root.pendingReply = null
         root.newMessageSendBusy = false
         root.groupParticipantsBusy = false
         root.deleteThreadsBusy = false
@@ -1000,6 +1114,8 @@ ShellRoot {
         root.contactsOnlyNotificationsBusy = false
         root.ancsActionsBusy = false
         root.phoneAudioBusy = false
+        root.callAudioBusy = false
+        root.quickRepliesBusy = false
         root.notificationPinBusy = false
         root.notificationAppsBusy = false
         root.contactCardsBusy = false
@@ -1085,8 +1201,8 @@ ShellRoot {
   FloatingWindow {
     id: window
     title: "BlueFerry"
-    implicitWidth: 900
-    implicitHeight: 660
+    implicitWidth: 1000
+    implicitHeight: 700
     color: theme.windowSurface
 
     Pane {
@@ -1128,9 +1244,9 @@ ShellRoot {
           spacing: theme.scaled(8)
           FerryLabel {
             ferryTheme: theme
-            text: "BLUEFERRY"
+            text: "BlueFerry"
+            font.pixelSize: theme.displaySize
             font.bold: true
-            font.letterSpacing: 1
             color: theme.accent
           }
           Item { Layout.fillWidth: true }
@@ -1138,17 +1254,25 @@ ShellRoot {
             ferryTheme: theme
             status: root.backendStatus
           }
+          QuickshellPluginGlances {
+            objectName: "pluginGlances"
+            ferryTheme: theme
+            Layout.maximumWidth: theme.scaled(260)
+            visible: root.pluginCardsWatched && summary !== ""
+            view: root.pluginCards
+          }
           Rectangle {
-            implicitWidth: theme.scaled(5)
+            implicitWidth: theme.scaled(8)
             implicitHeight: implicitWidth
+            radius: width / 2
             color: root.backendStatus.map ? theme.accent : theme.muted
           }
           FerryLabel {
             ferryTheme: theme
-            text: root.backendStatus.map ? "IPHONE CONNECTED"
-              : setupController.configured ? "CONNECTING" : "SETUP"
-            color: theme.muted
-            font.pixelSize: theme.captionSize
+            text: root.backendStatus.map ? "iPhone connected"
+              : !setupController.configured ? "Set up iPhone"
+              : root.recovery.attention ? "iPhone offline" : "Connecting"
+            color: theme.windowText
           }
         }
 
@@ -1189,6 +1313,39 @@ ShellRoot {
             color: Qt.rgba(theme.urgent.r, theme.urgent.g, theme.urgent.b, 0.12)
             border.color: theme.urgent
             radius: theme.controlRadius
+          }
+        }
+
+        Rectangle {
+          id: reconnectBanner
+          objectName: "reconnectBanner"
+          Layout.fillWidth: true
+          implicitHeight: recoveryRow.implicitHeight + theme.scaled(16)
+          visible: !root.phoneSettingsVisible && setupController.configured
+            && root.recovery.attention === true
+          color: theme.control
+          radius: theme.controlRadius
+          RowLayout {
+            id: recoveryRow
+            anchors.fill: parent
+            anchors.margins: theme.scaled(8)
+            FerryLabel {
+              ferryTheme: theme
+              Layout.fillWidth: true
+              wrapMode: Text.Wrap
+              color: theme.warning
+              text: root.recovery.hint || ""
+            }
+            FerryButton {
+              id: reconnectNow
+              objectName: "reconnectNow"
+              ferryTheme: theme
+              visible: root.recovery.offered === true && root.backendStatus.bluez_unresponsive !== true
+              enabled: !root.reconnectBusy
+              highlighted: true
+              text: root.reconnectBusy ? "Reconnecting…" : "Reconnect"
+              onClicked: phoneSettingsPage.operationRequested("reconnect_phone", {})
+            }
           }
         }
 
@@ -1238,23 +1395,16 @@ ShellRoot {
           visible: !root.phoneSettingsVisible
           Layout.fillWidth: true
           Layout.fillHeight: true
-          handle: Rectangle {
+          // Keep the space between the panes draggable.
+          handle: Item {
             implicitWidth: theme.scaled(10)
-            color: "transparent"
-            Rectangle {
-              anchors.centerIn: parent
-              width: 1
-              height: parent.height - theme.scaled(24)
-              color: theme.divider
-            }
           }
 
           Rectangle {
-            SplitView.preferredWidth: theme.scaled(250)
-            SplitView.minimumWidth: theme.scaled(190)
-            color: theme.windowSurface
+            SplitView.preferredWidth: theme.scaled(312)
+            SplitView.minimumWidth: theme.scaled(200)
+            color: theme.control
             radius: theme.panelRadius
-            border.color: theme.divider
 
             ColumnLayout {
               anchors.fill: parent
@@ -1266,12 +1416,11 @@ ShellRoot {
                 FerryLabel {
                   ferryTheme: theme
                   Layout.fillWidth: true
-                  text: "CONVERSATIONS"
-                  color: theme.muted
-                  font.family: theme.fontFamily
-                  font.pixelSize: theme.captionSize
+                  text: "Conversations"
+                  elide: Text.ElideRight
+                  color: theme.windowText
+                  font.pixelSize: theme.headingSize
                   font.bold: true
-                  font.letterSpacing: 1
                   leftPadding: theme.scaled(4)
                 }
                 FerryButton {
@@ -1298,28 +1447,62 @@ ShellRoot {
                 }
               }
 
+              FerryTextField {
+                id: threadSearch
+                objectName: "conversationFilter"
+                ferryTheme: theme
+                Layout.fillWidth: true
+                Layout.bottomMargin: theme.scaled(4)
+                implicitHeight: theme.scaled(34)
+                placeholderText: "Find a conversation"
+                Accessible.name: placeholderText
+                rightPadding: clearFilter.width
+                Keys.onEscapePressed: clear()
+                onAccepted: {
+                  if (threadList.count === 0) return
+                  root.pendingMessageHandle = ""
+                  root.selectedThreadKey = threadList.model[0].key
+                  composer.forceActiveFocus()
+                }
+                FerryButton {
+                  id: clearFilter
+                  ferryTheme: theme
+                  anchors.right: parent.right
+                  anchors.verticalCenter: parent.verticalCenter
+                  visible: threadSearch.text.length > 0
+                  text: "×"
+                  bare: true
+                  Accessible.name: "Clear filter"
+                  onClicked: {
+                    threadSearch.clear()
+                    threadSearch.forceActiveFocus()
+                  }
+                }
+              }
+
               ListView {
                 id: threadList
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 clip: true
                 spacing: theme.scaled(5)
-                model: root.threads
+                model: conversationLogic.filterThreads(root.threads, threadSearch.text)
                 activeFocusOnTab: true
                 Component.onCompleted: forceActiveFocus()
                 // Selection is keyed so a refresh/reorder cannot open another
                 // conversation just because ListView resets its current index.
-                currentIndex: root.threads.findIndex(thread => thread.key === root.selectedThreadKey)
+                currentIndex: threadList.model.findIndex(thread => thread.key === root.selectedThreadKey)
                 keyNavigationEnabled: false
                 Keys.onUpPressed: moveSelection(-1)
                 Keys.onDownPressed: moveSelection(1)
 
                 function moveSelection(step) {
-                  if (root.threads.length === 0) return
-                  const selected = root.threads.findIndex(thread => thread.key === root.selectedThreadKey)
-                  const next = selected < 0 ? (step > 0 ? 0 : root.threads.length - 1)
-                    : Math.max(0, Math.min(root.threads.length - 1, selected + step))
-                  root.selectedThreadKey = root.threads[next].key
+                  if (threadList.model.length === 0) return
+                  const selected = threadList.model.findIndex(thread => thread.key === root.selectedThreadKey)
+                  const next = selected < 0 ? (step > 0 ? 0 : threadList.model.length - 1)
+                    : Math.max(0, Math.min(threadList.model.length - 1, selected + step))
+                  root.pendingMessageHandle = ""
+                  root.selectedThreadKey = threadList.model[next].key
                   positionViewAtIndex(next, ListView.Contain)
                 }
 
@@ -1327,11 +1510,12 @@ ShellRoot {
                   id: threadDelegate
                   required property var modelData
                   width: threadList.width
-                  implicitHeight: theme.scaled(54)
+                  implicitHeight: Math.max(theme.scaled(60), threadContent.implicitHeight + theme.scaled(14))
                   highlighted: modelData.key === root.selectedThreadKey
                   leftPadding: theme.scaled(8)
                   rightPadding: theme.scaled(8)
                   onClicked: {
+                    root.pendingMessageHandle = ""
                     root.selectedThreadKey = modelData.key
                     threadList.forceActiveFocus()
                   }
@@ -1343,7 +1527,6 @@ ShellRoot {
                       ferryTheme: theme
                       photos: avatars
                       thread: threadDelegate.modelData
-                      highlighted: threadDelegate.highlighted
                       width: implicitWidth
                       height: implicitHeight
                       anchors.verticalCenter: parent.verticalCenter
@@ -1354,18 +1537,36 @@ ShellRoot {
                       width: parent.width - x - theme.scaled(28)
                       anchors.verticalCenter: parent.verticalCenter
                       spacing: theme.scaled(3)
-                      Text {
+                      Item {
                         width: parent.width
-                        text: threadDelegate.modelData.name
-                        textFormat: Text.PlainText
-                        color: theme.windowText
-                        font.family: theme.fontFamily
-                        font.pixelSize: theme.baseFontSize
-                        font.bold: root.threadIsUnread(threadDelegate.modelData)
-                        wrapMode: Text.NoWrap
-                        maximumLineCount: 1
-                        elide: Text.ElideRight
-                        clip: true
+                        height: threadName.implicitHeight
+                        Text {
+                          id: inboxTime
+                          anchors.right: parent.right
+                          anchors.baseline: threadName.baseline
+                          readonly property bool draft: conversationLogic.hasDraft(threadDelegate.modelData.key)
+                          text: draft ? "Draft" : (threadDelegate.modelData.inbox_timestamp || "")
+                          textFormat: Text.PlainText
+                          color: draft || root.threadIsUnread(threadDelegate.modelData) ? theme.accent : theme.muted
+                          font.family: theme.fontFamily
+                          font.pixelSize: theme.captionSize
+                          width: Math.min(implicitWidth, parent.width * 0.45)
+                          elide: Text.ElideRight
+                        }
+                        Text {
+                          id: threadName
+                          width: Math.max(0, parent.width - inboxTime.width - theme.scaled(5))
+                          text: threadDelegate.modelData.name
+                          textFormat: Text.PlainText
+                          color: theme.windowText
+                          font.family: theme.fontFamily
+                          font.pixelSize: Math.round(theme.baseFontSize * 1.08)
+                          font.bold: threadDelegate.highlighted || root.threadIsUnread(threadDelegate.modelData)
+                          wrapMode: Text.NoWrap
+                          maximumLineCount: 1
+                          elide: Text.ElideRight
+                          clip: true
+                        }
                       }
                       QuickshellThreadPreview {
                         width: parent.width
@@ -1376,11 +1577,12 @@ ShellRoot {
                     Text {
                       anchors.verticalCenter: parent.verticalCenter
                       text: threadDelegate.modelData.starred ? "★" : "☆"
+                      opacity: threadDelegate.modelData.starred || threadDelegate.hovered ? 1 : 0.68
                       textFormat: Text.PlainText
                       color: threadDelegate.modelData.starred
                         ? theme.accent : theme.muted
                       font.family: theme.fontFamily
-                      font.pixelSize: theme.baseFontSize
+                      font.pixelSize: theme.headingSize
                       Accessible.name: threadDelegate.modelData.starred
                         ? "Unstar conversation" : "Star conversation"
                       MouseArea {
@@ -1428,7 +1630,7 @@ ShellRoot {
                   FerryLabel {
                     ferryTheme: theme
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: "NO CONVERSATIONS"
+                    text: threadSearch.text.trim() ? "No matches" : "No conversations"
                     color: theme.windowText
                     font.bold: true
                     font.letterSpacing: 1
@@ -1436,9 +1638,21 @@ ShellRoot {
                   FerryLabel {
                     ferryTheme: theme
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: "New messages will dock here."
+                    visible: !threadSearch.text.trim()
+                    text: "New iPhone messages will appear here."
                     color: theme.muted
                     font.pixelSize: theme.captionSize
+                  }
+                  FerryButton {
+                    objectName: "clearConversationSearch"
+                    ferryTheme: theme
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    visible: threadSearch.text.trim() !== ""
+                    text: "Clear search"
+                    onClicked: {
+                      threadSearch.clear()
+                      threadSearch.forceActiveFocus()
+                    }
                   }
                 }
               }
@@ -1447,10 +1661,9 @@ ShellRoot {
                 Layout.fillWidth: true
                 FerryButton {
                   ferryTheme: theme
-                  text: "SETTINGS"
-                  labelSize: theme.captionSize
+                  text: "iPhone settings"
+                  labelSize: theme.baseFontSize
                   labelBold: true
-                  labelLetterSpacing: 1
                   bare: true
                   subtle: true
                   leftPadding: theme.scaled(4)
@@ -1470,8 +1683,6 @@ ShellRoot {
             SplitView.minimumWidth: theme.scaled(320)
             property var thread: root.selectedThread()
             color: theme.windowSurface
-            radius: theme.panelRadius
-            border.color: theme.divider
 
             ColumnLayout {
               anchors.fill: parent
@@ -1488,16 +1699,35 @@ ShellRoot {
                   thread: conversationPane.thread
                   visible: conversationPane.thread !== null
                 }
-                FerryLabel {
-                  ferryTheme: theme
+                ColumnLayout {
                   Layout.fillWidth: true
-                  text: conversationPane.thread
-                    ? conversationPane.thread.name : "SELECT A CONVERSATION"
-                  textFormat: Text.PlainText
-                  color: conversationPane.thread ? theme.windowText : theme.muted
-                  font.bold: true
-                  font.pixelSize: theme.baseFontSize
-                  elide: Text.ElideRight
+                  spacing: theme.scaled(2)
+                  FerryLabel {
+                    ferryTheme: theme
+                    Layout.fillWidth: true
+                    text: conversationPane.thread ? conversationPane.thread.name : "Messages"
+                    textFormat: Text.PlainText
+                    color: theme.windowText
+                    font.bold: true
+                    font.pixelSize: theme.headingSize
+                    elide: Text.ElideRight
+                  }
+                  FerryLabel {
+                    ferryTheme: theme
+                    Layout.fillWidth: true
+                    visible: conversationPane.thread !== null
+                    text: visible
+                      ? (conversationPane.thread.is_group ? "To: " : "Reply to: ")
+                        + conversationPane.thread.recipients.join(", ")
+                      : ""
+                    textFormat: Text.PlainText
+                    color: theme.muted
+                    font.pixelSize: theme.bodySmallSize
+                    elide: Text.ElideRight
+                    ToolTip.visible: recipientHover.hovered
+                    ToolTip.text: text
+                    HoverHandler { id: recipientHover }
+                  }
                 }
                 FerryButton {
                   ferryTheme: theme
@@ -1508,32 +1738,6 @@ ShellRoot {
                   bare: true
                   onClicked: root.openGroupParticipants(conversationPane.thread, "")
                 }
-                FerryLabel {
-                  ferryTheme: theme
-                  visible: conversationPane.thread !== null
-                  text: conversationPane.thread && conversationPane.thread.is_group
-                    ? "GROUP" : "DIRECT"
-                  color: theme.muted
-                  font.pixelSize: theme.captionSize
-                  font.bold: true
-                  font.letterSpacing: 1
-                }
-              }
-
-              FerryLabel {
-                ferryTheme: theme
-                Layout.fillWidth: true
-                visible: conversationPane.thread !== null
-                text: visible
-                  ? (conversationPane.thread.is_group ? "To: " : "Reply to: ")
-                    + conversationPane.thread.recipients.join(", ")
-                  : ""
-                textFormat: Text.PlainText
-                color: theme.muted
-                elide: Text.ElideRight
-                ToolTip.visible: recipientHover.hovered
-                ToolTip.text: text
-                HoverHandler { id: recipientHover }
               }
 
               Rectangle {
@@ -1558,6 +1762,9 @@ ShellRoot {
                   ? conversationPane.thread.key : ""
 
                 function scrollToBottom() {
+                  // ListView estimates contentHeight while incubating delegates.
+                  // Settle the inset after layout to avoid a binding loop.
+                  topMargin = Math.max(0, height - contentHeight)
                   if (stickToBottom && count > 0) positionViewAtEnd()
                 }
 
@@ -1572,20 +1779,35 @@ ShellRoot {
                 }
                 onCountChanged: Qt.callLater(scrollToBottom)
                 onContentHeightChanged: Qt.callLater(scrollToBottom)
+                onHeightChanged: Qt.callLater(scrollToBottom)
                 onMovementStarted: stickToBottom = false
                 onMovementEnded: stickToBottom = atYEnd
                 delegate: Item {
                   id: messageRow
                   required property var modelData
                   width: messageList.width
-                  height: bubble.height > 0
-                    ? bubble.height + theme.scaled(3) : 0
+                  height: dayLabel.height + bubble.height
+
+                  FerryLabel {
+                    id: dayLabel
+                    ferryTheme: theme
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    height: text ? implicitHeight + theme.scaled(14) : 0
+                    text: messageRow.modelData.display_day || ""
+                    textFormat: Text.PlainText
+                    verticalAlignment: Text.AlignVCenter
+                    color: theme.muted
+                    font.bold: true
+                    font.pixelSize: theme.bodySmallSize
+                  }
 
                   QuickshellMessageBubble {
                     id: bubble
+                    y: dayLabel.height
                     message: messageRow.modelData
                     availableWidth: messageList.width
                     availableHeight: messageList.height
+                    expandBody: true
                     showSender: conversationPane.thread
                       && conversationPane.thread.is_group
                     ferryTheme: theme
@@ -1601,14 +1823,14 @@ ShellRoot {
                   FerryLabel {
                     ferryTheme: theme
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: "✦"
-                    color: theme.muted
-                    font.pixelSize: theme.displaySize
+                    text: "✉"
+                    color: theme.accent
+                    font.pixelSize: theme.scaled(32)
                   }
                   FerryLabel {
                     ferryTheme: theme
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: "PICK A THREAD"
+                    text: root.threads.length ? "Choose a conversation" : "Start a conversation"
                     color: theme.windowText
                     font.bold: true
                     font.letterSpacing: 1
@@ -1616,9 +1838,17 @@ ShellRoot {
                   FerryLabel {
                     ferryTheme: theme
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: "Your messages stay local to this machine."
+                    visible: root.threads.length > 0
+                    text: "Select a chat to read and reply."
                     color: theme.muted
-                    font.pixelSize: theme.captionSize
+                  }
+                  FerryButton {
+                    objectName: "startConversation"
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    ferryTheme: theme
+                    highlighted: true
+                    text: "New message"
+                    onClicked: newMessagePopup.open()
                   }
                 }
               }
@@ -1667,9 +1897,10 @@ ShellRoot {
 
               Rectangle {
                 Layout.fillWidth: true
-                implicitHeight: composerRow.implicitHeight + theme.scaled(12)
+                visible: conversationPane.thread !== null
+                implicitHeight: composerRow.implicitHeight + theme.scaled(16)
                 color: theme.control
-                border.color: theme.divider
+                border.color: composer.activeFocus ? theme.accent : theme.divider
                 radius: theme.controlRadius
 
                 RowLayout {
@@ -1692,7 +1923,24 @@ ShellRoot {
                     ferryTheme: theme
                     id: sendMessageButton
                     Layout.alignment: composer.multiline ? Qt.AlignBottom : Qt.AlignVCenter
-                    text: root.sendBusy ? "SENDING" : "SEND"
+                    text: root.sendBusy ? "Sending…" : "Send ↵"
+                    implicitHeight: theme.scaled(34)
+                    background: Rectangle {
+                      radius: theme.controlRadius
+                      color: !sendMessageButton.enabled ? theme.control
+                        : sendMessageButton.down ? "#183f7c"
+                        : sendMessageButton.hovered ? "#306ecb" : theme.outgoingBubble
+                      border.width: sendMessageButton.activeFocus ? 2 : 0
+                      border.color: theme.accent
+                    }
+                    contentItem: FerryLabel {
+                      ferryTheme: theme
+                      text: sendMessageButton.text
+                      color: sendMessageButton.enabled ? theme.outgoingText : theme.muted
+                      font.bold: true
+                      horizontalAlignment: Text.AlignHCenter
+                      verticalAlignment: Text.AlignVCenter
+                    }
                     highlighted: true
                     enabled: composer.enabled && composer.text.trim() !== "" &&
                              !root.groupParticipantsBusy && !root.sendBusy
@@ -1738,6 +1986,8 @@ ShellRoot {
           features: root.features
           featurePending: root.featurePending
           doctor: root.doctor
+          callAudio: root.callAudio
+          quickReplies: root.quickReplies
           notificationList: root.notificationList
           notificationPinError: root.notificationPinError
           notificationApps: root.notificationApps
@@ -1752,6 +2002,8 @@ ShellRoot {
                   autoProfileReset: root.autoProfileReset.busy,
                   proximityLock: root.proximityLock.busy,
                   calls: root.callsChoice.busy,
+                  callAudio: root.callAudioBusy,
+                  quickReplies: root.quickRepliesBusy,
                   callHistory: root.callHistory.busy || root.missedCallPopups.busy,
                   tether: root.tetherBusy,
                   photos: root.contactPhotos.busy,
@@ -1815,6 +2067,9 @@ ShellRoot {
             if (method === "set_auto_profile_reset") root.autoProfileReset.request(args.enabled)
             if (method === "set_proximity_lock") root.proximityLock.request(args.enabled)
             if (method === "set_calls_enabled") root.callsChoice.request(args.enabled)
+            if (method === "set_call_audio_device") root.callAudioBusy = true
+            if (method === "save_quick_reply" || method === "remove_quick_reply")
+              root.quickRepliesBusy = true
             if (method === "set_call_history") {
               root.callHistory.request(args.enabled)
               root.missedCallPopups.request(args.missed_call_notifications)

@@ -6,6 +6,7 @@ from collections.abc import Coroutine
 from dataclasses import replace
 from typing import Any
 
+import pytest
 from textual.widgets import Input, ListView, OptionList, Static, TextArea
 
 from blueferry import tui as tui_module
@@ -385,6 +386,13 @@ def test_textual_app_renders_status_threads_and_messages() -> None:
             )
             direct_meta = await _wait_for_message_meta(app, pilot, "Alice  ·  ")
             assert connection.render().plain == "iPhone connected"
+            assert app.query_one("#service-strip").display  # storage locked
+            state.status = replace(state.status, storage_state="ready")
+            app._update_status()
+            assert not app.query_one("#service-strip").display
+            state.status = replace(state.status, pbap=False)
+            app._update_status()
+            assert app.query_one("#service-strip").display
             assert title.render().plain == "Alice"
             assert direct_meta.render().plain.startswith("Alice  ·  ")
 
@@ -394,6 +402,89 @@ def test_textual_app_renders_status_threads_and_messages() -> None:
             assert app.query_one("#conversation-title").render().plain == "Friends  ·  Group"
             meta = await _wait_for_message_meta(app, pilot, "Beau  ·  ")
             assert meta.render().plain.startswith("Beau  ·  ")
+
+    _run_headless(scenario())
+
+
+def test_timeline_follows_late_row_layout_until_the_reader_scrolls_up() -> None:
+    async def scenario() -> None:
+        app = BlueFerryApp(TuiState(_Backend()), monitor_factory=lambda: None)
+        async with app.run_test(size=(105, 32)) as pilot:
+            await _wait_for_threads(app, pilot, 2)
+            await _wait_for_message_meta(app, pilot, "Alice  ·  ")
+            app.action_open_thread()
+            await pilot.pause()
+            timeline = app.query_one("#message-timeline")
+            assert timeline.scroll_y == timeline.max_scroll_y == 0
+
+            # Make the row wrap after the first refresh, without another snapshot.
+            body = app.query_one(".message-body", Static)
+            body.update("A long message " * 100)
+            await pilot.pause()
+            assert timeline.scroll_y == timeline.max_scroll_y > 3
+
+            limit = timeline.max_scroll_y
+            timeline.scroll_to(y=3, animate=False, immediate=True)
+            body.update("A long message " * 150)
+            await pilot.pause()
+            assert timeline.max_scroll_y > limit
+            assert timeline.scroll_y == 3
+
+    _run_headless(scenario())
+
+
+@pytest.mark.parametrize("size", [(105, 32), (80, 24)])
+def test_timeline_wraps_long_replies_and_keeps_the_reading_position(size) -> None:
+    async def scenario() -> None:
+        backend = _Backend()
+        original = backend.loaded[0]
+        messages = tuple(
+            replace(original.messages[0], handle=str(i), body="A long message " * 8)
+            for i in range(10)
+        )
+        backend.loaded[0] = replace(original, messages=messages)
+        app = BlueFerryApp(TuiState(backend), monitor_factory=lambda: None)
+        async with app.run_test(size=size) as pilot:
+            await _wait_for_threads(app, pilot, 2)
+            await pilot.pause()
+            app.action_open_thread()
+            await pilot.pause(0.2)
+            timeline = app.query_one("#message-timeline")
+            assert timeline.scroll_y == timeline.max_scroll_y > 0
+            assert app.query_one(".message-body").size.height > 1
+            timeline.scroll_to(y=3, animate=False, immediate=True)
+            incoming = replace(messages[-1], handle="new")
+            backend.loaded[0] = replace(original, messages=(*messages, incoming))
+            await app._apply_snapshot(app.state.fetch_snapshot())
+            await pilot.pause(0.2)
+            assert len(app.query(MessageRow)) == len(messages) + 1
+            assert timeline.scroll_y == 3
+
+    _run_headless(scenario())
+
+
+def test_switching_conversations_restores_only_the_matching_reply() -> None:
+    async def scenario() -> None:
+        app = BlueFerryApp(TuiState(_Backend()), monitor_factory=lambda: None)
+        async with app.run_test(size=(120, 36)) as pilot:
+            await _wait_for_threads(app, pilot, 2)
+            await _wait_for_conversation_title(app, pilot, "Alice")
+            composer = app.query_one("#composer", TextArea)
+            composer.text = "only for Alice"
+            app.action_next_thread()
+            await _wait_for_conversation_title(app, pilot, "Friends  ·  Group")
+            assert composer.text == ""
+            assert "Draft" in app.query_one(ConversationItem).detail_label.render().plain
+            composer.text = "for the group"
+            app.action_previous_thread()
+            await _wait_for_conversation_title(app, pilot, "Alice")
+            assert composer.text == "only for Alice"
+            assert composer.cursor_location == composer.document.end
+            await app._send_finished(True, "for the group", "group")
+            assert composer.text == "only for Alice"
+            app.action_next_thread()
+            await _wait_for_conversation_title(app, pilot, "Friends  ·  Group")
+            assert composer.text == ""
 
     _run_headless(scenario())
 
@@ -449,6 +540,74 @@ def test_textual_masthead_shows_optional_phone_battery_and_signal() -> None:
             assert connection.render().plain == (
                 "iPhone connected  ·  Battery about 60 %  ·  Signal 80 %"
             )
+
+    _run_headless(scenario())
+
+
+def test_textual_masthead_says_charging_next_to_the_battery() -> None:
+    class ChargingBackend(_Backend):
+        @staticmethod
+        def status() -> BackendStatus:
+            return BackendStatus(
+                daemon=True, map=True, pbap=True, ancs=True,
+                phone_battery_level=81, phone_battery_source="gatt",
+                phone_usb_charging="matched", phone_battery_charging=True,
+                phone_battery_full=False,
+            )
+
+    async def scenario() -> None:
+        app = BlueFerryApp(TuiState(ChargingBackend()), monitor_factory=lambda: None)
+
+        async with app.run_test(size=(120, 36)) as pilot:
+            connection = await _wait_for_static_text_containing(
+                app, pilot, "#connection-summary", "Battery 81 %",
+            )
+            assert connection.render().plain == "iPhone connected  ·  Battery 81 %, charging"
+
+    _run_headless(scenario())
+
+
+def test_textual_masthead_shows_the_usb_level_as_exact() -> None:
+    class UsbBackend(_Backend):
+        @staticmethod
+        def status() -> BackendStatus:
+            return BackendStatus(
+                daemon=True, map=True, pbap=True, ancs=True,
+                phone_battery_level=82, phone_battery_source="usb",
+                phone_usb_charging="matched", phone_battery_charging=True,
+                phone_battery_full=False,
+            )
+
+    async def scenario() -> None:
+        app = BlueFerryApp(TuiState(UsbBackend()), monitor_factory=lambda: None)
+
+        async with app.run_test(size=(120, 36)) as pilot:
+            connection = await _wait_for_static_text_containing(
+                app, pilot, "#connection-summary", "Battery 82 %",
+            )
+            assert connection.render().plain == "iPhone connected  ·  Battery 82 %, charging"
+
+    _run_headless(scenario())
+
+
+def test_textual_masthead_shows_a_plugin_level_as_exact() -> None:
+    class PluginBackend(_Backend):
+        @staticmethod
+        def status() -> BackendStatus:
+            return BackendStatus(
+                daemon=True, map=True, pbap=True, ancs=True,
+                phone_battery_level=91, phone_battery_source="plugin",
+                phone_battery_charging=True, phone_battery_plugin="iPhone over Wi-Fi",
+            )
+
+    async def scenario() -> None:
+        app = BlueFerryApp(TuiState(PluginBackend()), monitor_factory=lambda: None)
+
+        async with app.run_test(size=(120, 36)) as pilot:
+            connection = await _wait_for_static_text_containing(
+                app, pilot, "#connection-summary", "Battery 91 %",
+            )
+            assert connection.render().plain == "iPhone connected  ·  Battery 91 %, charging"
 
     _run_headless(scenario())
 
@@ -554,15 +713,14 @@ def test_unchanged_poll_does_not_rebuild_the_terminal_view() -> None:
             await _wait_for_threads(app, pilot, 2)
             await pilot.pause(0.1)
             thread_items = tuple(app.query_one("#thread-list", ListView).children)
-            message_items = tuple(
-                app.query_one("#message-timeline").children
-            )
+            message_items = tuple(app.query(MessageRow))
+            assert message_items
 
             await app._apply_snapshot(state.fetch_snapshot())
             await pilot.pause(0.1)
 
             assert tuple(app.query_one("#thread-list", ListView).children) == thread_items
-            assert tuple(app.query_one("#message-timeline").children) == message_items
+            assert tuple(app.query(MessageRow)) == message_items
 
     _run_headless(scenario())
 
@@ -862,9 +1020,13 @@ def test_textual_search_and_narrow_conversation_navigation() -> None:
             assert not workspace.has_class("chat-open")
 
             search = app.query_one("#thread-search", Input)
+            search.value = "nonexistent"
+            await _wait_for_static_text_containing(app, pilot, "#thread-list-empty", "No matches")
+            assert app.query_one("#thread-list-empty").display
             search.value = "friends"
             await _wait_for_threads(app, pilot, 1)
             assert len(app.query_one("#thread-list", ListView).children) == 1
+            assert not app.query_one("#thread-list-empty").display
 
             app.action_open_thread()
             assert workspace.has_class("chat-open")
@@ -1202,6 +1364,8 @@ def test_b_reconnects_the_iphone_and_reports_the_result() -> None:
         app.notify = notify  # type: ignore[method-assign]
         async with app.run_test(size=(120, 36)) as pilot:
             await _wait_for_threads(app, pilot, 2)
+            notice = await _wait_for_static_text_containing(app, pilot, "#notice-bar", "b Reconnect")
+            assert "9 min" in notice.render().plain
             app.set_focus(None)
             await pilot.press("b")
             for _ in range(50):

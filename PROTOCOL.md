@@ -304,6 +304,14 @@ validated before interpolation so CR/LF or vCard delimiters cannot inject an
 additional recipient. Message lines beginning with bMessage structural tokens
 also require MAP byte-stuffing.
 
+Declining a call with a message (`Calls1.DeclineWithMessage`) is HFP
+`Hangup` (oFono `VoiceCall.Hangup`, which declines a ringing call) followed by
+this same one-recipient `PushMessage` to the caller's `LineIdentification`.
+The two are not atomic: the phone has no "decline with message" command over
+HFP or MAP, so a failed send leaves the call declined. Callers without a
+number (withheld, unknown) cannot be texted and are refused before declining.
+Not tested on hardware yet.
+
 ## Group metadata side channel
 
 MAP delivers an incoming group message with only one sender and no participant
@@ -702,7 +710,13 @@ replays existing notifications after a reconnect, flagged PreExisting;
 BlueFerry skips those. Within a session, an event whose UID, app, and text
 were already delivered is dropped, while a genuine modification still goes
 through. That record is cleared when the UID session ends, because a reused
-UID with the same text is then a new notification.
+UID with the same text is then a new notification. Recovery can also
+re-deliver the Notification Center without the PreExisting flag, under new
+UIDs (observed after an LE reconnect on 2026-12-02). During the five minutes
+after a UID session ends, BlueFerry treats matching app and text
+as a replay if delivered more than five minutes before reset.
+A genuine repeat can also match. The in-memory record holds at most 10,000
+fingerprints for up to seven days. Restarting the daemon clears it.
 
 Apple Messages also appears through ANCS. BlueFerry retains that copy for group
 correlation but suppresses its desktop popup because MAP already provides the
@@ -1194,6 +1208,69 @@ the same D-Bus client already has a session that is not yet registered (after
 a reconnect, BlueFerry's session from before); it is kept, or stopped if
 `Battery1` took over meanwhile.
 
+## Charging state over USB
+
+Verified on hardware (iPhone 15, iOS 27.3, libimobiledevice 1.3.0, usbmuxd
+1.1.1):
+
+- Over Bluetooth the iPhone exposes no charging flag. The LE Battery Service
+  carries only Battery Level (0x2A19), HFP only `battchg` 0-5.
+- Plugged into the computer with a data cable, the iPhone enumerates as USB
+  `05ac:12a8` (Apple's vendor ID `05ac`). Other Apple USB devices do not
+  answer lockdown: an Apple Watch charging cable is `05ac:0503`, a HID
+  device. BlueFerry looks only at products `1290`-`12af`.
+- `idevice_id -l` lists the USB devices, one UDID per line.
+- With an existing trust pairing ("Trust This Computer"), `ideviceinfo -k
+  BluetoothAddress` prints the phone's Bluetooth address, lower case and
+  colon separated, identical to the address BlueFerry is paired with.
+  Without trust (`ideviceinfo -s -k BluetoothAddress`) it prints nothing.
+- `ideviceinfo -q com.apple.mobile.battery` prints `Key: value` lines such
+  as `BatteryCurrentCapacity: 81`, `BatteryIsCharging: true`,
+  `ExternalChargeCapable: true`, `ExternalConnected: true`,
+  `FullyCharged: false`, `HasBattery: true`.
+
+The opt-in `usb_charging` follows from that: a device counts only when its
+lockdown `BluetoothAddress`, normalized, equals the configured phone's and
+exactly one device matches; `BatteryIsCharging` and `FullyCharged` become
+`phone_battery_charging` and `phone_battery_full`, and
+`BatteryCurrentCapacity` (only 0-100) becomes the battery level with source
+`usb` whenever no LE level is known. On the iPhone 15 it read 82 while the
+LE link failed repeatedly (`ReadValue` failed, the LE bearer did not
+connect) and the HFP indicator gave only the step "about 100 %". Not verified on
+hardware: the daemon running these tools inside the shipped systemd unit
+(`ProtectSystem=strict`, `PrivateDevices=true`, `RestrictAddressFamilies=AF_UNIX`;
+usbmuxd's socket under `/run` and sysfs should stay reachable), the
+`(USB)`/`(Network)` suffixes some `idevice_id` versions print, how a
+phone that holds its charge at 80 % (optimized charging) reports the two
+and how a device behaves that has no pair record yet: `ideviceinfo`
+without `-s` runs libimobiledevice's lockdown handshake, which attempts to
+pair, so such a device is expected to show "Trust This Computer?". That is
+intended: on the user's own iPhone it is the one-time setup, and anyone
+else who plugs a device in decides for themselves; accepting there never
+makes BlueFerry report that device, because only the configured phone's
+Bluetooth address matches. A set of devices that never matched is asked at
+most twice per plug-in (on plugging in and after about a minute), so a
+foreign device or a "Don't Trust" is not asked every minute; a Trust given
+later needs a new plug-in. BlueFerry never pairs beyond what `ideviceinfo`
+does when asked for a value. The matching and parsing are tested against
+fakes only.
+
+## Battery from a plugin
+
+Not verified on hardware; the daemon side is tested against a fake bus
+only. A plugin with the capability `battery` (plugin API 1.7, PLUGINS.md)
+may know the iPhone's battery through a channel BlueFerry does not use
+itself, for example lockdown over Wi-Fi (the same `com.apple.mobile.battery`
+domain as over USB, reached through usbmuxd's network discovery). That is
+the case this exists for: when the LE link fails as described above and
+only the HFP step "about 100 %" is left, a plugin that reads the phone over
+Wi-Fi has the exact level and the charging flag. BlueFerry reads only the
+plugin's answer (`percent`, `charging`, `full`, `age_seconds`) and cannot
+tell which device the plugin asked: unlike the USB path, there is no
+Bluetooth address to compare, and the plugin API does not expose the
+phone's address. The plugin is responsible for reading only the paired
+iPhone.
+
 ## Call audio devices
 
 With `bluez5.hfphsp-backend = "ofono"`, PipeWire does not show a running call
@@ -1238,6 +1315,66 @@ name) of the selected phone, not by profile name alone. The device lists
 leave out only that phone's nodes; other Bluetooth headsets can be chosen. The device actually
 used is the stream's link peer in `pw-dump`. Moving the streams with
 BlueFerry's router has not been tested on hardware yet.
+
+Muting this computer for a call writes `mute` into the `Props` of the
+`bluez_output.<MAC>` stream (`pw-cli set-param <id> Props '{ mute: true }'`,
+after the same `pw-dump <id>` check), so the microphone device and other
+recording applications are not affected. `pw-dump` shows the state in the
+stream's `info.params.Props` entry that has `mute`. WirePlumber's
+`node.stream.restore-props` (on by default) saves a stream's mute like its
+target, under the same kind of key, so a call that ended muted would start
+muted; BlueFerry therefore unmutes the stream when a muted call ends (if it
+still exists) and checks every new call stream once. Muting has not been
+tested on hardware yet.
+
+## Answering on the computer
+
+Issue #230 asks that a call answered in BlueFerry plays on the computer,
+while a call answered on the iPhone stays on the iPhone, as with any
+Bluetooth headset. What is known, from sources and from the code path, and
+what is not:
+
+Established from the sources (oFono 2.18, PipeWire 1.6.9):
+
+- BlueFerry's **Answer** (desktop popup, any client, `blueferry calls
+  answer`) calls oFono's `VoiceCall.Answer`; oFono's HFP modem driver sends
+  `ATA` (`drivers/hfpmodem/voicecall.c`, `hfp_answer`). Answering a waiting
+  call uses `VoiceCallManager.HoldAndAnswer`, i.e. `AT+CHLD=2`. Both are the
+  hands-free side accepting the call, the same as a headset button.
+- BlueFerry cannot open the call audio link itself.
+  `HandsfreeAudioCard.Connect` and `Acquire` answer
+  `org.ofono.Error.NotAllowed` to every caller except the registered
+  `HandsfreeAudioAgent` (`src/handsfree-audio.c`, `card_connect`). With
+  `bluez5.hfphsp-backend = "ofono"` that agent is PipeWire. The codec
+  connection request `AT+BCC` is only sent from that path
+  (`plugins/hfp_hf_bluez5.c`, `hfp16_card_connect`), and oFono owns the
+  RFCOMM channel, so no other AT command can be sent either.
+- For the phone, PipeWire's oFono backend takes the SCO socket in
+  `NewConnection`, i.e. after the phone opened the link
+  (`spa/plugins/bluez5/backend-ofono.c`, `ofono_new_audio_connection`); the
+  call streams then appear (see "Call audio devices"). Whether PipeWire
+  would ever call `Acquire` on its own for this profile was not traced
+  further; the streams were only observed while the SCO link was up.
+
+From the specification, not verified with an iPhone: after the hands-free
+side accepts an incoming call with `ATA`, HFP has the audio gateway set up
+the audio connection if it is not already up (HFP 1.8, section 4.13,
+"Answer an Incoming Call from the HF"). The report in #230 describes the
+iOS side the same way: a call answered from the accessory plays there, one
+answered on the iPhone stays on the iPhone. If iOS uses in-band ringing,
+the SCO link already exists while the call rings, and answering on the
+iPhone closes it.
+
+BlueFerry keeps using `ATA` or `AT+CHLD=2` when answering here. The call
+controller records whether BlueFerry requested the answer. After the first
+8 seconds of an active call, a successful PipeWire check that finds no call
+streams yields `audio.state` `phone`. This includes streams that disappear
+later in the same call. It does not identify the current playback device.
+
+Clients suggest choosing this computer under **Audio** on the iPhone.
+The router continues checking and reports `ready` when streams appear.
+It logs a warning if a call answered here never produced local streams,
+and an informational message otherwise.
 
 ## Pairing diagnostics
 

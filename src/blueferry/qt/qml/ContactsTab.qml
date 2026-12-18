@@ -10,7 +10,8 @@ import "ui"
 // page by page, and the open card with every number, address and its photo.
 // Main asks the bridge to read cards only while this tab is shown. Rows,
 // sections and wording come from contacts_view (via contacts_model); every
-// field comes from the iPhone and is rendered as plain text.
+// field comes from the iPhone and is rendered as plain text. List rows show
+// initials until the bridge has read the photos of the rows on screen.
 Item {
     id: tab
     objectName: "contactsTab"
@@ -100,7 +101,7 @@ Item {
             Layout.fillHeight: true
             Layout.fillWidth: tab.narrow
             Layout.preferredWidth: tab.narrow ? tab.width : Math.max(
-                Kirigami.Units.gridUnit * 14, tab.width * 0.38)
+                Kirigami.Units.gridUnit * 14, Math.min(Kirigami.Units.gridUnit * 21, tab.width * 0.34))
             visible: !tab.narrow || !tab.cardOpen
             spacing: 0
 
@@ -158,19 +159,58 @@ Item {
                 // Next page when the end of the list comes into view.
                 onAtYEndChanged: if (atYEnd && count > 0 && tab.view.has_more === true)
                     tab.bridge.loadMoreContacts()
+                onVisibleChanged: if (visible) photoTimer.restart()
+                onModelChanged: photoTimer.restart()
+                onContentYChanged: photoTimer.restart()
+                onCountChanged: photoTimer.restart()
+                onHeightChanged: photoTimer.restart()
+                // Dropped photos (new epoch or photo setting) are read again.
+                readonly property int photoRevision: tab.bridge.contactPhotoRevision || 0
+                onPhotoRevisionChanged: photoTimer.restart()
+
+                // Ask for the photos of the rows on screen after a short
+                // pause in scrolling; the bridge skips loaded ones.
+                Timer {
+                    id: photoTimer
+                    objectName: "contactPhotoTimer"
+                    interval: 120
+                    onTriggered: {
+                        if (!contactList.visible || contactList.height <= 0)
+                            return
+                        const top = contactList.contentY
+                        const bottom = top + contactList.height
+                        const ids = []
+                        // Margins and the footer have no model index. Inspect
+                        // only instantiated delegates intersecting the viewport.
+                        for (const item of contactList.contentItem.children) {
+                            if (item.objectName === "contactDelegate" && item.y < bottom
+                                    && item.y + item.height > top && item.modelData?.has_photo)
+                                ids.push(item.modelData.id)
+                        }
+                        if (ids.length > 0)
+                            tab.bridge.requestContactPhotos(ids)
+                    }
+                }
 
                 delegate: ListRow {
                     id: contactRow
                     objectName: "contactDelegate"
                     required property var modelData
                     partPrefix: "contact"
-                    density: "compact"
+                    density: "comfortable"
+                    bold: highlighted
+                    avatarSize: Kirigami.Units.gridUnit * 2
                     highlighted: tab.card.id === contactRow.modelData.id && tab.cardOpen
                     title: contactRow.modelData.title
                     subtitle: contactRow.modelData.subtitle
                     leading: Component {
                         CardAvatar {
+                            objectName: "contactRowAvatar"
                             initials: contactRow.modelData.initials
+                            displayName: contactRow.modelData.title
+                            source: contactRow.modelData.has_photo === true
+                                && tab.bridge.contactPhotoRevision >= 0
+                                ? tab.bridge.contactRowPhoto(contactRow.modelData.id) : ""
                         }
                     }
                     onClicked: tab.bridge.openContact(contactRow.modelData.id)
@@ -193,6 +233,15 @@ Item {
                     icon.name: tab.view.query ? "edit-find" : "view-pim-contacts"
                     text: tab.view.query ? qsTr("No Matching Contacts") : qsTr("No Contacts Yet")
                     explanation: tab.view.hint || ""
+                    helpfulAction: contactSearch.text.trim() ? clearSearch : null
+                    Kirigami.Action {
+                        id: clearSearch
+                        text: qsTr("Clear Search")
+                        onTriggered: {
+                            contactSearch.clear()
+                            contactSearch.forceActiveFocus()
+                        }
+                    }
                 }
 
                 Controls.BusyIndicator {
@@ -221,70 +270,84 @@ Item {
                 visible: !tab.cardOpen
                 icon.name: "view-pim-contacts"
                 text: qsTr("Select a Contact")
+                explanation: qsTr("Choose a name to see their numbers, email and addresses.")
             }
 
-            RowLayout {
+            ColumnLayout {
                 objectName: "contactCardHeader"
                 Layout.fillWidth: true
-                Layout.margins: Kirigami.Units.largeSpacing
+                Layout.margins: Kirigami.Units.largeSpacing * 2
                 visible: tab.cardOpen
-                spacing: Kirigami.Units.largeSpacing
+                spacing: Kirigami.Units.smallSpacing
 
-                Controls.ToolButton {
-                    objectName: "contactBack"
-                    visible: tab.narrow
-                    icon.name: "go-previous"
-                    text: qsTr("Back")
-                    display: Controls.AbstractButton.IconOnly
-                    Accessible.name: text
-                    Controls.ToolTip.text: text
-                    Controls.ToolTip.visible: hovered
-                    onClicked: tab.bridge.closeContact()
-                }
-                CardAvatar {
-                    objectName: "contactPhoto"
-                    Layout.preferredWidth: Kirigami.Units.iconSizes.huge
-                    Layout.preferredHeight: Kirigami.Units.iconSizes.huge
-                    initials: tab.card.initials || ""
-                    source: tab.card.photo || ""
-                }
-                ColumnLayout {
+                Item {
                     Layout.fillWidth: true
-                    spacing: 0
-                    Kirigami.Heading {
-                        objectName: "contactTitle"
-                        Layout.fillWidth: true
-                        level: 2
-                        text: tab.card.title || ""
-                        textFormat: Text.PlainText
-                        elide: Text.ElideRight
+                    implicitHeight: contactAvatar.height
+                    Controls.ToolButton {
+                        objectName: "contactBack"
+                        visible: tab.narrow
+                        icon.name: "go-previous"
+                        text: qsTr("Back")
+                        display: Controls.AbstractButton.IconOnly
+                        Accessible.name: text
+                        Controls.ToolTip.text: text
+                        Controls.ToolTip.visible: hovered
+                        onClicked: tab.bridge.closeContact()
                     }
-                    Controls.Label {
-                        objectName: "contactSubtitle"
-                        Layout.fillWidth: true
-                        visible: text !== ""
-                        text: tab.card.subtitle || ""
-                        textFormat: Text.PlainText
-                        elide: Text.ElideRight
-                        color: Kirigami.Theme.disabledTextColor
+                    CardAvatar {
+                        id: contactAvatar
+                        objectName: "contactPhoto"
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: Kirigami.Units.gridUnit * (tab.height < 480 ? 2.5 : 4)
+                        height: width
+                        initials: tab.card.initials || ""
+                        displayName: tab.card.title || ""
+                        source: tab.card.photo || ""
                     }
                 }
-                Controls.Button {
-                    objectName: "contactCallButton"
-                    visible: tab.primaryNumber() !== ""
-                    text: qsTr("Call")
-                    icon.name: "call-start"
-                    enabled: tab.canCall && !tab.bridge.busy
-                    Controls.ToolTip.text: tab.canCall ? text : qsTr("Calls are not ready.")
-                    Controls.ToolTip.visible: hovered
-                    onClicked: tab.callRequested(tab.primaryNumber())
+                Kirigami.Heading {
+                    objectName: "contactTitle"
+                    Layout.fillWidth: true
+                    level: 1
+                    font.weight: Font.DemiBold
+                    horizontalAlignment: Text.AlignHCenter
+                    text: tab.card.title || ""
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
                 }
-                Controls.Button {
-                    objectName: "contactMessageButton"
+                Controls.Label {
+                    objectName: "contactSubtitle"
+                    Layout.fillWidth: true
+                    visible: text !== ""
+                    horizontalAlignment: Text.AlignHCenter
+                    text: tab.card.subtitle || ""
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    color: Qt.alpha(Kirigami.Theme.textColor, 0.75)
+                }
+                RowLayout {
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.topMargin: Kirigami.Units.largeSpacing
+                    spacing: Kirigami.Units.largeSpacing
                     visible: tab.primaryNumber() !== ""
-                    text: qsTr("Message")
-                    icon.name: "dialog-messages"
-                    onClicked: tab.messageRequested(tab.primaryNumber())
+                    Controls.Button {
+                        objectName: "contactCallButton"
+                        Layout.minimumWidth: Kirigami.Units.gridUnit * 6
+                        text: qsTr("Call")
+                        icon.name: "call-start"
+                        enabled: tab.canCall && !tab.bridge.busy
+                        Controls.ToolTip.text: tab.canCall ? text : qsTr("Calls are not ready.")
+                        Controls.ToolTip.visible: hovered
+                        onClicked: tab.callRequested(tab.primaryNumber())
+                    }
+                    Controls.Button {
+                        objectName: "contactMessageButton"
+                        Layout.minimumWidth: Kirigami.Units.gridUnit * 6
+                        highlighted: true
+                        text: qsTr("Message")
+                        icon.name: "dialog-messages"
+                        onClicked: tab.messageRequested(tab.primaryNumber())
+                    }
                 }
             }
 
@@ -307,14 +370,22 @@ Item {
             }
 
             Controls.ScrollView {
+                id: details
                 Layout.fillWidth: true
+                Layout.leftMargin: Kirigami.Units.largeSpacing * 2
+                Layout.rightMargin: Kirigami.Units.largeSpacing * 2
+                contentWidth: availableWidth
+                clip: true
+                readonly property string cardId: tab.card.id || ""
+                onCardIdChanged: (contentItem as Flickable).contentY = 0
                 Layout.fillHeight: true
                 visible: tab.cardOpen
                 Controls.ScrollBar.horizontal.policy: Controls.ScrollBar.AlwaysOff
 
                 ColumnLayout {
-                    width: parent ? parent.width : implicitWidth
-                    spacing: 0
+                    width: Math.min(details.availableWidth, Kirigami.Units.gridUnit * 32)
+                    x: (details.availableWidth - width) / 2
+                    spacing: Kirigami.Units.largeSpacing
 
                     Repeater {
                         model: tab.card.sections || []
@@ -324,9 +395,13 @@ Item {
                             Layout.fillWidth: true
                             spacing: 0
 
-                            Kirigami.ListSectionHeader {
+                            Kirigami.Heading {
                                 Layout.fillWidth: true
+                                Layout.bottomMargin: Kirigami.Units.smallSpacing
                                 text: section.modelData.title
+                                textFormat: Text.PlainText
+                                level: 3
+                                font.weight: Font.DemiBold
                             }
                             Repeater {
                                 model: section.modelData.rows
@@ -337,8 +412,9 @@ Item {
                                     Layout.fillWidth: true
                                     Layout.leftMargin: Kirigami.Units.largeSpacing
                                     Layout.rightMargin: Kirigami.Units.smallSpacing
-                                    Layout.topMargin: Kirigami.Units.smallSpacing
-                                    spacing: Kirigami.Units.largeSpacing
+                                    Layout.topMargin: Kirigami.Units.largeSpacing
+                                    Layout.bottomMargin: Kirigami.Units.largeSpacing
+                                    spacing: Kirigami.Units.smallSpacing
 
                                     ColumnLayout {
                                         Layout.fillWidth: true
@@ -348,11 +424,12 @@ Item {
                                             text: detail.modelData.label
                                             textFormat: Text.PlainText
                                             font: Kirigami.Theme.smallFont
-                                            color: Kirigami.Theme.disabledTextColor
+                                            color: Qt.alpha(Kirigami.Theme.textColor, 0.75)
                                         }
                                         Controls.Label {
                                             objectName: "contactDetailValue"
                                             Layout.fillWidth: true
+                                            font.weight: Font.Medium
                                             text: detail.modelData.value
                                             textFormat: Text.PlainText
                                             wrapMode: Text.Wrap
@@ -369,7 +446,7 @@ Item {
                                             display: Controls.AbstractButton.IconOnly
                                             enabled: actionButton.modelData !== "dial"
                                                 || (tab.canCall && !tab.bridge.busy)
-                                            Accessible.name: text
+                                            Accessible.name: text + " " + detail.modelData.value
                                             Controls.ToolTip.text: text
                                             Controls.ToolTip.visible: hovered
                                             onClicked: tab.runAction(

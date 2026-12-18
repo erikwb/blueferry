@@ -109,7 +109,7 @@ and retries on a later status read.
 | `SetPhoneBatteryWarning` | `b enabled` → `b selected`; state is `phone_battery_warning` in `GetStatus` |
 | `ListNotifications` | `u limit` → `s json`: `enabled`, `content`, `pins_max`, `notifications` (pinned records first, most recently pinned on top, then the rest newest first; each: `key` (opaque string for pinning), `id` (ANCS UID, informational only), `app_id`, `app_name`, `time`, `pinned`, `removed` (the iPhone removed it), `actionable` (still a live notification of the current ANCS session: false once removed, after a session reset and for pins loaded at startup); `title`, `subtitle`, `body` only with notification content shown); empty unless `BLUEFERRY_NOTIFICATION_HISTORY` is on; `NotReady` while storage is locked; own rate bucket |
 | `SetNotificationPinned` | `s key, b pinned` → `b pinned` (the new state; unpinning an unpinned record returns false). A pinned record stays listed until unpinned, also after removal on the iPhone, after it left the 200-record ring and across daemon restarts: pins are saved in `settings.json` (`pinned_notifications`, encrypted under the storage policy; memory only with `none`; content fields only if the record had them). `InvalidArgs` for an unknown key ("unknown notification key"), a full list (at most `pins_max` = 20, also `notification_pins_max` in `GetStatus`; "can be pinned") or the 64 KiB storage cap ("too long to store"); `NotReady` while the list is off or storage is locked; `Configuration` while `settings.json` can't be read (nothing is saved, and saved pins load once it reads). Emits `NotificationsChanged`. Own rate bucket `notifications-pin` (30/min, 300/h). With the list off, saved pins are deleted at daemon start (or once `settings.json` reads again); `ClearHistory` and storage policy changes delete them too |
-| `GetFeatures` | → `s json`: per switch (`show_notification_content`, `mark_read_on_dismiss`, `notification_history`) `value`, `running`, `source` (`environment`, `settings`, `local.env`, `default`), `variable`, `restart_required` |
+| `GetFeatures` | → `s json`: per switch (`show_notification_content`, `mark_read_on_dismiss`, `notification_history`, `usb_charging_state`) `value`, `running`, `source` (`environment`, `settings`, `local.env`, `default`), `variable`, `restart_required`; `prerequisite_missing` while a running switch lacks a program it needs |
 | `SetFeature` | `s name, b enabled` → `s result`: `active`, `restart-required` or `environment`; stored in settings.json, applied at the next daemon start; own rate bucket |
 | `SetMirrorNotificationRemovals` | `b enabled` → `b selected` (saved opt-in: a removal on the iPhone closes the popup); state is `mirror_iphone_removals` in `GetStatus` |
 | `SetContactPhotos` | `b enabled` → `s status_json`: saves the contact-photo opt-in in `settings.json` and applies it at once (off stops serving photos and queues erasure after any active contact sync; failed file and database deletions are retried); returns the `contact_photo*` status keys, including `contact_photo_cleanup_pending` (true until both file and database cleanup finish). `GetStatus` reports the current value as `contact_photos`, and `contact_photos_state` as `on`, `off` or `unknown`. It is `unknown` while `settings.json` can't be read; `contact_photos` is then `false`, photos are kept but neither shown nor synced, and this method fails with `Configuration`. Daemons without `contact_photos_state` report only the boolean. `saved_opt_ins: true` advertises the runtime setter |
@@ -231,26 +231,34 @@ the system". Their presence tells clients the choice is offered. See the
 | Method | Arguments → result | Notes |
 | --- | --- | --- |
 | `SetCallsEnabled` | `b enabled` → `s status_json` | Saves the opt-in and applies it at once; returns the `calls_*` status keys. "settings" rate limit |
-| `ListCalls` | → `s json` | Current calls with caller number and contact name; treat as private |
+| `ListCalls` | → `s json` | Current calls with caller number and contact name; treat as private. Each call has `first_seen` (when it appeared) and `active_since` (ISO 8601, when it was answered or the other side picked up; `""` before that), from which clients count the duration |
 | `Dial` | `s number` → `s call_id` | Plain numbers only; `*`/`#` and emergency numbers are refused. 6 per minute, 60 per hour |
 | `Answer` | `s call_id` | A waiting call holds the active one. 10 per minute |
-| `Hangup` | `s call_id` | Hangs up, or declines a ringing call. Own rate bucket, shared only with `HangupAll`, so tones and swaps never block it |
+| `Hangup` | `s call_id` | Hangs up, or declines a ringing call. Own rate bucket, shared with `HangupAll` and `DeclineWithMessage`, so tones and swaps never block it |
 | `HangupAll` | | |
 | `SendTones` | `s call_id, s tones` | DTMF on the active call: `0-9`, `*`, `#`. Requests are played one after another in arrival order (at most 32 waiting); the log records only how many tones went out |
 | `SwapCalls` | | Swap active and held |
+| `DeclineWithMessage` | `s call_id, s text` | Decline a ringing call (like `Hangup`), then send `text` to the caller's number over MAP like `Send`. Refused before declining (`InvalidArgs`) when the call does not ring, the caller has no number, or the text is empty or too long, and with `NotReady` while MAP is not connected. `DeclinedNotSent` means the call was declined but the text was not sent. Charged to "calls-hangup" (shared with `Hangup`, so tones and swaps never block it) and "send" |
+| `SetCallQuickReplies` | `as replies` → `s status_json` | Save up to 5 one-line texts of at most 160 characters offered when declining; `[]` leaves only typed text. Emits `StatusChanged` when the list changes. Returns `calls_quick_replies`, the `GetStatus` key (a list, present while calls are on; built-in translated defaults until a list is saved). "settings" rate limit |
 | `HoldAndAnswer` | | Hold the active call and answer the waiting one. 10 per minute |
 | `ListCallAudioDevices` | → `s json` | `outputs` and `inputs` (each `name`, `description`, `default`) read from PipeWire, plus the saved `output`/`input`. The phone's own nodes are left out. "read" rate limit |
 | `SetCallAudioDevice` | `s direction, s name` → `s status_json` | `output` or `input`; a `node.name` or `""` (system). Saved for every call; returns the `calls_audio_*` keys. "settings" rate limit |
 | `SetCallAudioDeviceForCall` | `s direction, s name` | Same, but only until no call is left; `NotReady` without a call. "calls-control" rate limit |
+| `SetCallMuted` | `b muted` | Mute this computer's microphone for the running call only (the phone's call stream, not the microphone); ends when no call is left. `NotReady` without a call, before the call audio exists, or when PipeWire cannot be read. "calls-control" rate limit |
 
 With a backend that offers the choice, `ListCalls` also returns `audio`:
 `state` (`idle`, `waiting` until PipeWire shows the call audio, `ready`,
-`unavailable` when `pw-dump` fails) and per direction (`output`, `input`)
+`phone` when no local call streams are visible after the first 8 s of an
+active call (the remote route is unknown), `unavailable` when `pw-dump` fails) and per direction (`output`, `input`)
 `selected` (the `node.name` in effect, `""` for the system), `origin`
 (`call`, `settings`, `system`), `device`/`description` of the device the
 call actually uses, `stream` (the call audio exists) and `missing` (the
-chosen device is not connected, so the system's device is used). A change
-emits `CallsChanged`.
+chosen device is not connected, so the system's device is used). From
+daemons that can mute a call, `audio.muted` tells whether PipeWire shows the
+call microphone stream muted (the state, not the request; `false` without
+call audio). A failed mute write leaves it unchanged and emits
+`CallsChanged`.
+A change emits `CallsChanged`.
 
 ## Events1 signals
 
@@ -274,7 +282,7 @@ bounded messages:
 `NotReady`, `ConfirmationRequired`, `SendFailed`, `SendOutcomeUnknown`,
 `ResponseTooLarge`, `QueryFailed`, `ContactSyncFailed`, `CallHistorySyncFailed`,
 `MediaCommandFailed`, and for the optional calls `CallsDisabled`,
-`CallsUnavailable`, `CallFailed`
+`CallsUnavailable`, `CallFailed`, `DeclinedNotSent`
 
 The XML lists which errors each method can return. Unexpected exceptions and
 OBEX details stay in the backend log.

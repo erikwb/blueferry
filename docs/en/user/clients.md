@@ -3,6 +3,22 @@
 All clients talk to the same background service, so you can switch between
 them or run several at once. Messages, contacts, and settings are shared.
 
+In all four clients, you can start a reply, switch conversations and come
+back to finish it. **Draft** marks the conversation without showing your
+unsent text in the list. Drafts stay in memory in the client where you
+typed them. Quitting that client or removing the conversation clears them.
+
+In GTK, Qt and Quickshell, use **Find a conversation** to filter by name,
+recipient, or the latest message and its sender. Press Enter to open the
+first match. Typing in the filter leaves the current reply intact. Use
+[global search](search.md) to find an older message.
+
+When a paired iPhone goes offline, BlueFerry retries automatically. If the
+service pauses retries, the main window shows when it will try again.
+Choose **Reconnect** to try sooner. In the terminal, press `b` outside
+a text field. If the computer's Bluetooth service stops responding,
+BlueFerry shows recovery instructions instead.
+
 ## GTK (GNOME and similar)
 
 `blueferry-gtk` is a GTK4/libadwaita app for GNOME, Cinnamon, and similar
@@ -10,14 +26,14 @@ desktops.
 
 ![GTK client](../../images/gtk.png)
 
-The window is a phone overview. A card above the tabs shows the iPhone's
+A strip above the conversation list shows the iPhone's
 name and connection, battery, signal and network, and what is playing (with
 previous, play/pause and next, and [volume down and up](media-control.md#volume)
 around the level the iPhone last reported). Its **Quick Settings** button holds the
 switches for [the sound](phone-audio.md) and the
-[away lock](proximity-lock.md). When something is off, the card says which
-setting turns it on. The tabs are switched in the header bar, or at the
-bottom in a narrow window:
+[away lock](proximity-lock.md), along with setup hints for missing phone
+status or media controls. The puzzle button opens **Plugins & Tools**.
+Switch tabs in the header bar or at the bottom of a narrow window.
 
 - **Messages**: conversations and the chat.
 - **Contacts**: the [contact cards](contacts.md) with a search field; a
@@ -25,8 +41,9 @@ bottom in a narrow window:
   company, job title and photo, with **Call** and **Message** (opens the
   conversation with that number, or a new message).
 - **Calls**: running [phone calls](calls.md) with answer, hold/resume,
-  hang up, keypad tones (0-9, `*`, `#`) for the active call and the sound
-  switch, a dial pad that also searches your
+  hang up, **Decline with message** for a ringing call (a saved reply or
+  your own text), keypad tones (0-9, `*`, `#`) and **Mute** for the active
+  call and the sound switch, a dial pad that also searches your
   contacts by name, and the [call history](call-history.md) grouped by day,
   with All and Missed, call back and message buttons, and **Refresh from
   iPhone**. Every call asks for confirmation first.
@@ -36,15 +53,18 @@ bottom in a narrow window:
   [muted apps](notification-mute.md) are dimmed. When the list is off, the
   tab says why and opens the setting.
 - **Photos**: the newest photos and videos of a [photo plugin](plugins.md),
-  with All, Photos and Videos; a click downloads the original and opens it,
-  and an opened one can be dragged into other apps.
+  with All, Photos and Videos. A play symbol marks videos. Click to
+  download and open an original. A check mark means the original is
+  available to drag into other apps.
 
 **Plugins & Tools** on the card unfolds what the KDE client shows below
 its switches: **From Plugins** (the items [plugins](plugins.md) offer, with
 their buttons, and **Send to…**; files dropped on a device item are sent to
 it) and **Tools** (screen mirroring, LocalSend, the iPhone's photos over
 USB). It stays as you left it and unfolds by itself when a plugin brings
-something new, such as a running transfer.
+something new, such as a running transfer. Levels plugins offer at a
+glance, such as your AirPods' or watch's battery, stay in the card strip
+next to the iPhone's battery while the panel is folded.
 
 Drag files from the file manager anywhere onto the window to send them to
 the iPhone through a **Send to…** plugin such as LocalSend; see
@@ -77,7 +97,7 @@ bottom in a narrow window, and the search button finds any setting:
 | --- | --- |
 | Phone | Pairing, connection health with **Reconnect**, **Run Diagnostics** (the same checks as `blueferry doctor`; the report opens in its own dialog with a copy button), pairing report, contact sync, contact photos |
 | Notifications | Which events create popups, contacts only, [muted apps](notification-mute.md), click rules, notification content, action buttons, sync notifications with iPhone, mark read on dismiss, keeping recent notifications, quick reply from message popups |
-| Calls & Audio | Phone calls, call history, battery warning, [iPhone sound on this computer](phone-audio.md), media control |
+| Calls & Audio | Phone calls, the replies offered when declining a call (add, edit, remove; up to 5), call history, battery warning, [charging over USB](phone-status.md#charging-over-usb-optional), [iPhone sound on this computer](phone-audio.md), media control |
 | Network | Opt-in [Bluetooth tethering](bluetooth-tethering.md) |
 | Security | One-time codes, away lock, local storage and its encryption, Clear History |
 | Plugins | Installed [plugins](plugins.md) with their switch, **Show Log**, **Check for Update** and **Remove**; the store, your own Git URL and the plugin lists. Every install asks first. A plugin's **Settings** open as a page of their own |
@@ -94,12 +114,11 @@ Ubuntu 24.04, Linux Mint 22.3, or Pop!_OS 24.04.
 
 ![KDE client](../../images/qt.png)
 
-The window is a phone overview. On the left, a card shows the iPhone's name,
-connection, battery and signal, what is playing (with previous, play/pause
-and next), and quick switches for [the sound](phone-audio.md) and the
-[away lock](proximity-lock.md). Features that are off stay visible but
-greyed out, with the setting that turns them on. On the right are the
-tabs:
+Click the phone button in the header to see the iPhone's name, connection,
+battery, signal, playback controls and quick switches for
+[the sound](phone-audio.md) and the [away lock](proximity-lock.md).
+The panel shows which setting enables each unavailable feature. Click the
+button again to give the conversation the full window.
 
 - **Messages**: conversations with All, Unread and Starred filters, and the
   chat.
@@ -108,13 +127,14 @@ tabs:
   company, job title and photo, with **Call** and **Message** (opens the
   conversation with that number, or a new message).
 - **Calls**: [phone calls](calls.md) with a dial pad and running calls as
-  cards (answer, hold, hang up, keypad tones for the active call), and the [call history](call-history.md)
+  cards. Answer a ringing call or choose **Decline with message**. During an
+  active call you can use **Mute**, send keypad tones, put the
+  call on hold or hang up. The [call history](call-history.md) is
   grouped by day, with All and Missed. Dialing asks you to confirm the number;
   names and numbers with extensions are never converted into another number.
 - **Notifications**: the [recent iPhone notifications](notification-history.md)
   of other apps.
 
-In a narrow window the card folds behind the phone button in the header.
 Messages are marked read only while their conversation is visible and the
 window has focus. The phone card's sound switch controls media playback;
 it does not switch the audio of a phone call.
@@ -135,7 +155,7 @@ System Settings:
 | --- | --- |
 | Phone | Pairing, connection health, **Run Diagnostics** (the same checks as `blueferry doctor`, shown in the window), contact sync, contact photos |
 | Notifications | Which events create popups, contacts only, click rules, notification content, action buttons, sync notifications with iPhone, mark read on dismiss, muted apps |
-| Calls & Audio | Phone calls, call history, battery warning, [iPhone sound on this computer](phone-audio.md), media control |
+| Calls & Audio | Phone calls, saved replies for declining calls, call history, battery warning, [charging over USB](phone-status.md#charging-over-usb-optional), [iPhone sound on this computer](phone-audio.md), media control |
 | Network | [Bluetooth tethering](bluetooth-tethering.md), share iPhone Internet, automatic hotspot connection |
 | Security | One-time codes, away lock, local storage and its encryption, Clear History |
 | About | Version, the background service, keyboard shortcuts, Quit |
@@ -187,7 +207,7 @@ the tray icon; BlueFerry and its open windows keep running.
 ## Quickshell
 
 `blueferry-quickshell` follows Omarchy's active palette and system monospace
-font, with compact controls and thin frames. Sent message bubbles stay blue
+font, with a tinted conversation list and compact controls. Sent message bubbles stay blue
 across themes. Outside Omarchy, it uses the desktop palette. It's packaged
 for Arch-based distributions and Fedora 44 or newer.
 
@@ -208,14 +228,16 @@ client still handles pairing, messages, and preferences.
 ### Settings
 
 **iPhone settings** has the same categories as the Qt, GTK and terminal
-settings, one below the other. A setting appears only when the running
-background service offers it.
+settings, one below the other. Use the category bar at the top to jump
+between sections. In narrow windows, pick a category from the menu next to
+**Messages**. A setting appears only when the running background service
+offers it.
 
 | Category | What you find there |
 |---|---|
 | Phone | Pairing, connection health with **Reconnect**, resetting a stuck connection automatically, **Run Diagnostics**, **Sync Contacts**, contact photos |
 | Notifications | Which events create popups, contacts only, muted apps, notification content, action buttons, sync notifications with iPhone, mark read on dismiss, keeping recent iPhone notifications, and the recent notifications themselves with **Pin** / **Unpin** |
-| Calls & Audio | Phone calls, call history and missed-call popups, battery warning, iPhone sound on this computer, media control and MPRIS |
+| Calls & Audio | Phone calls with their speaker and microphone and the replies for declining a call, call history and missed-call popups, battery warning, charging over USB, iPhone sound on this computer, media control and MPRIS |
 | Security | One-time codes, away lock, the local storage setting, and **Reset Local Storage…** when the saved data can't be opened |
 | About | The background service, its version and **Restart Service** |
 
@@ -250,6 +272,8 @@ the strip shows the track's cover before the title.
 | iPhone volume buttons and level | ✓ phone card, Now Playing | ✓ phone card | ✓ `-` / `+`, iPhone Overview | ✓ now-playing strip | ✓ `blueferry media volume up\|down` |
 | Pin / unpin notifications | ✓ Notifications tab | ✓ Notifications tab | ✓ iPhone Notifications, `P` | ✓ Show Recent Notifications | ✓ `blueferry notifications pin\|unpin KEY` |
 | Mute apps | ✓ Settings › Notifications | ✓ Settings › Notifications | ✓ Settings › Notifications › Muted apps | ✓ iPhone settings › Notifications | ✓ `blueferry notifications apps\|mute\|unmute` |
+| Charging over USB (opt-in) | ✓ charging battery icon and word on the phone card, tray tooltip; switch in Settings › Calls & Audio | ✓ charging battery icon on the phone card; switch in Settings › Calls & Audio | ✓ "charging" in the connection line and iPhone Overview; switch in Settings › Calls & Audio | ✓ "CHARGING" in the header; switch in iPhone settings › Calls & Audio | ✓ `blueferry phone-status`, `blueferry features on usb_charging_state` |
+| [Battery from a plugin](phone-status.md#battery-from-a-plugin) | ✓ exact level and charging word on the phone card, tray tooltip | ✓ exact level and charging icon on the phone card | ✓ exact level in the connection line and iPhone Overview | ✓ exact level in the header | ✓ `blueferry phone-status` (names the plugin), `blueferry doctor` |
 
 **From Plugins** under the now-playing strip shows what your
 [plugins](plugins.md) offer while the conversations are shown, for example
@@ -290,13 +314,15 @@ Quickshell is a compact panel, so some parts stay with the other clients:
 | **Send to…**, card buttons that send files, and the **Photos** tab (plugin features) | Sending needs a file picker or file drop, which the panel does not have; photos need a grid of thumbnails, too large for the panel | Qt or GTK client (Photos with thumbnails, Send to), terminal client, `blueferry send`, `blueferry photos` |
 | Companion tools | Setting up desktop helpers is a one-time job, not a panel task | Qt or GTK settings, `blueferry tools` |
 | Clearing the message history | Not offered by the terminal client either | `blueferry history-clear` |
-| Click Rules, recent calls, the calls panel | Not in the Quickshell client yet | Qt, GTK or terminal client |
+| Click Rules, recent calls, the calls panel (and with it switching a running call to another speaker or microphone) | Not in the Quickshell client yet | Qt, GTK or terminal client, `blueferry calls audio … --this-call` |
+| Muting this computer during a call | Needs the calls panel, which the panel does not have | Qt, GTK or terminal client, `blueferry calls mute on` / `off` |
+| Declining a ringing call with a message | Needs the calls panel; the saved replies are edited in the panel's settings | Qt, GTK or terminal client, the reply button on the ringing call's popup (comes with the ringing popup of #230), `blueferry calls decline-with-message` |
 | Contact photos, copying card entries, writing an email (mail app), opening a call hit in the recent calls | The panel's search only finds a contact to call or write; it has no recent-calls list | `blueferry contacts show --photo`; recent calls in the Qt, GTK or terminal client |
 
 The panel loads no translation catalog, so its own labels are English.
 Texts that come from the shared BlueFerry code, such as the reconnect hint,
-the restart notice, the notification placeholder, the pin and mute texts or
-the volume level, follow your language.
+the restart notice, the notification placeholder, the pin and mute texts,
+the volume level or the checks for saved replies, follow your language.
 
 ## Terminal (TUI)
 
@@ -312,6 +338,9 @@ Press `?` for the keyboard map or `Ctrl+P` for the command palette. It has
 conversation search, a multiline composer, mouse support, themes, and a layout
 that adapts to narrow terminals.
 
+The service strip hides when messaging, contacts, notifications and
+storage are ready. Connection status stays in the header.
+
 ![Terminal client](../../images/terminal.png)
 
 ### Settings
@@ -323,7 +352,7 @@ tabs. A setting appears only when the running background service offers it.
 |---|---|
 | Phone | Background service state, **Reconnect** (also `b`), resetting a stuck connection automatically (also `B`), **Run Diagnostics**, contact sync, contact photos |
 | Notifications | Which events create popups, contacts only, **Click Rules** (also `l`), [muted apps](notification-mute.md), notification content, action buttons, sync notifications with iPhone, mark read on dismiss, keeping recent iPhone notifications |
-| Calls & Audio | Phone calls, call history and missed-call popups, battery warning, iPhone sound on this computer (also `a`), media control and MPRIS |
+| Calls & Audio | Phone calls, call history and missed-call popups, battery warning, charging over USB, iPhone sound on this computer (also `a`), media control and MPRIS |
 | Security | One-time codes, away lock, the local storage setting (shown; change it with `blueferry storage-policy-set`) |
 | Plugins | Installed [plugins](plugins.md) (Space on/off, Enter **Settings**, `u` update, Delete remove, `g` the log in the terminal), the plugin lists with install and update, your own Git URL and the lists themselves. Every install asks first. A plugin's **Settings** open as a form of their own |
 | About | Version, the background service with **Restart Service**, the keyboard map |
@@ -370,6 +399,7 @@ enabled) lists the newest items of that plugin; Enter opens one in your image vi
 | | Qt | GTK | TUI | Quickshell | CLI |
 |---|---|---|---|---|---|
 | Plugin cards with their buttons | ✓ | ✓ | ✓ iPhone overview | ✓ From Plugins, without buttons that send files | ✓ `blueferry cards` |
+| Plugin levels at a glance (icon and level next to the iPhone's battery) | ✓ phone panel, under the battery (shown with the panel) | ✓ card strip, also with Plugins & Tools folded | ✓ one text line in the iPhone overview; not in the main status line, which would have to start plugins in the background | ✓ one text line in the header, no icons (the panel loads no icon theme) | ✓ `blueferry cards` ends the item's line with `[level]` |
 | Plugin management and settings | ✓ | ✓ | ✓ Settings › Plugins | — | ✓ `blueferry plugins` |
 | Send to… | ✓ | ✓ | ✓ file paths | — | ✓ `blueferry send` |
 | Dropping files on the window or a card item | ✓ | ✓ | — a terminal gets no file drops | — | — |
@@ -397,6 +427,18 @@ keypad tones, for example to a phone menu, unless a text field has the
 focus; the panel shows them as "Sent: …". The keypad tone field sends a
 whole sequence such as a PIN. Typing a name in the number field suggests the
 phone numbers of matching contacts. A call is always confirmed first.
+
+Once an active call's audio is there, **Mute** (or `m` outside text
+fields) mutes this computer's microphone for that call only; the button
+then reads **Unmute**. A single ringing call whose caller has a number gets
+**Decline with message**: pick a saved reply with the arrow keys and Enter,
+or choose **Own text…** and type up to 1000 characters. The call is
+declined and the text goes to the caller like any sent message. If sending
+fails, the panel says so; the call stays declined. The saved replies are
+edited in Settings › Calls & Audio › **Replies when declining a call**:
+Enter on a reply loads it into the field for **Save**, **Remove** or
+**Cancel**, and **Add reply** stores the field as a new reply (at most 5,
+one line of up to 160 characters each).
 
 **Recent calls** (`h`) are grouped by day; `m` shows only missed calls and
 `s` (or **Refresh from iPhone**) reads the iPhone's list again. Enter or
@@ -451,7 +493,9 @@ from instead of guessing. Run `blueferry <command> --help` for all options.
 ## Which client opens from a notification
 
 Clicking a message notification opens its conversation in a running graphical
-client, preferring the one you used most recently. If none is running,
+client, preferring the one you used most recently. When the conversation
+allows replies, you can type straight away. Any draft you started in that
+conversation is still there. If none of the clients is running,
 BlueFerry opens the last client you used. Without a previous choice, it
 prefers GTK on GNOME, Qt on KDE, and Quickshell on Omarchy/Hyprland, falling
 back to whichever client is installed. In the GTK client, **Quick Reply from

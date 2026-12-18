@@ -14,7 +14,7 @@ from tests.gtk_broadway import run_scenario
 @pytest.mark.parametrize(
     "scenario", [
         "layout", "card", "quick-settings", "dial-pad", "running-calls", "call-tones",
-        "keypad-tones", "recent-calls",
+        "call-audio", "call-mute", "decline-message", "keypad-tones", "recent-calls",
         "notifications", "close", "volume", "pins", "contacts", "contact-photo",
         "contact-photos", "search",
     ],
@@ -76,6 +76,9 @@ class FakeClient:
 
         self.calls.append(("status", loaded, failed))
 
+    def reconnect_phone_async(self, on_ok, on_err):
+        self.calls.append(("reconnect", on_ok, on_err))
+
     def now_playing_async(self, on_ok, on_err=None):
         self.calls.append(("media", on_ok, on_err))
 
@@ -108,6 +111,18 @@ class FakeClient:
 
     def send_call_tones_async(self, call_id, tones, on_ok, on_err):
         self.calls.append((("tones", call_id, tones), on_ok, on_err))
+
+    def call_audio_devices_async(self, on_ok, on_err=None):
+        self.calls.append(("audio-devices", on_ok, on_err))
+
+    def set_call_audio_device_for_call_async(self, direction, name, on_ok, on_err):
+        self.calls.append((("call-audio", direction, name), on_ok, on_err))
+
+    def set_call_muted_async(self, muted, on_ok, on_err):
+        self.calls.append((("mute", muted), on_ok, on_err))
+
+    def decline_call_with_message_async(self, call_id, text, on_ok, on_err):
+        self.calls.append((("decline-message", call_id, text), on_ok, on_err))
 
     def set_phone_audio_route_async(self, route, on_ok, on_err):
         self.calls.append((("route", route), on_ok, on_err))
@@ -316,7 +331,27 @@ def _exercise_layout():
     card = window.phone_card
     assert card.name_label.get_label() == "<b>Test</b> iPhone"  # verbatim, no markup
     assert card.connection_label.get_label() == "Connected"
-    assert card.get_orientation() == Gtk.Orientation.HORIZONTAL
+    assert not window._recovery.get_revealed()
+    waiting = dict(daemon=True, phone_reconnect_state="waiting",
+                   phone_reconnect_paused=True, phone_reconnect_next_in_sec=240)
+    _client.answer_status(waiting)
+    assert window._recovery.get_revealed()
+    assert "4 min" in window._recovery.get_title()
+    assert window._recovery.get_button_label() == "Reconnect"
+    window._recovery.emit("button-clicked")
+    window._recovery.emit("button-clicked")
+    assert _client.names().count("reconnect") == 1
+    _client.take("reconnect")[1]("started")
+    _client.answer_status({**waiting, "bluez_unresponsive": True})
+    assert not window._recovery.get_button_label()
+    _client.answer_status({**CALLS_READY, "phone_reconnect_state": "connected"})
+    assert not window._recovery.get_revealed()
+    assert not window.calls.running.props.compact
+    # At the default width one line would cut the labels short: now playing
+    # has a line of its own under the name, status and buttons.
+    assert card.get_orientation() == Gtk.Orientation.VERTICAL
+    assert card.summary.get_orientation() == Gtk.Orientation.HORIZONTAL
+    assert card.get_last_child() is card.media_box
     window.destroy()
 
     # Narrow: the switcher moves to the bottom and the card stacks its parts.
@@ -325,7 +360,12 @@ def _exercise_layout():
     assert isinstance(window.header.get_title_widget(), Adw.WindowTitle)
     assert card is not window.phone_card
     assert window.phone_card.get_orientation() == Gtk.Orientation.VERTICAL
+    assert window.extras_button.is_ancestor(window.phone_card.summary)
+    assert window.phone_card.quick_settings.is_ancestor(window.phone_card.summary)
     assert window.calls.columns.get_orientation() == Gtk.Orientation.VERTICAL
+    assert window.calls.running.props.compact
+    window.messages._apply_threads([])
+    assert window.messages._no_threads.get_parent() is window.messages._thread_list
     assert window.messages.split_view.get_collapsed()
     window.destroy()
 
@@ -543,6 +583,12 @@ def _exercise_running_calls():
     [(row, _call, avatar, buttons)] = running.rows
     assert (row.get_title(), row.get_subtitle()) == ("<b>Kim</b>", "Incoming call…")
     assert [b.get_tooltip_text() for b in buttons] == ["Answer", "Decline"]
+    captions = [button.get_child().get_last_child() for button in buttons]
+    assert [caption.get_label() for caption in captions] == ["Answer", "Decline"]
+    running.props.compact = True
+    assert not any(caption.get_visible() for caption in captions)
+    running.props.compact = False
+    assert all(caption.get_visible() for caption in captions)
     assert avatar.get_text() == "<b>Kim</b>"
     assert running.sound.row.get_parent() is running  # the sound switch under the calls
     buttons[0].emit("clicked")
@@ -650,6 +696,67 @@ def _exercise_call_tones():
     window.destroy()
 
 
+def _exercise_call_audio():
+    from blueferry.models import CallsSnapshot
+
+    window, client = _window()
+    running = window.calls.running
+    client.answer_status(CALLS_READY)
+    active = {"call_id": "voicecall01", "state": "active", "number": "+41790000001"}
+    # An older daemon: no device rows.
+    client.take("list-calls")[1](CallsSnapshot.from_dict({"state": "ready", "calls": [active]}))
+    speaker = running.audio_rows["output"]
+    assert speaker.row.get_parent() is None and "audio-devices" not in client.names()
+
+    audio = {"state": "waiting"}
+    client.emit("calls-changed")
+    client.take("list-calls")[1](CallsSnapshot.from_dict({
+        "state": "ready", "calls": [active], "audio": audio,
+    }))
+    assert speaker.row.get_parent() is running
+    assert running.audio_hint.get_visible()
+    assert running.audio_hint.get_title() == "Waiting for the call audio…"
+    assert speaker.row.get_subtitle() == "In use: Not connected yet"
+    client.take("audio-devices")[1]({
+        "outputs": [{"name": "alsa_output.a50", "description": "A50 Chat", "default": False}],
+        "inputs": [],
+    })
+    assert speaker.values == ["", "alsa_output.a50"]
+
+    parent_changes = []
+    speaker.row.connect("notify::parent", lambda *_: parent_changes.append(True))
+    ready = {"state": "ready", "output": {"stream": True, "description": "Built-in Audio"},
+             "input": {"stream": True, "description": "Webcam"}}
+    client.emit("calls-changed")
+    client.take("list-calls")[1](CallsSnapshot.from_dict({
+        "state": "ready", "calls": [active], "audio": ready,
+    }))
+    client.take("audio-devices")  # the call's audio changed: lists read again
+    assert not parent_changes, "refresh must keep the open dropdown attached"
+    assert speaker.row.get_subtitle() == "In use: Built-in Audio"
+    assert not running.audio_hint.get_visible()
+    assert speaker.row.get_tooltip_text() == "Applies to this call only."
+
+    speaker.row.set_selected(1)
+    assert not speaker.row.get_sensitive(), "busy while the call switches"
+    client.take(("call-audio", "output", "alsa_output.a50"))[1](None)
+    assert speaker.row.get_sensitive()
+    moved = {**ready, "output": {"stream": True, "description": "A50 Chat",
+                                 "selected": "alsa_output.a50", "origin": "call"}}
+    client.take("list-calls")[1](CallsSnapshot.from_dict({
+        "state": "ready", "calls": [active], "audio": moved,
+    }))
+    assert speaker.row.get_selected() == 1
+    assert speaker.row.get_subtitle() == "In use: A50 Chat"
+    # The call ends: the rows go with it.
+    client.take("audio-devices")
+    client.emit("calls-changed")
+    client.take("list-calls")[1](CallsSnapshot.from_dict({
+        "state": "ready", "calls": [], "audio": {"state": "idle"},
+    }))
+    assert speaker.row.get_parent() is None and running.audio is None
+
+
 def _exercise_keypad_tones():
     from gi.repository import Gdk
 
@@ -696,6 +803,185 @@ def _exercise_keypad_tones():
     running.tones.grab_focus()
     assert not calls.tone_key(Gdk.KEY_7), "the tone field keeps its keys"
     assert ("tones", "voicecall01", "7") not in client.names()
+    window.destroy()
+
+
+def _exercise_call_mute():
+    from blueferry.models import CallsSnapshot
+
+    window, client = _window()
+    running = window.calls.running
+    toasts = []
+    running._toast = toasts.append
+    client.answer_status(CALLS_READY)
+    active = {"call_id": "voicecall01", "state": "active", "number": "+41790000001"}
+    ready = {"state": "ready", "output": {"stream": True, "description": "Speaker"},
+             "input": {"stream": True, "description": "Webcam"}}
+    # A daemon without call mute: no button.
+    client.take("list-calls")[1](CallsSnapshot.from_dict({
+        "state": "ready", "calls": [active], "audio": ready,
+    }))
+    client.take("audio-devices")
+    button = running.mute_button
+    assert running.mute_row.get_parent() is running and not running.mute_row.get_visible()
+
+    # Mute is offered only once the call microphone stream exists.
+    waiting = {"state": "waiting", "muted": False, "input": {"stream": True}}
+    client.emit("calls-changed")
+    client.take("list-calls")[1](CallsSnapshot.from_dict({
+        "state": "ready", "calls": [active], "audio": waiting,
+    }))
+    client.take("audio-devices")
+    assert not running.mute_row.get_visible()
+
+    client.emit("calls-changed")
+    client.take("list-calls")[1](CallsSnapshot.from_dict({
+        "state": "ready", "calls": [active], "audio": {**ready, "muted": False},
+    }))
+    client.take("audio-devices")
+    assert running.mute_row.get_visible()
+    assert button.get_tooltip_text() == "Mute" and not button.get_active()
+    assert running.mute_row.get_title() == "Mutes this computer's microphone for this call only."
+    # The call audio went away meanwhile: NotReady, a toast, the state back.
+    button.set_active(True)
+    client.take(("mute", True))[2]("No call is in progress")
+    assert toasts == ["No call is in progress"] and not button.get_active()
+    client.take("list-calls")[1](CallsSnapshot.from_dict({
+        "state": "ready", "calls": [active], "audio": {**ready, "muted": False},
+    }))
+    toasts.clear()
+
+    button.set_active(True)
+    assert not running.mute_row.get_sensitive(), "busy while the mute is applied"
+    assert button.get_tooltip_text() == "Unmute", "the press shows at once"
+    stale = CallsSnapshot.from_dict({
+        "state": "ready", "calls": [active], "audio": {**ready, "muted": False},
+    })
+    client.emit("calls-changed")
+    client.take("list-calls")[1](stale)
+    assert button.get_active()
+    client.emit("calls-changed")
+    client.take(("mute", True))[1](None)
+    client.take("list-calls")[1](stale)
+    assert button.get_active()
+    assert running.mute_row.get_sensitive()
+    running._render_audio()  # e.g. the device lists arrive before ListCalls
+    assert button.get_active(), "optimistic until the next ListCalls read"
+    client.take("list-calls")[1](CallsSnapshot.from_dict({
+        "state": "ready", "calls": [active], "audio": {**ready, "muted": True},
+    }))
+    client.take("audio-devices")
+    assert button.get_active() and button.get_tooltip_text() == "Unmute"
+    assert running.mute_row.get_title() == "Your microphone is muted for this call."
+    assert ("mute", True) not in client.names(), "showing the state sends nothing"
+
+    # A refused unmute: the toast, and the button shows the reported state again.
+    button.set_active(False)
+    client.take(("mute", False))[2]("No call microphone")
+    assert toasts == ["No call microphone"]
+    assert button.get_active() and running.mute_row.get_sensitive()
+    assert ("mute", True) not in client.names()
+    client.take("list-calls")[1](CallsSnapshot.from_dict({
+        "state": "ready", "calls": [active], "audio": {**ready, "muted": True},
+    }))
+    # The call ends: the row goes with it.
+    client.emit("calls-changed")
+    client.take("list-calls")[1](CallsSnapshot.from_dict({"state": "ready", "calls": []}))
+    assert running.mute_row.get_parent() is None
+    window.destroy()
+
+
+def _exercise_decline_message():
+    from blueferry.models import CallsSnapshot
+
+    window, client = _window()
+    running = window.calls.running
+    toasts = []
+    running._toast = toasts.append
+    ringing = {"call_id": "voicecall01", "state": "incoming", "number": "+41790000001"}
+    # Calls on, but a daemon without DeclineWithMessage: Answer and Decline only.
+    client.answer_status(CALLS_READY)
+    client.take("list-calls")[1](CallsSnapshot.from_dict({"state": "ready", "calls": [ringing]}))
+    assert [b.get_tooltip_text() for b in running.rows[0][3]] == ["Answer", "Decline"]
+    assert running.decline_menus == {}
+
+    client.answer_status({**CALLS_READY, "calls_quick_replies": ["<b>Busy</b>", "Later"]})
+    client.emit("calls-changed")
+    client.take("list-calls")[1](CallsSnapshot.from_dict({"state": "ready", "calls": [ringing]}))
+    buttons = running.rows[0][3]
+    assert [b.get_tooltip_text() for b in buttons] == [
+        "Answer", "Decline with message", "Decline",
+    ]
+    menu = running.decline_menus["voicecall01"]
+    assert [row.get_title() for row in menu.reply_rows] == ["<b>Busy</b>", "Later"]
+    assert all(row.get_use_markup() is False for row in menu.reply_rows)
+    assert menu.custom.get_title() == "Message to the caller"
+    menu.custom.set_text("z" * 1001)
+    assert menu.custom.get_text() == "z" * 1000
+    menu.custom.set_text("")
+    # A saved reply declines and sends it.
+    menu.reply_rows[0].emit("activated")
+    assert not buttons[0].get_sensitive() and not buttons[1].get_sensitive()
+    client.take(("decline-message", "voicecall01", "<b>Busy</b>"))[1](None)
+    assert toasts == ["Call declined and message sent."]
+    client.take("list-calls")[1](CallsSnapshot.from_dict({"state": "ready", "calls": [ringing]}))
+
+    # An own text: empty is refused, typing survives a re-render.
+    menu = running.decline_menus["voicecall01"]
+    assert not menu.send_button.get_sensitive()
+    menu.send_custom()
+    assert menu.error.get_visible() and menu.error.get_label() == "Type a message first."
+    assert not any(isinstance(n, tuple) and n[0] == "decline-message" for n in client.names())
+    menu.custom.set_text("On a train ")
+    assert menu.send_button.get_sensitive() and not menu.error.get_visible()
+    client.emit("calls-changed")
+    client.take("list-calls")[1](CallsSnapshot.from_dict({"state": "ready", "calls": [ringing]}))
+    client.emit("calls-changed")
+    client.take("list-calls")[1](CallsSnapshot.from_dict({"state": "ready", "calls": [
+        {**ringing, "contact_name": "Alice"}]}))
+    assert running.rows[0][0].get_title() == "Alice"
+    assert menu is running.decline_menus["voicecall01"]
+    assert menu.custom.get_text() == "On a train "
+    menu.custom.emit("entry-activated")
+    # Declined, but the message failed: the daemon's text is shown.
+    client.take(("decline-message", "voicecall01", "On a train"))[2](
+        "The call was declined, but the message could not be sent")
+    assert toasts[-1] == "The call was declined, but the message could not be sent"
+    client.take("list-calls")[1](CallsSnapshot.from_dict({"state": "ready", "calls": [
+        {**ringing, "state": "active"}]}))
+    assert running.decline_menus == {} and running._reply_drafts == {}
+    # Two ringing calls: each menu keeps its own draft.
+    second = {**ringing, "call_id": "voicecall02", "state": "waiting",
+              "number": "+41790000002"}
+    client.emit("calls-changed")
+    client.take("list-calls")[1](CallsSnapshot.from_dict({"state": "ready", "calls": [
+        ringing, second]}))
+    running.decline_menus["voicecall02"].custom.set_text("Second")
+    running.decline_menus["voicecall01"].custom.set_text("First")
+    client.emit("calls-changed")
+    client.take("list-calls")[1](CallsSnapshot.from_dict({"state": "ready", "calls": [
+        ringing, second]}))
+    assert running.decline_menus["voicecall01"].custom.get_text() == "First"
+    assert running.decline_menus["voicecall02"].custom.get_text() == "Second"
+    assert running._reply_drafts == {"voicecall01": "First", "voicecall02": "Second"}
+    client.emit("calls-changed")
+    client.take("list-calls")[1](CallsSnapshot.from_dict({"state": "ready", "calls": [second]}))
+    assert running._reply_drafts == {"voicecall02": "Second"}
+    client.emit("calls-changed")
+    client.take("list-calls")[1](CallsSnapshot.from_dict({"state": "ready", "calls": []}))
+    assert running._reply_drafts == {}
+    # No saved replies: only the own text.
+    client.answer_status({**CALLS_READY, "calls_quick_replies": []})
+    client.emit("calls-changed")
+    client.take("list-calls")[1](CallsSnapshot.from_dict({"state": "ready", "calls": [
+        {**ringing, "call_id": "voicecall02"}]}))
+    menu = running.decline_menus["voicecall02"]
+    assert menu.reply_rows == [] and menu.custom.get_text() == ""
+    # A caller without a number cannot get a message.
+    client.emit("calls-changed")
+    client.take("list-calls")[1](CallsSnapshot.from_dict({"state": "ready", "calls": [
+        {**ringing, "number": ""}]}))
+    assert running.decline_menus == {}
     window.destroy()
 
 
@@ -798,6 +1084,12 @@ def _exercise_recent_calls():
     client.take("list-calls")[1](CallsSnapshot.from_dict({"state": "ready", "calls": []}))
     assert all(call_back_sensitive())
     assert rows[0].has_css_class("error")
+    calls._calls_loaded(_entries()[-1:])
+    calls.missed_filter.set_active(True)
+    assert calls.show_all.get_visible()
+    calls.show_all.emit("clicked")
+    assert calls.all_filter.get_active() and len(_rows(calls.recent_list)) == 1
+    calls._calls_loaded(_entries())
     calls.missed_filter.set_active(True)
     assert [row.get_title() for row in _rows(calls.recent_list)] == ["<b>Anna</b> (2)"]
 
@@ -939,14 +1231,15 @@ def _exercise_volume():
     assert up.get_tooltip_text() == "Turn the iPhone volume up"
     assert down.get_tooltip_text() == (
         "The current iPhone player does not offer volume control")
-    # The buttons sit between the transport buttons and the hint.
+    # Keep the controls together and the setup hint in Quick Settings.
     order = []
     child = card.media_box.get_first_child()
     while child is not None:
         order.append(child)
         child = child.get_next_sibling()
     assert order.index(card.media_buttons["next"]) < order.index(down) < order.index(
-        level) < order.index(up) < order.index(card.media_hint)
+        level) < order.index(up)
+    assert card.media_hint.is_ancestor(card.quick_settings.get_popover())
     up.emit("clicked")
     client.take(("media-command", "volume-up"))[1](None)
     down.emit("clicked")  # not offered: nothing is sent
@@ -1015,9 +1308,14 @@ def _exercise_pins():
     client.take("notifications")[1]({
         "enabled": True, "content": True, "pins_max": 20, "notifications": _pin_records(),
     })
+    page.pinned_filter.set_active(True)
+    assert [row.get_title() for row in _rows(page.list)] == ["Mail"]
+    page.all_filter.set_active(True)
     mail, chat, old = _rows(page.list)
     # Pinned and removed on the iPhone: marked, dimmed, Unpin offered.
     assert mail.has_css_class("dim-label")
+    mail.emit("activated")
+    assert mail.get_subtitle_lines() == 0
     assert mail.get_subtitle() == "Invoice\nRemoved on iPhone"
     [unpin] = _pin_buttons(mail)
     assert unpin.get_tooltip_text() == pins.UNPIN_TOOLTIP and unpin.has_css_class("accent")
@@ -1214,7 +1512,9 @@ def _exercise_contacts():
                                         "query": "ad"})
     assert page.list_stack.get_visible_child_name() == "placeholder"
     assert page.list_placeholder.get_title() == "No Matching Contacts"
-    page.search_entry.set_text("")
+    assert page.clear_search.get_visible()
+    page.clear_search.emit("clicked")
+    assert page.search_entry.get_text() == ""
     runner.fire_timers()
     client.take(("cards", 0, ""))[1](_cards_page())
 
@@ -1497,6 +1797,32 @@ def _exercise_search():
     _settle()
     assert messages._focused_handle == "" and messages._focus_pending is False
 
+    messages._entry.set_text("a reply for t2")
+    messages._filter.set_text("  T1  H9  4179 ")
+    messages._filter.emit("search-changed")
+    messages._refresh_avatars()
+    assert messages._state.selected_key == "t2"
+    assert messages._entry.get_text() == "a reply for t2"
+    messages._filter.emit("activate")
+    assert messages._state.selected_key == "t1"
+    assert not messages._entry.get_text()
+    messages._filter.set_text("no results")
+    messages._filter.emit("activate")
+    assert messages._state.selected_key == "t1"
+    messages._no_matches.get_child().emit("clicked")
+    assert not messages._filter.get_text()
+    messages._filter.set_text("t1")
+    messages._filter.emit("stop-search")
+    assert not messages._filter.get_text()
+    messages.open_thread("t2")
+    assert messages._entry.get_text() == "a reply for t2"
+
+    messages._filter.grab_focus()
+    window.open_message("h2")
+    _settle()
+    assert window.get_focus() is messages._entry._view
+    assert messages._entry.get_text() == "a reply for t2"
+
     window.open_search_target({"kind": "contact", "contact_id": "c1"})
     _settle()
     assert window.stack.get_visible_child_name() == "contacts"
@@ -1546,6 +1872,11 @@ if __name__ == "__main__":
         "dial-pad": _exercise_dial_pad,
         "running-calls": _exercise_running_calls,
         "call-tones": _exercise_call_tones,
+        "call-audio": _exercise_call_audio,
+        "call-mute": _exercise_call_mute,
+        "decline-message": _exercise_decline_message,
+
+
         "keypad-tones": _exercise_keypad_tones,
         "quick-settings": _exercise_quick_settings,
         "recent-calls": _exercise_recent_calls,

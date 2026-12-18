@@ -9,13 +9,15 @@ Text {
   readonly property var latestMessage: thread.messages.length
     ? thread.messages[thread.messages.length - 1] : null
 
-  text: latestMessage
-    ? (latestMessage.outgoing ? "You: " : "") + latestMessage.body
-    : "No messages"
+  text: {
+    if (!latestMessage) return "No messages"
+    const sender = latestMessage.outgoing ? "You" : (thread.is_group ? latestMessage.sender : "")
+    return ((sender ? sender + ": " : "") + latestMessage.body).replace(/\s+/g, " ").trim()
+  }
   textFormat: Text.PlainText
-  color: ferryTheme.muted
+  color: Qt.alpha(ferryTheme.windowText, 0.76)
   font.family: ferryTheme.fontFamily
-  font.pixelSize: ferryTheme.captionSize
+  font.pixelSize: ferryTheme.bodySmallSize
   wrapMode: Text.NoWrap
   maximumLineCount: 1
   elide: Text.ElideRight

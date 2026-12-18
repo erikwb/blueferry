@@ -53,10 +53,11 @@ def _plain(value: object) -> str:
 
 def contact_row_text(row: Mapping[str, Any]) -> Text:
     """One ``list_rows`` row: name and, dimmed, organization and first number."""
-    text = Text(_plain(row.get("title")), style="bold")
+    text = Text()
+    text.append(_plain(row.get("title")), style="bold #f1f5f9")
     subtitle = _plain(row.get("subtitle"))
     if subtitle:
-        text.append(f"  {subtitle}", style="dim")
+        text.append(f"\n{subtitle}", style="#94a3b8")
     return text
 
 
@@ -64,8 +65,9 @@ def detail_row_text(row: Mapping[str, Any]) -> Text:
     """One ``detail_sections`` row: label, then the value (addresses span lines)."""
     label = _plain(row.get("label"))
     lines = _plain(row.get("value")).split("\n")
-    text = Text(f"{label}  ", style="#7dd3fc")
-    text.append(lines[0])
+    text = Text()
+    text.append(f"{label}  ", style="#94a3b8")
+    text.append(lines[0], style="#f1f5f9")
     indent = " " * (len(label) + 2)
     for line in lines[1:]:
         text.append(f"\n{indent}{line}")
@@ -161,9 +163,9 @@ class ContactsScreen(ModalScreen[ContactsResult]):
                     yield ListView(id="contacts-detail")
             with Horizontal(classes="dialog-actions"):
                 yield Button(_("Call  c"), id="contacts-call")
-                yield Button(_("Send a Message  m"), id="contacts-message")
+                yield Button(_("Message  m"), variant="primary", id="contacts-message")
                 yield Button(_("Copy  y"), id="contacts-copy")
-                yield Button(_("Close"), variant="primary", id="contacts-close")
+                yield Button(_("Close"), id="contacts-close")
 
     def on_mount(self) -> None:
         self._shown = True
@@ -346,6 +348,8 @@ class ContactsScreen(ModalScreen[ContactsResult]):
         index = details.index if keep_index else None
         await details.clear()
         loaded = card["open"] and bool(card["title"]) and not card["stale"]
+        title.display = loaded
+        subtitle.display = loaded and bool(card["subtitle"])
         if not loaded:
             title.update("")
             subtitle.update("")
@@ -359,7 +363,7 @@ class ContactsScreen(ModalScreen[ContactsResult]):
             self._render_buttons()
             return
         title.update(Text(_plain(card["title"]), style="bold"))
-        subtitle.update(Text(_plain(card["subtitle"]), style="dim"))
+        subtitle.update(Text(_plain(card["subtitle"])))
         items: list[ListItem] = []
         for section in card["sections"]:
             items.append(SectionItem(section["title"]))

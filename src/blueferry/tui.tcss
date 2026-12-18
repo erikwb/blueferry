@@ -36,7 +36,7 @@ Screen {
 #release {
     width: 24;
     text-align: right;
-    color: #64748b;
+    color: #94a3b8;
 }
 
 #service-strip {
@@ -77,33 +77,36 @@ Screen {
 }
 
 #sidebar {
-    width: 35;
+    width: 39;
     min-width: 28;
     background: #0f1729;
     border-right: solid #243656;
 }
 
 #sidebar:focus-within {
-    border-right: heavy #38bdf8;
+    border-right: solid #38bdf8;
 }
 
 #sidebar-heading {
-    height: 4;
-    padding: 1 1 0 2;
+    height: 3;
+    padding: 0 1 0 2;
     align-vertical: middle;
 }
 
 #sidebar-title {
+    height: 3;
+    content-align: left middle;
     width: 1fr;
     color: #f8fafc;
     text-style: bold;
 }
 
 #new-message {
+    content-align: center middle;
     width: 5;
-    height: 3;
+    height: 1;
+    margin-top: 1;
     min-width: 5;
-    margin-top: -1;
     border: none;
     background: #1d4ed8;
     color: #eff6ff;
@@ -135,8 +138,8 @@ Screen {
 }
 
 ConversationItem {
-    height: 6;
-    padding: 1;
+    height: 4;
+    padding: 1 1 0 1;
     border-left: solid transparent;
     background: #0f1729;
     color: #cbd5e1;
@@ -171,7 +174,7 @@ ConversationItem.-highlight .avatar {
 
 .thread-copy {
     width: 1fr;
-    height: 4;
+    height: 3;
 }
 
 .thread-heading {
@@ -187,9 +190,11 @@ ConversationItem.-highlight .avatar {
 }
 
 .thread-time {
-    width: 11;
+    width: auto;
+    max-width: 50%;
+    margin-left: 1;
     height: 1;
-    color: #64748b;
+    color: #94a3b8;
 }
 
 .thread-preview {
@@ -200,7 +205,7 @@ ConversationItem.-highlight .avatar {
 
 .thread-detail {
     height: 1;
-    color: #52627b;
+    color: #94a3b8;
     text-style: italic;
 }
 
@@ -235,7 +240,7 @@ ConversationItem.-highlight .avatar {
 
 #conversation-title-wrap {
     width: 1fr;
-    height: 3;
+    height: 2;
 }
 
 #conversation-title {
@@ -246,8 +251,7 @@ ConversationItem.-highlight .avatar {
 
 #conversation-subtitle {
     height: 1;
-    margin-top: 1;
-    color: #64748b;
+    color: #94a3b8;
     text-overflow: ellipsis;
 }
 
@@ -270,32 +274,46 @@ ConversationItem.-highlight .avatar {
 
 #message-timeline {
     height: 1fr;
+    scrollbar-gutter: stable;
     padding: 1 2;
     background: #0a0f1d;
     scrollbar-color: #263c5b;
     scrollbar-color-hover: #38bdf8;
 }
 
+/* An anchored timeline needs at least a viewport of content to keep
+   short conversations at the top. */
+#message-rows {
+    height: auto;
+    min-height: 100%;
+}
+
+#thread-list-empty {
+    display: none;
+    height: auto;
+    color: #94a3b8;
+    padding: 1 2;
+}
+
 #empty-conversation {
     width: 1fr;
     height: 1fr;
     content-align: center middle;
-    color: #52627b;
-    text-style: italic;
+    color: #94a3b8;
 }
 
 .date-separator {
+    text-align: center;
     width: 1fr;
-    height: 3;
-    padding-top: 1;
-    color: #52627b;
+    height: 2;
+    color: #94a3b8;
     text-style: bold;
 }
 
 .message-row {
     width: 1fr;
     height: auto;
-    min-height: 4;
+    min-height: 2;
     margin-bottom: 1;
 }
 
@@ -309,25 +327,24 @@ ConversationItem.-highlight .avatar {
 
 .message-bubble {
     width: auto;
-    max-width: 80%;
+    max-width: 85%;
     height: auto;
-    padding: 1 2;
+    padding: 0 2;
 }
 
 .message-bubble.incoming {
     background: #18243a;
-    border-left: solid #334a6a;
 }
 
 .message-bubble.outgoing {
-    background: #123c66;
-    border-right: solid #38bdf8;
+    background: #194879;
 }
 
 .message-meta {
+    max-width: 100%;
+    text-overflow: ellipsis;
     width: auto;
     height: 1;
-    margin-bottom: 1;
     color: #7dd3fc;
     text-style: bold;
 }
@@ -337,6 +354,7 @@ ConversationItem.-highlight .avatar {
 }
 
 .message-body {
+    max-width: 100%;
     width: auto;
     height: auto;
     color: #e5edf8;
@@ -344,9 +362,9 @@ ConversationItem.-highlight .avatar {
 
 #composer-wrap {
     height: auto;
-    min-height: 8;
+    min-height: 6;
     max-height: 12;
-    padding: 1 2 0 2;
+    padding: 0 2;
     background: #10192b;
     border-top: solid #233551;
 }
@@ -357,7 +375,7 @@ ConversationItem.-highlight .avatar {
 
 #composer {
     height: auto;
-    min-height: 4;
+    min-height: 3;
     max-height: 8;
     background: #151f35;
     border: tall #2a3d5c;
@@ -376,13 +394,13 @@ ConversationItem.-highlight .avatar {
 
 #send-hint {
     width: 1fr;
-    color: #64748b;
+    color: #94a3b8;
 }
 
 #character-count {
-    width: 13;
+    width: 12;
     text-align: right;
-    color: #64748b;
+    color: #94a3b8;
 }
 
 #character-count.over-limit {
@@ -393,8 +411,8 @@ ConversationItem.-highlight .avatar {
 #send-reply {
     width: 13;
     min-width: 13;
-    height: 3;
-    margin: -1 0 0 2;
+    height: 1;
+    margin: 0 0 0 2;
     border: none;
     background: #1d4ed8;
     color: #eff6ff;
@@ -520,7 +538,10 @@ ModalScreen {
 }
 
 #calls-dialog {
-    width: 90;
+    width: 76;
+    max-width: 98%;
+    /* A ringing call next to a running one shows every row at once. */
+    overflow-y: auto;
 }
 
 #calls-dialog .dialog-actions Button {
@@ -529,6 +550,7 @@ ModalScreen {
 
 #options-dialog {
     width: 96;
+    max-width: 98%;
     height: 90%;
 }
 
@@ -548,6 +570,24 @@ ModalScreen {
 .options-group {
     height: auto;
     margin-bottom: 1;
+}
+
+#options-reconnect-row {
+    background: #172b49;
+    padding: 0 1;
+}
+
+#options-reconnect-hint {
+    min-height: 3;
+    content-align-vertical: middle;
+}
+
+#options-reconnect-row.attention {
+    background: #403313;
+}
+
+#options-reconnect-row.attention .options-action-text {
+    color: #fde68a;
 }
 
 .options-section {
@@ -690,12 +730,27 @@ ModalScreen {
 }
 
 #workspace.narrow #message-timeline {
-    padding: 1;
+    padding: 0 1;
 }
 
 #workspace.narrow #composer-wrap {
-    padding-left: 1;
-    padding-right: 1;
+    min-height: 5;
+    padding: 0 1;
+}
+
+#workspace.narrow #composer-meta {
+    height: 1;
+    padding: 0;
+}
+
+#workspace.narrow #send-reply {
+    height: 1;
+    margin-top: 0;
+}
+
+#workspace.narrow #send-hint {
+    height: 1;
+    text-overflow: ellipsis;
 }
 
 #workspace.narrow .message-bubble {
@@ -745,6 +800,19 @@ ModalScreen {
 #recent-calls-body {
     height: auto;
     max-height: 24;
+}
+
+#calls-list {
+    min-height: 1;
+    padding: 0;
+    background: transparent;
+    color: #94a3b8;
+}
+
+#calls-list.in-call {
+    border-left: thick #38bdf8;
+    background: #172b49;
+    padding: 1 2;
 }
 
 #calls-state {
@@ -861,6 +929,53 @@ ModalScreen {
     color: #cbd5e1;
 }
 
+#calls-reply-row, #calls-mute-row {
+    height: auto;
+}
+
+#calls-mute-hint {
+    width: 1fr;
+    height: 3;
+    padding: 0 1;
+    content-align-vertical: middle;
+    color: #cbd5e1;
+}
+
+#calls-reply-dialog {
+    width: 72;
+}
+
+#calls-reply-choices {
+    height: auto;
+    max-height: 8;
+    background: #151f35;
+}
+
+#calls-reply-text {
+    height: 3;
+}
+
+#calls-reply-error {
+    height: auto;
+    color: #fca5a5;
+}
+
+#options-replies {
+    height: auto;
+    max-height: 7;
+    margin-top: 1;
+    background: #151f35;
+}
+
+#options-reply-text {
+    height: 3;
+    margin-top: 1;
+}
+
+#options-reply-actions Button {
+    margin-right: 1;
+}
+
 #notifications-list {
     height: 1fr;
     background: #0d1425;
@@ -868,7 +983,7 @@ ModalScreen {
 
 .notifications-row {
     height: auto;
-    padding-bottom: 1;
+    padding: 0 2 1 2;
 }
 
 .notifications-row.-dimmed {
@@ -882,11 +997,21 @@ ModalScreen {
 
 #contacts-dialog {
     width: 110;
+    max-width: 98%;
+    max-height: 95%;
     height: 90%;
 }
 
 #contacts-dialog .dialog-actions Button {
     min-width: 8;
+}
+
+#contacts-count {
+    padding: 0 1;
+    min-height: 1;
+    color: #94a3b8;
+    background: transparent;
+    margin-bottom: 1;
 }
 
 #contacts-body {
@@ -912,11 +1037,30 @@ ModalScreen {
 
 #contacts-detail-title {
     height: auto;
+    padding: 1 2;
+    color: #f1f5f9;
+    background: #172b49;
 }
 
 #contacts-detail-subtitle {
     height: auto;
-    padding-bottom: 1;
+    padding: 0 2 1 2;
+    color: #bae6fd;
+    background: #172b49;
+}
+
+#contacts-dialog .contacts-section {
+    padding: 1 2 0 2;
+    height: auto;
+}
+
+#contacts-list .contacts-row {
+    padding: 0 1;
+    margin-bottom: 1;
+}
+
+#contacts-detail .contacts-detail-row {
+    padding: 0 2;
 }
 
 .contacts-row,

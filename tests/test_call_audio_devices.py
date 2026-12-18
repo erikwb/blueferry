@@ -15,7 +15,9 @@ from blueferry.calls.audio_devices import (
     ORIGIN_SETTINGS,
     ORIGIN_SYSTEM,
     OUTPUT,
+    PHONE_AFTER_SEC,
     STATE_IDLE,
+    STATE_PHONE,
     STATE_READY,
     STATE_UNAVAILABLE,
     STATE_WAITING,
@@ -182,13 +184,14 @@ class Loop:
         return [delay for delay, _callback in self.timers.values()]
 
 
-def _router(settings=None, pipewire=None, loop=None):
+def _router(settings=None, pipewire=None, loop=None, clock=None):
     loop = loop or Loop()
     pipewire = pipewire or FakePipeWire()
     changes: list[int] = []
     router = CallAudioRouter(
         settings=settings or Settings(), mac=MAC, submit=loop.submit, run=pipewire,
         schedule=loop.schedule, cancel=loop.cancel, on_changed=lambda: changes.append(1),
+        clock=clock or (lambda: 0.0),
     )
     return router, pipewire, loop, changes
 
@@ -523,6 +526,121 @@ def test_a_call_answered_late_is_checked_every_second_again() -> None:
     assert pipewire.commands[-1][3:6] == ["103", "target.object", "62"]
 
 
+def test_answered_on_the_iphone_the_sound_is_reported_there(caplog) -> None:
+    now = [0.0]
+    pipewire = FakePipeWire(_dump(call=False))
+    router, pipewire, loop, changes = _router(pipewire=pipewire, clock=lambda: now[0])
+    router.calls_changed(True)  # ringing
+    now[0] = 30.0
+    loop.fire()
+    assert router.call_audio()["state"] == STATE_WAITING  # ringing never counts
+
+    router.calls_changed(True, active=True)  # answered on the iPhone
+    now[0] = 30.0 + PHONE_AFTER_SEC - 1
+    loop.fire()
+    assert router.call_audio()["state"] == STATE_WAITING  # SCO may still come
+
+    changes.clear()
+    caplog.set_level("INFO", logger="blueferry.calls.audio_devices")
+    now[0] = 30.0 + PHONE_AFTER_SEC
+    loop.fire()
+    assert router.call_audio()["state"] == STATE_PHONE and changes
+    loop.fire()
+    phone_lines = [r for r in caplog.records if "call audio streams" in r.getMessage()]
+    assert len(phone_lines) == 1 and phone_lines[0].levelname == "INFO"
+
+    # Moved here with the iPhone's audio menu: the streams appear.
+    pipewire.dump = _dump()
+    while loop.timers and router.call_audio()["state"] != STATE_READY:
+        loop.fire()
+    assert router.call_audio()["state"] == STATE_READY
+
+
+def test_answered_here_without_call_audio_is_a_warning(caplog) -> None:
+    now = [0.0]
+    router, _pipewire, loop, _changes = _router(
+        pipewire=FakePipeWire(_dump(call=False)), clock=lambda: now[0],
+    )
+    router.calls_changed(True)
+    router.calls_changed(True, active=True, answered_here=True)
+    now[0] = PHONE_AFTER_SEC
+    loop.fire()
+    assert router.call_audio()["state"] == STATE_PHONE
+    warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warnings) == 1 and "answered on this computer" in warnings[0].getMessage()
+
+
+def test_answered_here_with_call_audio_that_ends_later_is_not_that_warning(caplog) -> None:
+    # Seen on hardware: answered here, sound here for some seconds, then the
+    # link closed. The warning said the iPhone had opened no link at all.
+    now = [0.0]
+    pipewire = FakePipeWire(_dump())
+    router, pipewire, loop, _changes = _router(pipewire=pipewire, clock=lambda: now[0])
+    caplog.set_level("INFO", logger="blueferry.calls.audio_devices")
+    router.calls_changed(True)
+    router.calls_changed(True, active=True, answered_here=True)
+    loop.fire()
+    assert router.call_audio()["state"] == STATE_READY
+    pipewire.dump = _dump(call=False)
+    now[0] = PHONE_AFTER_SEC + 1
+    loop.fire()
+    assert router.call_audio()["state"] == STATE_PHONE
+    assert not [r for r in caplog.records if r.levelname == "WARNING"]
+    lines = [r.getMessage() for r in caplog.records if "call audio streams" in r.getMessage()]
+    assert lines == ["PipeWire no longer shows local call audio streams"]
+
+
+def test_another_call_becoming_active_waits_and_logs_again(caplog) -> None:
+    now = [0.0]
+    router, _pipewire, loop, _changes = _router(
+        pipewire=FakePipeWire(_dump(call=False)), clock=lambda: now[0],
+    )
+    caplog.set_level("INFO", logger="blueferry.calls.audio_devices")
+    router.calls_changed(True, active=True, call_id="voicecall01")
+    now[0] = PHONE_AFTER_SEC
+    loop.fire()
+    assert router.call_audio()["state"] == STATE_PHONE
+
+    # The calls are swapped: the second one, answered here, is active now.
+    router.calls_changed(True, active=True, answered_here=True, call_id="voicecall02")
+    loop.fire()
+    assert router.call_audio()["state"] == STATE_WAITING
+    # The same call reported again keeps its wait.
+    now[0] = 2 * PHONE_AFTER_SEC - 1
+    router.calls_changed(True, active=True, answered_here=True, call_id="voicecall02")
+    loop.fire()
+    assert router.call_audio()["state"] == STATE_WAITING
+    now[0] = 2 * PHONE_AFTER_SEC
+    loop.fire()
+    assert router.call_audio()["state"] == STATE_PHONE
+    lines = [r.levelname for r in caplog.records if "call audio streams" in r.getMessage()]
+    assert lines == ["INFO", "WARNING"]
+
+
+def test_call_audio_on_hold_or_streams_back_is_not_reported_on_the_phone() -> None:
+    now = [0.0]
+    pipewire = FakePipeWire(_dump(call=False))
+    router, pipewire, loop, _changes = _router(pipewire=pipewire, clock=lambda: now[0])
+    router.calls_changed(True, active=True)
+    now[0] = 100.0
+    router.calls_changed(True, active=False)  # held: no audio expected
+    loop.fire()
+    assert router.call_audio()["state"] == STATE_WAITING
+    router.calls_changed(True, active=True)  # resumed: the grace starts again
+    loop.fire()
+    assert router.call_audio()["state"] == STATE_WAITING
+    # The hint also applies if local streams disappear during the call.
+    pipewire.dump = _dump()
+    loop.fire()
+    assert router.call_audio()["state"] == STATE_READY
+    pipewire.dump = _dump(call=False)
+    now[0] = 100.0 + PHONE_AFTER_SEC
+    loop.fire()
+    assert router.call_audio()["state"] == STATE_PHONE
+    router.calls_changed(False)
+    assert router.call_audio()["state"] == STATE_IDLE
+
+
 def test_a_recycled_node_id_is_never_written() -> None:
     pipewire = FakePipeWire()
     # Between the dump and the write, ID 103 went to another node.
@@ -581,3 +699,230 @@ def test_switching_calls_off_releases_the_remembered_targets() -> None:
     pipewire.dump = _dump(call=False)
     router.release()
     assert pipewire.commands == []
+
+
+# ---- muting the call microphone ---------------------------------------------
+
+MIC_STREAM = 104
+
+
+def _mic(muted=None, *, serial=1104, node_id=MIC_STREAM, **kwargs):
+    """A call dump whose microphone stream reports ``mute`` in its Props."""
+    objects = json.loads(_dump(**kwargs))
+    for item in objects:
+        if item.get("id") == MIC_STREAM and item.get("type") == audio_devices.NODE_TYPE:
+            item["id"] = node_id
+            item["info"]["props"]["object.serial"] = serial
+            if muted is not None:
+                # Real dumps list several Props entries; only one has "mute".
+                item["info"]["params"] = {"Props": [{"volume": 1.0}, {"mute": muted}]}
+    return json.dumps(objects)
+
+
+def _mute_commands(pipewire):
+    return [argv for argv in pipewire.commands if argv[0] == "pw-cli"]
+
+
+def test_parsing_reads_the_stream_mute_from_its_props() -> None:
+    graph = parse_dump(_mic(True))
+
+    assert graph.nodes[MIC_STREAM].muted is True
+    assert graph.nodes[103].muted is None
+    broken = json.loads(_dump())
+    broken[-3]["info"]["params"] = {"Props": "nonsense"}
+    assert all(node.muted is None for node in parse_dump(json.dumps(broken)).nodes.values())
+
+
+def test_mute_write_targets_only_the_call_microphone_stream() -> None:
+    write, serial = audio_devices.mute_write(parse_dump(_mic(False)), MAC, True, None)
+
+    assert serial == 1104
+    assert write.argv == ["pw-cli", "set-param", "104", "Props", "{ mute: true }"]
+    # Nothing to do: already in line, already settled, or no call stream.
+    assert audio_devices.mute_write(parse_dump(_mic(True)), MAC, True, None) == (None, 1104)
+    assert audio_devices.mute_write(parse_dump(_mic(False)), MAC, True, 1104) == (None, 1104)
+    assert audio_devices.mute_write(parse_dump(_dump(call=False)), MAC, True, None) == (None, None)
+    # A stream without Props counts as unmuted.
+    assert audio_devices.mute_write(parse_dump(_mic(None)), MAC, False, None) == (None, 1104)
+
+
+def test_muting_needs_a_call_and_a_boolean() -> None:
+    router, pipewire, _loop, _changes = _router()
+
+    with pytest.raises(NotReadyError):
+        router.set_muted(True)
+    router.calls_changed(True)
+    with pytest.raises(InvalidArgumentsError):
+        router.set_muted("yes")
+    assert _mute_commands(pipewire) == []
+
+
+def test_muting_writes_the_stream_after_checking_its_id() -> None:
+    router, pipewire, _loop, changes = _router(pipewire=FakePipeWire(_mic(False)))
+    router.calls_changed(True)
+    changes.clear()
+
+    router.set_muted(True)
+
+    assert _mute_commands(pipewire) == [
+        ["pw-cli", "set-param", "104", "Props", "{ mute: true }"],
+    ]
+    assert MIC_STREAM in pipewire.verified
+    assert router.call_audio()["muted"] is True and router.muted
+    assert changes  # the call view hears about it
+    # Settled: a later check does not write again, even if a mixer unmuted it.
+    pipewire.dump = _mic(False)
+    router._recheck()
+    assert len(_mute_commands(pipewire)) == 1
+
+
+def test_a_recycled_stream_id_is_never_muted() -> None:
+    pipewire = FakePipeWire(_mic(False))
+    router, pipewire, _loop, _changes = _router(pipewire=pipewire)
+    router.calls_changed(True)
+    pipewire.verify_dump = _mic(False, serial=4242)
+
+    router.set_muted(True)
+
+    assert _mute_commands(pipewire) == []
+
+
+def test_a_new_call_stream_gets_the_mute_again() -> None:
+    pipewire = FakePipeWire(_mic(False))
+    router, pipewire, _loop, _changes = _router(pipewire=pipewire)
+    router.calls_changed(True)
+    router.set_muted(True)
+
+    # The SCO link came back: a new stream with a new ID and serial.
+    pipewire.dump = _mic(False, serial=2104, node_id=204)
+    router._recheck()
+
+    assert _mute_commands(pipewire)[-1] == ["pw-cli", "set-param", "204", "Props", "{ mute: true }"]
+
+
+def test_the_mute_ends_with_the_call() -> None:
+    pipewire = FakePipeWire(_mic(False))
+    router, pipewire, _loop, _changes = _router(pipewire=pipewire)
+    router.calls_changed(True)
+    router.set_muted(True)
+    pipewire.dump = _mic(True)
+
+    router.calls_changed(False)
+
+    assert _mute_commands(pipewire)[-1] == ["pw-cli", "set-param", "104", "Props", "{ mute: false }"]
+    assert router.call_audio()["muted"] is False
+    with pytest.raises(NotReadyError):
+        router.set_muted(True)
+
+
+def test_a_mute_wireplumber_restored_is_lifted_on_the_next_call() -> None:
+    router, pipewire, _loop, _changes = _router(pipewire=FakePipeWire(_mic(True)))
+
+    router.calls_changed(True)
+
+    assert _mute_commands(pipewire) == [
+        ["pw-cli", "set-param", "104", "Props", "{ mute: false }"],
+    ]
+    assert router.call_audio()["muted"] is False
+
+
+def test_an_unmuted_call_end_runs_nothing() -> None:
+    router, pipewire, _loop, _changes = _router(pipewire=FakePipeWire(_mic(False)))
+    router.calls_changed(True)
+
+    router.calls_changed(False)
+
+    assert _mute_commands(pipewire) == []
+
+
+def test_a_toggle_during_a_check_leaves_the_stream_unsettled() -> None:
+    loop = Loop()
+    pipewire = FakePipeWire(_mic(False))
+    router, pipewire, loop, _changes = _router(pipewire=pipewire, loop=loop)
+    router.calls_changed(True)
+    loop.defer = True
+    router.set_muted(True)
+    router.set_muted(False)  # queued behind the running check
+    pipewire.dump = _mic(True)
+    while loop.deferred:
+        loop.deferred.pop(0)()
+
+    # The second toggle is applied, not lost to the first check's result.
+    assert _mute_commands(pipewire)[-1][-1] == "{ mute: false }"
+    assert router.call_audio()["muted"] is False
+
+
+def test_switching_calls_off_lifts_the_mute_too() -> None:
+    pipewire = FakePipeWire(_mic(False, targets={103: "62"}))
+    router, pipewire, _loop, _changes = _router(pipewire=pipewire)
+    router.calls_changed(True)
+    router.set_muted(True)
+    pipewire.dump = _mic(True, targets={103: "62"})
+
+    router.release()
+    router.calls_changed(False)
+
+    assert _mute_commands(pipewire).count(
+        ["pw-cli", "set-param", "104", "Props", "{ mute: false }"]
+    ) == 1
+
+
+def test_muting_needs_the_call_audio_and_working_tools() -> None:
+    router, pipewire, _loop, _changes = _router(pipewire=FakePipeWire(_dump(call=False)))
+    router.calls_changed(True)
+    with pytest.raises(NotReadyError, match="not there yet"):
+        router.set_muted(True)
+
+    broken, pipewire, _loop, _changes = _router(pipewire=FakePipeWire(_mic(False)))
+    pipewire.missing = True
+    broken.calls_changed(True)
+    with pytest.raises(NotReadyError, match="pw-cli"):
+        broken.set_muted(True)
+    assert _mute_commands(pipewire) == []
+
+
+def test_reported_mute_follows_pipewire_not_the_request() -> None:
+    pipewire = FakePipeWire(_mic(False))
+    router, pipewire, _loop, changes = _router(pipewire=pipewire)
+    router.calls_changed(True)
+    router.set_muted(True)
+    assert router.call_audio()["muted"] is True
+
+    # Unmuted by hand in a mixer: the call view says so.
+    pipewire.dump = _mic(False)
+    changes.clear()
+    router._recheck()
+    assert router.call_audio()["muted"] is False and changes
+
+    # Explicitly muting again must work even though the last request was on.
+    router.set_muted(True)
+    assert router.call_audio()["muted"] is True
+    assert len(_mute_commands(pipewire)) == 2
+
+
+def test_a_failed_mute_write_is_undone_and_announced() -> None:
+    pipewire = FakePipeWire(_mic(False))
+    router, pipewire, _loop, changes = _router(pipewire=pipewire)
+    router.calls_changed(True)
+    pipewire.metadata_error = True
+    changes.clear()
+
+    router.set_muted(True)
+
+    assert router.call_audio()["muted"] is False and router.muted is False
+    assert changes  # CallsChanged tells the clients
+    pipewire.metadata_error = False
+    router._recheck()
+    assert _mute_commands(pipewire) == []  # no retry loop
+
+
+def test_rejected_release_keeps_the_call_end_unmute() -> None:
+    router, pipewire, loop, _changes = _router(pipewire=FakePipeWire(_mic(False)))
+    router.calls_changed(True)
+    router.set_muted(True)
+    pipewire.dump = _mic(True)
+    loop.full = True
+    router.release()
+    loop.full = False
+    router.calls_changed(False)
+    assert _mute_commands(pipewire)[-1][-1] == "{ mute: false }"

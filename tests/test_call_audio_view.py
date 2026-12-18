@@ -79,6 +79,17 @@ def test_call_view_explains_waiting_missing_and_unavailable() -> None:
     assert "Could not read" in unavailable["hint"]
 
 
+def test_call_view_explains_missing_local_audio_without_guessing_the_route() -> None:
+    phone = view.call_audio({"state": "phone", "output": {"missing": True}})
+
+    assert phone["supported"] and phone["state"] == "phone"
+    assert [row["text"] for row in phone["rows"]] == ["No local audio", "No local audio"]
+    # Where to move it wins over a missing chosen device.
+    assert phone["hint"] == view.phone_hint()
+    assert phone["hint"].startswith("No call audio detected here.")
+    assert "choose this computer under Audio" in phone["hint"]
+
+
 def test_settings_view_has_one_row_per_direction() -> None:
     result = view.settings_view({"calls_audio_output": "alsa_output.builtin"}, DEVICES)
 
@@ -99,3 +110,24 @@ def test_call_view_offers_the_switch_options() -> None:
     assert result["rows"][0]["index"] == 1
     assert result["rows"][1]["options"][0]["value"] == ""
     assert view.call_view(None, DEVICES)["rows"] == []
+
+
+def test_mute_button_names_the_action_and_needs_a_new_daemon() -> None:
+    assert view.call_audio(None)["mute"]["supported"] is False
+    assert view.call_audio({"state": "ready"})["mute"]["supported"] is False
+
+    muted = view.call_audio({"state": "ready", "muted": True})["mute"]
+    unmuted = view.mute(CallAudio(state="waiting", muted=False))
+
+    assert muted == {
+        "supported": True, "available": False, "muted": True, "label": "Unmute",
+        "hint": "Your microphone is muted for this call.",
+    }
+    assert unmuted["label"] == "Mute" and not unmuted["muted"]
+    assert "this call only" in unmuted["hint"]
+    assert unmuted["available"] is False  # no call audio yet
+    ready = view.mute({"state": "ready", "muted": False, "input": {"stream": True}})
+    assert ready["available"] is True
+    assert view.mute({"state": "ready", "muted": False, "input": {}})["available"] is False
+    assert view.mute_failure_text(" Call audio is not ready ") == "Call audio is not ready"
+    assert view.mute_failure_text("") == "Could not change the microphone for this call."

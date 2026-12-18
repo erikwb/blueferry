@@ -58,7 +58,7 @@ All paths are relative to `src/blueferry/` unless noted.
 | `bus.py` | Lazy D-Bus connections and GLib integration, including the OBEX worker's private bus. |
 | `limits.py` | Central safety and resource limits. |
 | `errors.py` | Application error hierarchy shared across transport and presentation. |
-| `commands.py` | The only path for running external commands (argv, absolute paths, normalized failures). |
+| `commands.py` | The only path for running external commands (argv, absolute paths, normalized failures); `run_bounded` kills a tool whose output passes a size limit, for tools that print device data. |
 | `service_manager.py` | Detects the init system; maps backend start/restart/stop onto `systemctl --user`, `rc-service --user`, or D-Bus activation plus bus-verified SIGTERM. |
 | `config.py` | Environment-backed configuration (`local.env`) and private runtime paths. |
 | `private_files.py` | Race-resistant owner-only reads and atomic writes for small files. |
@@ -71,8 +71,9 @@ All paths are relative to `src/blueferry/` unless noted.
 | `gio_dbus.py` | `GioBus`: a two-method seam (typed asynchronous `call`, `subscribe`) over a `Gio.DBusConnection`, with dbus-python-compatible error names; used by `phone_audio_route.py` and `cover_art.py`. |
 | `notification_apps_view.py`, `cli_notifications.py` | Toolkit-free rows, hints and index toggles for the muted-apps list (`Messages1.ListNotificationApps`); `blueferry notifications apps/mute/unmute`. |
 | `phone_audio_view.py` | Toolkit-free wording of the PC/iPhone sound switch for every client. |
+| `usb_charging_view.py` | Toolkit-free wording of the USB charging switch, its missing-tools note and the charging word (`models.charging_text`) for every client; the Qt controller (`usbCharging`) and the Quickshell bridge (`usb_charging_view`) hand it to QML. |
 | `media_volume_view.py` | Toolkit-free iPhone volume up/down buttons and level label (from `GetNowPlaying`) for every client and `blueferry media volume`. |
-| `features.py` | The `local.env` switches without a runtime setter of their own that clients may store in settings.json (`Messages1.GetFeatures/SetFeature`): notification content, mark read on dismiss, and notification history. |
+| `features.py` | The `local.env` switches without a runtime setter of their own that clients may store in settings.json (`Messages1.GetFeatures/SetFeature`): notification content, mark read on dismiss, notification history, and the charging state over USB; a running switch whose program is missing is marked `prerequisite_missing`. |
 | `doctor_report.py` | Runs `blueferry doctor` in an owned, cancellable child process for the settings UIs and returns a plain-text report; its state map and summary (`view()`) are shared by the Qt, GTK and terminal settings. |
 | `mpris.py` | Optional MPRIS2 player (`org.mpris.MediaPlayer2.blueferry_iphone`) over `media.py`, exported on its own private session-bus connection so the MPRIS name never addresses the BlueFerry object. |
 
@@ -122,7 +123,9 @@ All paths are relative to `src/blueferry/` unless noted.
 | `calls/model.py` | Optional HFP calls: pure oFono property parsing, modem selection, dial/DTMF/call-id validation. |
 | `calls/ofono.py` | Asynchronous oFono system-bus transport (hand-built calls with NO_AUTO_START, no synchronous owner lookup). |
 | `calls/controller.py` | Optional HFP calls: oFono modem discovery, Powered→Online bring-up, call tracking and control, backoff; watches the phone's battery/signal interfaces while online. |
+| `calls/quick_replies.py` | Saved texts for declining a call with a message (`settings.json`, translated defaults, at most 5 one-line texts). `quick_reply_view.py` is the shared, toolkit-free client logic for offering and editing them. |
 | `phone_battery.py` | The phone's battery over LE (BlueZ `Battery1` or GATT Battery Level), asynchronous, no HFP; saved low-battery warning opt-in. |
+| `usb_charging.py` | Opt-in feature switch `usb_charging_state`: whether the configured iPhone charges while it is on this computer's USB. A slow timer checks sysfs for Apple USB devices on its own worker and runs libimobiledevice's `idevice_id`/`ideviceinfo` (`commands.run_bounded`) only while one is present; a device counts only when its lockdown Bluetooth address matches the configured phone's. |
 | `calls/phone_status.py` | Optional phone status: pure parsing of oFono's Handsfree/NetworkRegistration properties and the once-per-cycle low-battery decision. |
 | `tether.py` | Opt-in Bluetooth PAN tethering: saved opt-in (`TetherSettings`), state machine, Network1 link watch, and BlueZ error tokens. |
 | `tether_backends.py` | Tethering strategies: a per-user NetworkManager PAN profile, or plain `Network1.Connect("nap")`. |
@@ -212,15 +215,16 @@ All paths are relative to `src/blueferry/` unless noted.
 | `plugin_manager.py` | Installs plugins from https Git URLs: pinned ref, clone, confirmation, own venv, manifest and D-Bus service file; update, remove, enable/disable under a `flock`; validates `installs.json` on every read. |
 | `plugin_stopper.py` | After an update, removal or disabling, SIGTERMs the owner of the plugin's bus name if it runs as the user from the plugin's old venv (pidfd, never SIGKILL, never BlueFerry itself); blocking, worker thread or CLI only. |
 | `plugin_index.py` | Plugin store: fetches (https on every redirect hop), validates and caches curated index files. |
-| `plugin_prefs.py` | Reads which plugins are disabled without the plugin manager. |
+| `plugin_prefs.py` | Reads which plugins are disabled without the plugin manager; `display_order` is the by-name order of every plugin list. |
 | `plugin_card_watch.py` | dbus-python `CardChangeWatcher`: one `CardChanged` match per enabled card plugin's bus name (matched against its owner), for the Quickshell bridge and the terminal client; GTK has the GDBus twin. |
 | `plugin_logs.py` | Finds a plugin's standard log file and reads its tail without following symlinks. |
 | `plugin_settings_view.py` | Toolkit-free plugin rows, store cards and settings forms, used by `plugin_settings_model.py`, the GTK page (`ui/plugin_settings.py`) and the Qt views (`qt/qml/SettingsPlugins.qml`, `qt/qml/PluginConfigForm.qml`, `qt/qml/PluginStoreCard.qml`). |
 | `plugin_settings_model.py`, `qt/plugin_settings.py`, `ui/plugin_settings.py` | Toolkit-neutral plugin management shared by Qt, GTK and the terminal client (`tui_plugin_settings.py`): install/update/remove with confirmation, the enable/disable kill switch, settings form load/save/test, browser sign-in polling, settings actions, store and indexes, one step at a time on a `TaskRunner`. Late answers never reach a closed or different form. `qt/plugin_settings.py` only adapts it to a `QThreadPool`, a `QTimer` and the `changed` signal; `ui/plugin_settings.py` draws it as the GTK Plugins page (see below). |
-| `plugin_surfaces.py`, `cli_surfaces.py`, `qt/plugin_surfaces.py`, `qt/qml/PluginCardSection.qml` | Host side of the `card` and `share` surfaces: card rows, actions, "Send to…" targets, card actions that take files; `blueferry cards`/`blueferry send` and the Qt "From Plugins" section (which hears `CardChanged` only from enabled card plugins). Plugin calls run on worker threads with timeouts. |
-| `plugin_surfaces_model.py` | Toolkit-neutral state of "From Plugins" and "Send to…", shared by Qt, GTK and the terminal client (`tui_plugins.py`): coalesced card reloads, actions that re-resolve the plugin before opening a page, one send at a time (a `SendGate` the client shares with the window's drop zone), targets resolved on the worker; it names the bus names the client must watch for `CardChanged`. `qt/plugin_surfaces.py` adds the `QThreadPool`, `QTimer`, URL conversion and QtDBus watching; `ui/plugin_cards.py` and `ui/card_watch.py` are the GTK side. |
+| `plugin_surfaces.py`, `cli_surfaces.py`, `qt/plugin_surfaces.py`, `qt/qml/PluginCardSection.qml` | Host side of the `card` and `share` surfaces: card rows, actions, "Send to…" targets, card actions that take files, the phone header's glance chips (`glance_rows`: at most two per plugin and four in all, in card order; `glance_summary` as one line for text-only clients); `blueferry cards`/`blueferry send` and the Qt "From Plugins" section (which hears `CardChanged` only from enabled card plugins). Plugin calls run on worker threads with timeouts. |
+| `plugin_surfaces_model.py` | Toolkit-neutral state of "From Plugins" and "Send to…", shared by Qt, GTK and the terminal client (`tui_plugins.py`): coalesced card reloads, the glance chips (`glances`) from the same load, actions that re-resolve the plugin before opening a page, one send at a time (a `SendGate` the client shares with the window's drop zone), targets resolved on the worker; it names the bus names the client must watch for `CardChanged`. `qt/plugin_surfaces.py` adds the `QThreadPool`, `QTimer`, URL conversion and QtDBus watching; `ui/plugin_cards.py` and `ui/card_watch.py` are the GTK side. |
 | `file_drop_view.py` | Presenter for the drop zones of the Qt main window (`qt/qml/FileDropLayer.qml`) and the GTK main window (`ui/file_drop.py`), toolkit-neutral: keeps local `file://` URIs only, skips folders and non-regular files (`stat` on the worker), enforces the share API's 1 to 64 files, then sends to the only "Send to…" target, offers a picker for several (the session's last pick preselected) or explains that a `share` plugin such as LocalSend is needed; it sends only while it holds the client's `SendGate`. All wording lives here; the clients draw the overlay, picker and notices. |
 | `plugin_notify.py` | Daemon side of the `notify` capability: watches the content-free `Plugin1.NotifyChanged`, accepts it only from the owner of an enabled notify plugin's bus name running as the same user, fetches the popup with `GetPendingNotification` from that connection, rate-limits, and hands it to the libnotify sink; the popup button calls `InvokeAction` asynchronously. |
+| `plugin_battery.py` | Daemon side of the `battery` capability (plugin API 1.7): follows the owner of the first enabled battery plugin's bus name (by `Id`), checks its Unix user, calls `GetPhoneBattery` on that unique connection when it appears and on each content-free `PhoneBatteryChanged` from it (coalesced, rate-limited, never activating or polling), validates the reply strictly and keeps the value for 180 s after the plugin read it; `Daemon._phone_status` uses it as source `plugin`. |
 | `photos_view.py`, `photos_model.py`, `cli_photos.py`, `qt/qml/PhotosTab.qml` | Client side of the `photos` capability: plugin lookup, loads for worker threads, plain-text labels and the tab's state map; `read_thumbnail` reads a thumbnail's bytes without waiting on a FIFO, and the image loaders of both clients get those bytes, never the path; `photos_model.py` is the toolkit-neutral Photos tab shared by Qt and GTK (a private worker queue and local busy state, coalesced reloads, generation guards across tab/plugin changes, and originals fetched only from the current plugin); `blueferry photos`, the Qt Photos tab and the GTK one (`ui/photos.py`). |
 | `cli_plugins.py` | `blueferry plugins …` and `blueferry plugins ALIAS …` (exec of the plugin's own CLI; refused for a disabled plugin). |
 | `desktop_open.py` | Opens a checked URI with the desktop's default handler for the CLIs. |
@@ -232,17 +236,17 @@ All paths are relative to `src/blueferry/` unless noted.
 | `cli_otp.py` | `blueferry otp status`, `enable`, `disable` and `check` for one-time code auto-copy (`otp-status` and `otp-check` stay as aliases). |
 | `tui.py` | Textual terminal client. |
 | `tui_launcher.py` | Launches the TUI with the package-private Textual bundle when present. |
-| `tui_calls.py` | Optional Textual calls panel (`c`): `call_card` wording, one action row (answer, hold/resume via `SwapCalls`, hang up/decline, Decline for a waiting call), keypad tones for the active call (0-9, `*`, `#` keys outside text fields and the tone field, in order through `phone_link_view.KeypadTones`), the call's speaker and microphone with a switch for this call only (`call_audio_view.call_view`), dial suggestions (`dial_suggestions`), confirmation before every call; work through `TextualTaskRunner`. |
+| `tui_calls.py` | Optional Textual calls panel (`c`): `call_card` wording, one action row (answer, hold/resume via `SwapCalls`, hang up/decline, Decline for a waiting call), keypad tones for the active call (0-9, `*`, `#` keys outside text fields and the tone field, in order through `phone_link_view.KeypadTones`), the call's speaker and microphone with a switch for this call only (`call_audio_view.call_view`) and Mute/Unmute (`m`, `call_audio_view.mute`), Decline with message for a single ringing call (`DeclineMessageScreen`, `quick_reply_view`), dial suggestions (`dial_suggestions`), confirmation before every call; work through `TextualTaskRunner`. |
 | `tui_call_audio.py` | `DeviceSelect`: the speaker/microphone select shared by the calls panel and Options > Calls & Audio. |
 | `tui_notifications.py` | Textual "iPhone Notifications" screen over the shared `NotificationHistory` (`notifications_view` wording); read only while open, forgotten on close, `NotificationsChanged` coalesced. |
-| `tui_options.py` | Textual "Settings" screen (`o`, `OptionsScreen`): the Qt/GTK settings categories as tabs, saved preferences from `GetStatus`, `local.env` feature switches via `features_view` with "Restart Service", buttons for the per-key actions. |
+| `tui_options.py` | Textual "Settings" screen (`o`, `OptionsScreen`): the Qt/GTK settings categories as tabs, saved preferences from `GetStatus`, `local.env` feature switches via `features_view` with "Restart Service", buttons for the per-key actions, the saved replies for declining a call (`quick_reply_view`). |
 | `tui_doctor.py` | Textual diagnostics report: `blueferry doctor` on a worker, plain-text report with Copy. |
 | `tui_tasks.py` | Textual `TaskRunner`/`Timer` adapters for `client_tasks` (thread workers, results via `call_from_thread`, `set_timer`). |
 | `tui_notification_rules.py` | Textual editor for notification click rules. |
 | `tui_phone.py` | Textual "iPhone Overview" (the phone card: name, connection, battery/signal/network, now playing, `feature_hints`), the opt-in now-playing line, and the recent-calls screen (`call_groups`, call back, message; a search hit's call id selects its row). |
 | `tui_contacts.py` | Textual contacts screen (`C`) on the shared `contacts_model.ContactBook` (Textual runner and timer from `tui_tasks.py`): `ListContactCards` pages with a typing-delayed search, `GetContact` details (`contacts_view` sections; photo bytes ignored), call/message/copy on a detail row; a new `contact_card_epoch` reloads the list and rereads an open card, a `NotFound` card says so and reloads. |
 | `tui_search.py` | Textual global search (`f`) on the shared `search_model.GlobalSearch`: `Search` after the typing delay (`search_view` sections, message match highlighted), superseded answers dropped, `NotReady` retried like the other clients, `HistoryChanged` and `CallHistoryChanged` search again (`invalidate`); Enter dismisses with the hit's target for the app to open (a call by the `ids` of its recent-calls row). |
-| `tui_plugins.py` | Textual From Plugins and Send to on the shared `plugin_surfaces_model.py`: `PluginCardsPanel` in the iPhone overview (card items as headings, their actions selectable, loaded only while the overview is open), `plugin_card_watch.CardChangeWatcher` (a dbus-python match per enabled card plugin's bus name, so only its owner triggers a reload; shared with the Quickshell bridge), `SendToScreen` (target list, path field with `PathSuggester` completion, `sendTo` card actions with their one target). |
+| `tui_plugins.py` | Textual From Plugins and Send to on the shared `plugin_surfaces_model.py`: `PluginCardsPanel` in the iPhone overview (card items as headings, their actions selectable, loaded only while the overview is open; `GlancesChanged` hands the glance chips to the overview's status lines), `plugin_card_watch.CardChangeWatcher` (a dbus-python match per enabled card plugin's bus name, so only its owner triggers a reload; shared with the Quickshell bridge), `SendToScreen` (target list, path field with `PathSuggester` completion, `sendTo` card actions with their one target). |
 | `tui_plugin_settings.py` | Textual Settings › Plugins on `plugin_settings_model.py` (one operation at a time through `tui_tasks.SerialTaskRunner`) and `plugin_settings_presenter.py`: installed plugins (Space, Enter, `u`, Delete, `g`), the store, own URL, plugin lists, the install confirmation, the plugin log read with `plugin_logs.tail` and shown as plain text, and the guided settings form (`PluginConfigScreen`; stored secrets stay empty, masked inputs). Loads when the tab is first shown. |
 | `tui_photos.py` | Textual Photos (palette) on `photos_model.py`: a list without thumbnails, Enter downloads and opens the original, `c` copies its path, All/Photos/Videos; loaded only while open. |
 | `phone_overview.py` | Toolkit-free now-playing and recent-call rules shared by the GTK, TUI and Quickshell clients (mirrors the Qt QML rules). |
@@ -261,7 +265,7 @@ All paths are relative to `src/blueferry/` unless noted.
 | `ui/notification_apps.py` | Settings > Notifications: muted apps (`notification_apps_view.py`) as one `Adw.SwitchRow` per app, shown only when the daemon reports `notification_muted_app_count`; read when the settings open and, while they are shown, on `NotificationAppsChanged` or a changed count. |
 | `ui/doctor.py` | Settings > Phone > Diagnostics: runs `blueferry doctor` (`doctor_report.py`) on the client's local worker and shows the report as plain text with Copy. |
 | `ui/status_presenter.py` | Pure presentation rules for the status page (including the optional phone battery/signal suffix). |
-| `ui/plugin_cards.py`, `ui/card_watch.py` | GTK From Plugins on `plugin_surfaces_model.py`: card items with their buttons (the row runs the primary action), dimmed lines for failed plugins, Send to… (targets asked for when its menu opens), `sendTo` actions through `GtkFileDialog` and local files dropped on an item (`GtkDropTarget`). `card_watch.CardChangeWatcher` keeps one GDBus `CardChanged` subscription per bus name the model names, so only the enabled card plugins' owners trigger a reload. |
+| `ui/plugin_cards.py`, `ui/card_watch.py` | GTK From Plugins on `plugin_surfaces_model.py`: card items with their buttons (the row runs the primary action), the glance chips (`PluginGlances`, placed by the window next to the battery with `PhoneCard.add_accessories`), dimmed lines for failed plugins, Send to… (targets asked for when its menu opens), `sendTo` actions through `GtkFileDialog` and local files dropped on an item (`GtkDropTarget`). `card_watch.CardChangeWatcher` keeps one GDBus `CardChanged` subscription per bus name the model names, so only the enabled card plugins' owners trigger a reload. |
 | `ui/file_drop.py` | GTK drop zone of the main window over `file_drop_view.py`: a `Gtk.DropTarget` for `Gdk.FileList` on an overlay around the window content (card items with their own drop target keep it), a hint that never takes the drop, the picker and the "no target" explanation as `AdwAlertDialog`s, notices as toasts; the model runs on its own task runner and shares the window's one `SendGate` with From Plugins. |
 | `ui/ui_state.py` | The GTK window's own preferences (whether Plugins & Tools is unfolded, and whether a message popup opens the quick reply box) in `gtk-ui.json` beside `settings.json`, via `SettingsStore` on a worker; never in the daemon's `settings.json`, which another process writes. |
 | `ui/companion_tools.py` | GTK Tools section on `companion_model.py`: UxPlay, LocalSend, iPhone photos with Eject and the pairing hint; polls only while shown in an active window. |
@@ -269,6 +273,7 @@ All paths are relative to `src/blueferry/` unless noted.
 | `ui/phone_card.py` | GTK phone card: name, connection, battery/signal/network or the hint naming the setting, opt-in now playing with its buttons and the iPhone volume steps (`media_volume_view.py`), the Quick Settings popover; reads the status once for all tabs and nothing while the window is hidden. |
 | `ui/calls.py` | GTK Calls tab: running calls (`running_calls.py`), dial pad with contact suggestions and the opt-in recent calls (`phone_overview.call_groups`), read only while the tab is shown; a StatusChanged re-reads them only when the opt-in changes (CallHistoryChanged and Refresh from iPhone always do). |
 | `ui/running_calls.py` | GTK running calls on the Calls tab (`phone_link_view.call_card`): answer, hold/resume, hang up and the sound switch; `ListCalls` on `CallsChanged`, on a calls status change and after each action, while the window is shown; the duration ticks only on the visible tab. |
+| `ui/call_audio.py` | GTK speaker and microphone selectors shared by Settings and the running call, using `call_audio_view`. |
 | `ui/quick_switches.py` | The phone card's Quick Settings (sound on this computer, lock when I walk away) as `Adw.SwitchRow` controllers that follow the daemon status. |
 | `ui/notifications.py` | GTK Notifications tab on `notification_history.py`, with the empty/off page that opens the setting; Pin/Unpin per row (`notification_pin_view.py`), removed and muted-app rows dimmed. |
 | `ui/phone_presenter.py` | Pure presentation rules for the phone card and the Calls tab (status chips, icons, now playing). |
@@ -305,13 +310,17 @@ All paths are relative to `src/blueferry/` unless noted.
 | `qt/qml/NewMessageDialog.qml` | New message composition. |
 | `qt/qml/FileDropLayer.qml` | The window drop zone's overlay, target picker and "no target" explanation over `file_drop_view.py`; the `DropArea` itself sits in `Main.qml` below the pages, so card items that take files keep their own drop. `qt/plugin_surfaces.py` runs the shared `FileDrop` on its pool. |
 | `qt/qml/PhoneCard.qml` | The phone card left of the tabs: name, connection, battery/signal, now playing and quick switches (sound, away lock); opt-ins that are off stay greyed out with a hint. Folds behind a header button in a narrow window. |
-| `qt/qml/CallsTab.qml` | Calls tab: running calls as cards (answer, hold, hang up), dial pad, and the day-grouped recent calls (`RecentCallsPage.qml`). |
+| `qt/qml/CallsTab.qml` | Calls tab: running calls as cards (answer, hold, hang up, decline with a message), their speaker and microphone with a switch and a mute button for this call only, dial pad, and the day-grouped recent calls (`RecentCallsPage.qml`). |
+| `qt/qml/DeclineMessageDialog.qml` | Saved replies and an own-text field for declining a ringing call with a message (`quick_reply_view`); closes when the call stops ringing. |
 | `qt/qml/NotificationsTab.qml` | Notifications tab: the opt-in recent-notification list, loaded only while shown. |
 | `qt/qml/ui/` | Shared building blocks of the design: `SectionHeader`, `ListRow`, `CardFrame`, `FilterBar`, `EmptyState`, `Notice`. |
 | `qt/qml/ContactPhotoSettings.qml` | Contact-photo checkbox; loaded only for daemons that report `contact_photos`. |
 | `qt/qml/OtpAutocopySettings.qml` | One-time code auto-copy checkbox; loaded only for daemons that report `otp_autocopy`. |
 | `qt/qml/PhoneCallsSettings.qml` | Phone-calls opt-in checkbox; loaded only for daemons that report `calls_enabled`. |
+| `qt/qml/CallAudioSettings.qml` | Speaker and microphone for calls (`call_audio_view.settings_view`); loaded only for daemons that report `calls_audio_output`. |
+| `qt/qml/QuickReplySettings.qml` | Saved replies for declining a call: list, add, edit, remove, checked with `quick_reply_view.reply_error`; loaded only for daemons that report `calls_quick_replies`. |
 | `qt/qml/PhoneStatusIndicator.qml` | Optional iPhone battery/signal indicator (loaded only when values are known; plain-text tooltip). |
+| `qt/qml/PluginGlanceChips.qml` | The plugins' glance chips (plugin API 1.7) under the battery on the phone card: icon and plain-text level per chip from `pluginSurfaces.glances`, escaped tooltip; no I/O. |
 | `qt/qml/ExpandingMessageComposer.qml` | Growing message editor. |
 | `qt/qml/MessageBubble.qml` | Message bubble. |
 | `qt/qml/ContactAvatar.qml` | Conversation icon, replaced by the contact photo when the option is on. |
@@ -319,7 +328,7 @@ All paths are relative to `src/blueferry/` unless noted.
 | `qt/qml/CallHistorySettings.qml` | Call-history opt-in checkboxes in the iPhone settings. |
 | `qt/qml/NowPlayingBar.qml` | Opt-in iPhone now-playing bar with transport buttons. |
 | `qt/qml/MediaControlSettings.qml` | Media-control opt-in checkbox and state; loaded only for daemons that report it. |
-| `quickshell_bridge.py` | Persistent stdin/stdout JSON bridge from Quickshell to the session D-Bus API. Settings replies are built on the shared `features_view`, `phone_link_view.notifications_view`, `notification_pin_view`, `notification_apps_view`, `media_volume_view`, `reconnect_view` and `doctor_report` helpers, the contact search and global search on `contacts_view` and `search_view` (flat rows: the card's detail rows with call/message flags, search hits with the match split out and the caller's number on call hits), a busy (`NotReady`) search answered as `busy` so the panel retries it, and `dial` for the confirmed Call; row edits the panel sends by index (muted apps) reread the list under a lock right before writing. Lists (threads, contacts, feature switches, recent notifications) are plain JSON arrays; Qt 6.12 hands arrays in a `var` signal argument over as sequence wrappers that fail `Array.isArray` (#213), so `shell.qml` passes every reply and event through `plainValue()`, a JSON round trip; content-free D-Bus signals become events (`status-changed`, `now-playing-changed`, `notifications-changed`, `notification-apps-changed`, …). Plugin cards run on the shared `plugin_surfaces_model` with an inline runner on the request worker (one request at a time): `plugin_cards` and `plugin_action` (the model re-checks the plugin before it opens a page); `CardChanged` is heard only from the enabled card plugins through `plugin_card_watch.CardChangeWatcher` on the GLib thread and becomes `plugin-cards-changed`. |
+| `quickshell_bridge.py` | Persistent stdin/stdout JSON bridge from Quickshell to the session D-Bus API. Settings replies are built on the shared `features_view`, `phone_link_view.notifications_view`, `notification_pin_view`, `notification_apps_view`, `media_volume_view`, `reconnect_view`, `doctor_report` and `quick_reply_view` helpers (the bridge checks a saved decline reply with `quick_reply_view.reply_error` before it is sent), the contact search and global search on `contacts_view` and `search_view` (flat rows: the card's detail rows with call/message flags, search hits with the match split out and the caller's number on call hits), a busy (`NotReady`) search answered as `busy` so the panel retries it, and `dial` for the confirmed Call; row edits the panel sends by index (muted apps) reread the list under a lock right before writing. Lists (threads, contacts, feature switches, recent notifications) are plain JSON arrays; Qt 6.12 hands arrays in a `var` signal argument over as sequence wrappers that fail `Array.isArray` (#213), so `shell.qml` passes every reply and event through `plainValue()`, a JSON round trip; content-free D-Bus signals become events (`status-changed`, `now-playing-changed`, `notifications-changed`, `notification-apps-changed`, …). Plugin cards run on the shared `plugin_surfaces_model` with an inline runner on the request worker (one request at a time): `plugin_cards` and `plugin_action` (the model re-checks the plugin before it opens a page; both carry the glances as `glanceSummary`); `CardChanged` is heard only from the enabled card plugins through `plugin_card_watch.CardChangeWatcher` on the GLib thread and becomes `plugin-cards-changed`. |
 
 ### Quickshell client (`data/quickshell/`)
 
@@ -343,6 +352,7 @@ All paths are relative to `src/blueferry/` unless noted.
 | `AvatarCache.qml`, `ContactAvatar.qml` | Bounded asynchronous contact photos in the conversation list and header; the bridge delivers validated bytes as data URLs without writing avatar files. |
 | `SavedChoice.qml` | The same for Quickshell checkboxes that save through the daemon. |
 | `QuickshellPhoneStatus.qml` | Optional iPhone battery/signal caption in the header (hidden when unknown). |
+| `QuickshellPluginGlances.qml` | The plugins' glances (plugin API 1.7) as one caption after the battery in the header, from the `plugin_cards` reply's `glanceSummary`; no icons. |
 | `QuickshellSearch.qml` | The panel's contact search and global search: contact cards with paging, one card's numbers and addresses with Call and Message, grouped search hits that open conversations and cards; `shell.qml` reads them only while the search popup is open and confirms every call. |
 | `QuickshellNowPlaying.qml` | Opt-in now-playing strip with transport buttons; renders the bridge's array-free `now_playing` view. |
 | `QuickshellPluginCards.qml` | From Plugins under the now-playing strip: the bridge's `plugin_cards` reply (plain titles and labels, no button that sends files) with each item's buttons; `shell.qml` reads it while the conversations are shown, again (coalesced) on `plugin-cards-changed`, and forgets it when hidden. |
@@ -419,7 +429,12 @@ dbus-python; the guard tolerates that.
   Its `CallsChanged` invalidation on `Events1` has no arguments; caller
   numbers and names are only returned by the rate-limited `ListCalls`.
   `ListCallAudioDevices`, `SetCallAudioDevice` and
-  `SetCallAudioDeviceForCall` choose the call speaker and microphone.
+  `SetCallAudioDeviceForCall` choose the call speaker and microphone;
+  `SetCallMuted` mutes this computer for the running call.
+  `DeclineWithMessage` declines a ringing call and then sends a text to the
+  caller's number through the normal MAP send path (charged to the hang-up
+  quota it shares with `Hangup` and to the send quota);
+  `SetCallQuickReplies` saves its texts.
   Dialing has its own strict quota. Adding it did not change the API
   generation.
 
@@ -756,6 +771,14 @@ A change to these rules has to be made in both places.
 
 ## Optional phone calls
 
+- Declining with a message checks everything it can first (ringing call,
+  caller number, a valid recipient and body), then hangs up through oFono
+  and only on success queues the text on the OBEX worker like `Send`, so it
+  is recorded in the history. A send that fails afterwards is reported as
+  `DeclinedNotSent`; the call stays declined. The ringing popup offers one
+  extra action: `inline-reply` ("Reply…") on servers with that capability,
+  otherwise the first saved text; both are honored only while the popup
+  still shows the ringing phase.
 - `calls.controller` only observes and drives oFono on the system bus; BlueZ
   and PipeWire/WirePlumber own the HFP profile and SCO audio. oFono is an
   optional runtime service: `ServiceUnknown` means "unavailable", retried
@@ -802,6 +825,22 @@ A change to these rules has to be made in both places.
   `settings.json`; a per-call choice is kept in memory and dropped when no
   call is left. Results carry a generation, so a finished call's check is
   ignored. Clients share `call_audio_view.py` for the wording.
+  The controller also passes whether a call is active and whether it was
+  answered through BlueFerry. After an 8 s grace period, missing local
+  streams trigger the `phone` hint. The remote route is unknown. The router
+  warns if a call answered here never produced local streams and logs other
+  missing streams at info level. BlueFerry cannot open the SCO link
+  itself: oFono allows `HandsfreeAudioCard.Connect` only for its audio
+  agent, PipeWire (PROTOCOL.md "Answering on the computer").
+  Muting for the call sets `mute` in the `Props` of the phone's
+  `bluez_output.<MAC>` stream with `pw-cli set-param`, after the same
+  serial check. The request is in memory and ends when no call is left;
+  `audio.muted` reports the stream's state from the last check (a failed
+  write resets the request and announces it). Each new
+  stream is checked once (so a stream that comes back gets the mute again,
+  and a mute WirePlumber restored from an earlier call is lifted), and a
+  muted call that ends, or switching calls off, unmutes the stream if it
+  still exists.
 - `stop()` (daemon exit or switching calls off) sends `Powered=false`,
   flushed and without awaiting a reply, for the modem BlueFerry powered
   itself; a modem another oFono client powered is left alone.
@@ -828,7 +867,25 @@ A change to these rules has to be made in both places.
   the phone is connected; signal and network only with calls on) and
   publishes them with the argument-free `StatusChanged` only when a shown
   value changed, at most every 10 s. Calls-state changes are coalesced per
-  main-loop iteration. The opt-in low-battery warning (saved in
+  main-loop iteration. The opt-in charging state over USB (`usb_charging.py`)
+  joins the same keys as `phone_usb_charging` (a state word) and the
+  booleans `phone_battery_charging`/`phone_battery_full`, independent of the
+  Bluetooth link. Its `BatteryCurrentCapacity` (0-100, read with each
+  probe, dropped when the state leaves `matched` or after three minutes
+  without a refresh) is the battery level with source `usb` when no LE
+  level is known, ahead of HFP; the daemon decides this in
+  `_phone_status`, so clients need no code of their own (any source but
+  `hfp` is exact). The low-battery warning stays quiet while the phone
+  charges on the cable, and the USB level does not mute the later HFP
+  steps the way a seen LE level does. A plugin with the `battery`
+  capability (`plugin_battery.py`) comes next, after USB and before HFP,
+  as source `plugin` (exact); its "charging"/"fully charged" (only ever
+  `true`) fills `phone_battery_charging`/`phone_battery_full` when USB
+  leaves them `null`, and `phone_battery_plugin` names it. The warning
+  treats it like the USB level. BlueFerry cannot verify that a plugin's
+  value is the paired iPhone's. The unit's `RestrictAddressFamilies=AF_UNIX` rules out a
+  netlink uevent socket, so a plug-in is noticed by a 5 s sysfs check on the
+  feature's worker, which runs only while the feature is on. The opt-in low-battery warning (saved in
   `settings.json`, `Messages1.SetPhoneBatteryWarning`) goes to sinks through
   `handle_phone_battery_low` and fires once per discharge cycle (and again
   after a daemon restart).

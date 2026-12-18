@@ -16,6 +16,7 @@ GridLayout {
     // A recent call picked in the global search (a ListCallHistory id).
     property string focusedCallId: ""
     signal messageRequested(string address)
+    signal settingsRequested()
 
     readonly property var hints: callsTab.bridge.featureHints || ({})
     readonly property bool callsEnabled: (callsTab.bridge.status || {}).calls_enabled === true
@@ -60,6 +61,48 @@ GridLayout {
         running: callsTab.phoneCalls.length > 0 && callsTab.visible
         onTriggered: callsTab.now = Date.now()
     }
+    DeclineMessageDialog {
+        id: declineDialog
+        bridge: callsTab.bridge
+    }
+
+
+    // Reveal a new ringing call even when the dial pad was scrolled to the
+    // bottom. A status refresh for the same call must not move the viewport.
+    readonly property string ringingId: phoneCalls.find(call => call.ringing)?.call_id || ""
+    onRingingIdChanged: if (ringingId) Qt.callLater(revealRingingCall)
+    onVisibleChanged: if (visible && ringingId) Qt.callLater(revealRingingCall)
+
+    function revealRingingCall() {
+        if (!visible || !ringingId) return
+        const index = phoneCalls.findIndex(call => call.call_id === ringingId)
+        const item = runningCards.itemAt(index)
+        if (!item) return
+        const view = dialerScroll.contentItem as Flickable
+        view.contentY = Math.max(0, Math.min(item.y, view.contentHeight - view.height))
+    }
+
+    component CallAction: Controls.Button {
+        id: action
+        required property color fill
+        implicitHeight: Kirigami.Units.gridUnit * 2.25
+        horizontalPadding: Kirigami.Units.largeSpacing * 2
+        contentItem: Controls.Label {
+            text: action.text
+            color: "white"
+            font.weight: Font.DemiBold
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+        }
+        background: Rectangle {
+            radius: Kirigami.Units.cornerRadius * 2
+            color: action.down ? Qt.darker(action.fill, 1.15)
+                : action.hovered ? Qt.lighter(action.fill, 1.1) : action.fill
+            opacity: action.enabled ? 1 : 0.5
+            border.width: action.visualFocus ? 2 : 0
+            border.color: Kirigami.Theme.focusColor
+        }
+    }
 
     columns: width > Kirigami.Units.gridUnit * 36 ? 2 : 1
     columnSpacing: 0
@@ -91,6 +134,7 @@ GridLayout {
 
             // Running calls: only while one exists.
             Repeater {
+                id: runningCards
                 model: callsTab.phoneCalls
                 delegate: CardFrame {
                     id: activeCall
@@ -98,22 +142,29 @@ GridLayout {
                     // Wording from phone_link_view.call_card; "now" ticks the duration.
                     readonly property var card: callsTab.bridge.callCard(
                         activeCall.modelData, callsTab.now) || ({})
+                    // "Decline with message" (quick_reply_view): ringing calls
+                    // from a number, while the daemon offers it.
+                    readonly property var declineView: callsTab.bridge.declineMessageView(
+                        callsTab.bridge.status || ({}), activeCall.modelData) || ({})
                     objectName: "activeCallCard"
                     Layout.fillWidth: true
                     title: activeCall.card.title || ""
+                    subtitleItem.font.weight: activeCall.card.ringing ? Font.DemiBold : Font.Normal
                     subtitleItem.objectName: "activeCallState"
                     subtitle: activeCall.card.subtitle || ""
                     leading: Component {
                         ContactAvatar {
                             bridge: callsTab.bridge
+                            displayName: activeCall.card.title || ""
                             address: activeCall.modelData.number || ""
                         }
                     }
                     actions: [
-                        Controls.Button {
+                        CallAction {
+                            objectName: "activeCallAnswer"
+                            fill: "#187748"
                             visible: activeCall.card.ringing === true
                             text: activeCall.card.answer || ""
-                            icon.name: "call-start"
                             enabled: !callsTab.bridge.busy
                             onClicked: callsTab.bridge.answerCall(activeCall.modelData.call_id)
                         },
@@ -125,13 +176,22 @@ GridLayout {
                             enabled: !callsTab.bridge.busy
                             onClicked: callsTab.bridge.swapCalls()
                         },
-                        Controls.Button {
+                        CallAction {
                             objectName: "activeCallHangup"
+                            fill: "#b32e40"
                             text: activeCall.card.hangup || ""
-                            icon.name: "call-stop"
                             enabled: !callsTab.bridge.busy
-                            palette.button: Kirigami.Theme.negativeBackgroundColor
                             onClicked: callsTab.bridge.hangupCall(activeCall.modelData.call_id)
+                        },
+                        Controls.ToolButton {
+                            objectName: "activeCallDeclineMessage"
+                            visible: activeCall.card.ringing === true
+                                && activeCall.declineView.available === true
+                            text: activeCall.declineView.label || ""
+                            icon.name: "mail-reply-sender"
+                            enabled: !callsTab.bridge.busy
+                            onClicked: declineDialog.present(
+                                activeCall.modelData.call_id, activeCall.declineView)
                         }
                     ]
                     // Keypad tones (DTMF) go to the active call only. The text
@@ -180,12 +240,138 @@ GridLayout {
                 }
             }
 
+            // The running call's speaker and microphone, once for all calls:
+            // what is in use, and a switch for this call only
+            // (call_audio_view.call_view; Calls1.SetCallAudioDeviceForCall).
+            ColumnLayout {
+                id: callAudio
+                objectName: "callAudioRows"
+                readonly property var view: callsTab.bridge.callAudioView(
+                    callsTab.bridge.phoneCallAudio || ({}),
+                    callsTab.bridge.callAudioDevices || ({})) || ({})
+                Layout.fillWidth: true
+                visible: callsTab.phoneCalls.length > 0 && callAudio.view.supported === true
+                spacing: Kirigami.Units.smallSpacing
+
+                Repeater {
+                    // Keep the controls mounted when a hot-plug refresh replaces the rows.
+                    model: (callAudio.view.rows || []).length
+                    delegate: ColumnLayout {
+                        id: audioRow
+                        required property int index
+                        readonly property var modelData: (callAudio.view.rows || [])[index] || ({})
+                        Layout.fillWidth: true
+                        spacing: 0
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Controls.Label {
+                                text: audioRow.modelData.label || ""
+                                textFormat: Text.PlainText
+                            }
+                            Controls.ComboBox {
+                                id: callDevice
+                                objectName: "callAudioCombo_" + (audioRow.modelData.direction || "")
+                                Layout.fillWidth: true
+                                model: audioRow.modelData.options || []
+                                textRole: "label"
+                                valueRole: "value"
+                                currentIndex: audioRow.modelData.index ?? 0
+                                enabled: !callsTab.bridge.busy
+                                Accessible.name: audioRow.modelData.label || ""
+                                Accessible.description: callAudio.view.call_hint || ""
+                                Controls.ToolTip.text: callAudio.view.call_hint || ""
+                                Controls.ToolTip.visible: hovered
+                                popup.onAboutToShow: callsTab.bridge.loadCallAudioDevices()
+                                onActivated: index => {
+                                    const choice = (audioRow.modelData.options || [])[index]
+                                    if (choice)
+                                        callsTab.bridge.setCallAudioDeviceForCall(
+                                            audioRow.modelData.direction, choice.value)
+                                    callDevice.currentIndex = Qt.binding(function() {
+                                        return audioRow.modelData.index ?? 0
+                                    })
+                                }
+                            }
+                        }
+                        Controls.Label {
+                            objectName: "callAudioUsing_" + (audioRow.modelData.direction || "")
+                            Layout.fillWidth: true
+                            text: audioRow.modelData.using || ""
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                            font: Kirigami.Theme.smallFont
+                            opacity: 0.7
+                        }
+                    }
+                }
+                // Mutes this computer's microphone for the running call only
+                // (call_audio_view.mute; Calls1.SetCallMuted). Offered once the
+                // call's microphone stream exists; the bridge shows the request
+                // until the next call list reports the real state.
+                Controls.Button {
+                    id: muteButton
+                    objectName: "callMuteButton"
+                    readonly property var mute: callAudio.view.mute || ({})
+                    visible: muteButton.mute.available === true && callsTab.activeCall !== ""
+                    checkable: true
+                    checked: muteButton.mute.muted === true
+                    text: muteButton.mute.label || ""
+                    icon.name: muteButton.mute.muted === true
+                        ? "microphone-sensitivity-muted" : "microphone-sensitivity-high"
+                    enabled: !callsTab.bridge.busy
+                    Accessible.description: muteButton.mute.hint || ""
+                    Controls.ToolTip.text: muteButton.mute.hint || ""
+                    Controls.ToolTip.visible: hovered && Controls.ToolTip.text !== ""
+                    onToggled: {
+                        callsTab.bridge.setCallMuted(checked)
+                        // Follow the bridge (the request, then the daemon's state).
+                        checked = Qt.binding(function() { return muteButton.mute.muted === true })
+                    }
+                }
+                Controls.Label {
+                    objectName: "callAudioHint"
+                    Layout.fillWidth: true
+                    visible: text !== ""
+                    text: callAudio.view.hint || ""
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WordWrap
+                    font: Kirigami.Theme.smallFont
+                }
+            }
+
+            // The outcome of "Decline with message"; a failed send says
+            // whether the call was declined anyway.
+            Notice {
+                id: callNotice
+                objectName: "callNotice"
+                readonly property var notice: callsTab.bridge.callNotice || ({})
+                type: callNotice.notice.error === true
+                    ? Kirigami.MessageType.Error : Kirigami.MessageType.Positive
+                plainText: callNotice.notice.text || ""
+                showCloseButton: true
+                // The close button sets visible = false; clear the notice and
+                // restore the binding so the next one shows again.
+                onVisibleChanged: {
+                    if (visible || !callsTab.visible)
+                        return
+                    if (callNotice.plainText !== "")
+                        callsTab.bridge.clearCallNotice()
+                    visible = Qt.binding(function() { return callNotice.plainText !== "" })
+                }
+            }
+
             Kirigami.InlineMessage {
                 objectName: "callsHint"
                 Layout.fillWidth: true
                 visible: !callsTab.callsEnabled || !callsTab.callsReady
                 type: Kirigami.MessageType.Information
                 text: callsTab.notReadyText
+                actions: [Kirigami.Action {
+                    visible: !callsTab.callsEnabled
+                    text: qsTr("Call Settings")
+                    icon.name: "configure"
+                    onTriggered: callsTab.settingsRequested()
+                }]
             }
 
             ColumnLayout {
@@ -202,7 +388,13 @@ GridLayout {
                         Layout.fillWidth: true
                         horizontalAlignment: Text.AlignHCenter
                         font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.8
-                        background: null
+                        implicitHeight: Kirigami.Units.gridUnit * 2.75
+                        background: Rectangle {
+                            radius: Kirigami.Units.cornerRadius * 2
+                            color: Kirigami.Theme.alternateBackgroundColor
+                            border.width: dialField.activeFocus ? 2 : 0
+                            border.color: Kirigami.Theme.focusColor
+                        }
                         placeholderText: qsTr("Number or name")
                         Accessible.name: qsTr("Phone number or contact name")
                         onTextEdited: searchTimer.restart()
@@ -244,6 +436,7 @@ GridLayout {
                         leading: Component {
                             ContactAvatar {
                                 bridge: callsTab.bridge
+                                displayName: suggestion.modelData.name
                                 address: suggestion.modelData.address
                             }
                         }
@@ -371,7 +564,11 @@ GridLayout {
             EmptyState {
                 anchors.centerIn: parent
                 objectName: "callHistoryHint"
-                dimmed: true
+                helpfulAction: Kirigami.Action {
+                    text: qsTr("Call Settings")
+                    icon.name: "configure"
+                    onTriggered: callsTab.settingsRequested()
+                }
                 icon.name: "call-start"
                 text: qsTr("Recent Calls Are Off")
                 explanation: callsTab.hints.callHistory || ""

@@ -5,8 +5,9 @@
   step the iPhone volume (``media_volume_view``).
 - :class:`PhoneOverviewScreen` (command palette "iPhone Overview") is the
   terminal's counterpart of the Qt and GTK phone card: the phone's name,
-  connection, battery, signal, network and now playing, and for each opt-in
-  feature that is off the setting that turns it on
+  connection, battery, signal, network with the plugins' glances (ApiVersion
+  1.7, one line from the "From Plugins" panel) and now playing, and for each
+  opt-in feature that is off the setting that turns it on
   (``phone_link_view.feature_hints``). Volume down, Play/Pause and volume
   up sit under now playing. Below, "From Plugins" shows the enabled card
   plugins' items with their actions and "Send to…"
@@ -39,6 +40,7 @@ from blueferry import phone_overview as overview
 from blueferry.i18n import _
 from blueferry.limits import MAX_CALL_HISTORY_QUERY_LIMIT
 from blueferry.models import BackendStatus, CallHistoryEntry, phone_status_fields
+from blueferry.plugin_surfaces import glance_summary
 from blueferry.text_safety import terminal_text
 from blueferry.tui_tasks import TextualTaskRunner
 
@@ -190,6 +192,8 @@ class PhoneOverviewScreen(ModalScreen[str | None]):
         self.phone_name = name or "iPhone"
         self._load_name = load_name
         self._on_name = on_name
+        # The plugins' glances as one line (ApiVersion 1.7); plain text.
+        self.glance_line = ""
 
     def compose(self) -> ComposeResult:
         with Vertical(id="phone-overview-dialog", classes="dialog"):
@@ -197,6 +201,8 @@ class PhoneOverviewScreen(ModalScreen[str | None]):
             yield Static("", id="phone-overview-name")
             yield Static("", id="phone-overview-connection", classes="phone-overview-line")
             yield Static("", id="phone-overview-status", classes="phone-overview-line")
+            # Filled by the "From Plugins" panel below (GlancesChanged).
+            yield Static("", id="phone-overview-glances", classes="phone-overview-line")
             yield Static("", id="phone-overview-media", classes="phone-overview-line")
             labels = volume_controls()  # the shared short button names
             with Horizontal(id="phone-overview-media-controls"):
@@ -215,6 +221,8 @@ class PhoneOverviewScreen(ModalScreen[str | None]):
 
     def on_mount(self) -> None:
         self._shown = True
+        # Shown once the "From Plugins" panel reports a glance.
+        self.query_one("#phone-overview-glances", Static).display = bool(self.glance_line)
         self._update_view()
         self.query_one("#phone-overview-close", Button).focus()
         if self._load_name is not None:
@@ -222,6 +230,14 @@ class PhoneOverviewScreen(ModalScreen[str | None]):
             TextualTaskRunner(self, group="phone-name").submit(
                 self._load_name, self._name_read,
             )
+
+    def on_plugin_cards_panel_glances_changed(self, message: Any) -> None:
+        """The "From Plugins" panel loaded new glance chips (ApiVersion 1.7)."""
+        message.stop()
+        self.glance_line = _plain(glance_summary(message.glances))
+        for widget in self.query("#phone-overview-glances").results(Static):
+            widget.update(Text(self.glance_line))
+            widget.display = bool(self.glance_line)
 
     def status_changed(self, status: Mapping[str, Any]) -> None:
         self.status = dict(status)
