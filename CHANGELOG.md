@@ -296,6 +296,11 @@
 
 ### Changed
 
+- One-time code auto-copy no longer always waits five seconds for group
+  metadata. As soon as exactly one Apple Messages notification matches the
+  new message and shows a one-to-one conversation, the code is checked and
+  copied, typically about three seconds sooner. Group, ambiguous or missing
+  notifications keep the full five-second wait.
 - Plugins are listed by the name you see (case-insensitive, the plugin id
   breaks ties) instead of in manifest file order, which in practice sorted
   them by id: the **From Plugins** section in every client, **Send to…**

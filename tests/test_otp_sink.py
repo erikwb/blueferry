@@ -1197,3 +1197,118 @@ def test_failed_x11_helper_logs_a_content_free_hint(caplog) -> None:
 
     assert "xclip could not take the clipboard: XAUTHORITY points into /tmp" in caplog.text
     assert CODE not in caplog.text
+
+
+def _direct_notification(*, notification_id=43, body=BODY, seen_at=NOW):
+    from blueferry.ancs.events import AncsEvent
+
+    return AncsEvent(notification_id, "com.apple.MobileSMS", "Messages", "+1 (555) 123-4567",
+                     "", body, seen_at=seen_at)
+
+
+@pytest.mark.parametrize("order", ["map_first", "ancs_first"])
+def test_direct_notification_ends_the_group_grace_early(order) -> None:
+    writer = _Writer()
+    sink, _notifier, timers = _sink(writer)
+
+    if order == "ancs_first":
+        sink.handle_ancs(_direct_notification())
+    sink.handle(_received())
+    if order == "map_first":
+        assert writer.copied == []
+        sink.handle_ancs(_direct_notification())
+
+    # Copied without waiting for the grace timer, which is cancelled.
+    assert _codes(writer) == [CODE]
+    timers.settle()
+    assert _codes(writer) == [CODE]
+
+
+def test_without_a_notification_the_code_waits_for_the_full_grace() -> None:
+    writer = _Writer()
+    sink, _notifier, timers = _sink(writer)
+    sink.handle(_received())
+
+    assert writer.copied == []
+    timers.settle()
+    assert _codes(writer) == [CODE]
+
+
+@pytest.mark.parametrize("padding", ["x", "€"])
+def test_truncated_direct_notification_ends_the_grace_early(padding) -> None:
+    body = BODY + " " + padding * 260
+    truncated = body.encode("utf-8")[:256].decode("utf-8", errors="replace")
+    writer = _Writer()
+    sink, _notifier, _timers = _sink(writer)
+    sink.handle(_received(body=body))
+    sink.handle_ancs(_direct_notification(body=truncated))
+
+    assert _codes(writer) == [CODE]
+
+
+@pytest.mark.parametrize("case", [
+    "group_notification",
+    "two_matching_messages",
+    "two_matching_notifications",
+    "other_app",
+    "outside_window",
+    "different_body",
+])
+def test_inconclusive_notifications_keep_the_full_grace(case) -> None:
+    writer = _Writer()
+    sink, _notifier, timers = _sink(writer)
+    if case == "two_matching_notifications":
+        # Both arrive before MAP, so neither can be told apart from the other.
+        sink.handle_ancs(_direct_notification(notification_id=43))
+        sink.handle_ancs(_direct_notification(notification_id=44))
+    sink.handle(_received(handle="message1"))
+    if case == "group_notification":
+        sink.handle_ancs(_group_notification(subtitle="To you & Alice"))
+    elif case == "two_matching_messages":
+        sink.handle(_received(handle="message2"))
+        sink.handle_ancs(_direct_notification())
+    elif case == "other_app":
+        sink.handle_ancs(replace(_direct_notification(), app_id="org.example.other"))
+    elif case == "outside_window":
+        sink.handle_ancs(_direct_notification(seen_at=NOW - timedelta(minutes=2)))
+    elif case == "different_body":
+        sink.handle_ancs(_direct_notification(body="Your code is 111222"))
+
+    assert writer.copied == []
+    assert timers.pending
+
+
+def test_early_check_still_respects_the_phone_read_flag() -> None:
+    requests = []
+    writer = _Writer()
+    sink, _notifier, timers = _sink(writer, resolve=lambda event, done: requests.append(done))
+    sink.handle(replace(_received(), timestamp=None))
+    sink.handle_ancs(_direct_notification())
+
+    assert len(requests) == 1
+    requests.pop()(OtpMetadata(NOW, True))
+    timers.settle()
+    assert writer.copied == []
+
+
+def test_early_check_runs_only_once() -> None:
+    requests = []
+    writer = _Writer()
+    sink, _notifier, timers = _sink(writer, resolve=lambda event, done: requests.append(done))
+    sink.handle(replace(_received(), timestamp=None))
+    sink.handle_ancs(_direct_notification())
+    sink.handle_ancs(_direct_notification(notification_id=44))
+    timers.settle()
+
+    assert len(requests) == 1
+
+
+def test_close_cancels_the_grace_before_a_late_notification() -> None:
+    writer = _Writer()
+    sink, _notifier, timers = _sink(writer)
+    sink.handle(_received())
+    sink.close()
+    sink.handle_ancs(_direct_notification())
+    timers.settle()
+
+    assert writer.copied == []

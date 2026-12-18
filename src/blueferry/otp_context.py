@@ -86,22 +86,68 @@ class OtpContext:
         for record in records:
             if not (group_members_from_ancs(record) or named_group_from_ancs(record)):
                 continue
-            body = str(record.get("body") or "")
-            raw_time = str(record.get("seen_at") or "")
-            try:
-                when = datetime.fromisoformat(raw_time)
-                age = abs((when - event.seen_at).total_seconds())
-            except (ValueError, TypeError):
-                continue
-            if age > CORRELATION_WINDOW_SECONDS or not body:
-                continue
-            if body == event.body:
+            if _ancs_matches(record, event.body, event.seen_at):
                 return True
-            encoded = body.rstrip("\ufffd").encode("utf-8")
-            if any(cap - 3 <= len(encoded) <= cap for cap in ANCS_MESSAGE_CAPS_REQUESTED):
-                if (event.body or "").encode("utf-8").startswith(encoded):
-                    return True
         return False
+
+    def is_direct(self, event: SmsEvent) -> bool:
+        """True only when Messages ANCS has already shown a one-to-one message.
+
+        Lets a caller skip the rest of its wait for group context. Exactly one
+        Messages notification must match this message and no other retained
+        message, and nothing may mark it as a group. Anything less is not
+        evidence, so the caller keeps waiting.
+        """
+        if self.is_group(event):
+            return False
+        records = [record for _arrived, record in self._records.values()]
+        notifications = [
+            record for record in records
+            if record.get("kind") == "ancs_notification"
+            and _ancs_matches(record, event.body, event.seen_at)
+        ]
+        if len(notifications) != 1:
+            return False
+        notification = notifications[0]
+        if group_members_from_ancs(notification) or named_group_from_ancs(notification):
+            return False
+        messages = [
+            record for record in records
+            if record.get("kind") == "sms_received"
+            and _ancs_matches(notification, record.get("body"), record.get("seen_at"))
+        ]
+        return len(messages) == 1 and messages[0].get("handle") == event.handle
 
     def clear(self) -> None:
         self._records.clear()
+
+
+def _parse_time(value: object) -> datetime | None:
+    if isinstance(value, datetime):
+        return value
+    try:
+        return datetime.fromisoformat(str(value or ""))
+    except (ValueError, TypeError):
+        return None
+
+
+def _ancs_matches(record: dict, message_body: object, message_seen_at: object) -> bool:
+    """Whether a Messages ANCS record may be the notification for a MAP body."""
+    body = str(record.get("body") or "")
+    when = _parse_time(record.get("seen_at"))
+    seen_at = _parse_time(message_seen_at)
+    if not body or when is None or seen_at is None:
+        return False
+    try:
+        age = abs((when - seen_at).total_seconds())
+    except TypeError:
+        return False
+    if age > CORRELATION_WINDOW_SECONDS:
+        return False
+    message = str(message_body or "")
+    if body == message:
+        return True
+    encoded = body.rstrip("\ufffd").encode("utf-8")
+    if any(cap - 3 <= len(encoded) <= cap for cap in ANCS_MESSAGE_CAPS_REQUESTED):
+        return message.encode("utf-8").startswith(encoded)
+    return False

@@ -227,6 +227,7 @@ class OtpClipboardSink:
         self._seen: OrderedDict[str, None] = OrderedDict()
         self._pending_confirms: set[int] = set()
         self._pending_checks: set[int] = set()
+        self._candidate_checks: dict[int, int] = {}
         self._pending_candidates: dict[int, tuple[SmsEvent, datetime]] = {}
         self._warned_fallback = False
         self._writer.start_probe()
@@ -241,6 +242,7 @@ class OtpClipboardSink:
                 log.debug("could not cancel a clipboard confirmation", exc_info=True)
         self._pending_confirms.clear()
         self._pending_checks.clear()
+        self._candidate_checks.clear()
         self._pending_candidates.clear()
         self._context.clear()
         self._writer.close()
@@ -338,16 +340,43 @@ class OtpClipboardSink:
         def check() -> bool:
             if source is not None:
                 self._pending_checks.discard(source)
-            self._check_metadata(event, code, sequence)
+            if self._candidate_checks.pop(sequence, None) is not None:
+                self._check_metadata(event, code, sequence)
             return False
 
         source = self._schedule_ms(_GROUP_GRACE_MS, check)
         self._pending_checks.add(source)
+        self._candidate_checks[sequence] = source
+        # ANCS may already have arrived before MAP.
+        self._check_confirmed_direct()
 
     def handle_ancs(self, event: AncsEvent) -> None:
         if not self._closed:
             self._context.ancs(event)
             self._invalidate_candidates()
+            self._check_confirmed_direct()
+
+    def _check_confirmed_direct(self) -> None:
+        """End the group grace early once ANCS shows a one-to-one message.
+
+        The grace period waits for group evidence. When the Messages
+        notification for a candidate has arrived and unambiguously shows a
+        one-to-one conversation, there is nothing left to wait for.
+        """
+        for sequence, source in list(self._candidate_checks.items()):
+            pending = self._pending_candidates.get(sequence)
+            if pending is None or not self._context.is_direct(pending[0]):
+                continue
+            del self._candidate_checks[sequence]
+            self._pending_checks.discard(source)
+            try:
+                self._cancel(source)
+            except Exception:
+                log.debug("could not cancel a group grace timer", exc_info=True)
+            event = pending[0]
+            code = extract_otp(getattr(event, "body", None))
+            if code is not None:
+                self._check_metadata(event, code, sequence)
 
     def message_read(self, handle: str) -> None:
         self._context.read(handle)
