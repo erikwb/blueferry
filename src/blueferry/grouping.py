@@ -32,8 +32,24 @@ CORRELATED_ANCS_ROW_IDS_FIELD = "_blueferry_correlated_ancs_row_ids"
 # character boundary can end up to three bytes short of it.
 _UTF8_CUT_SLACK = 3
 
-_TO_PREFIX = re.compile(r"^To\s+", re.IGNORECASE)
-_MEMBER_SEPARATOR = re.compile(r"\s*(?:,|&)\s*")
+# Unnamed-group subtitles by iPhone language: iOS writes them in the phone's
+# language, so a layout it does not recognise would read as a group name.
+# English: ``To you & Bob, Carol``.  French: ``Pour vous et Bob`` or
+# ``Pour vous, Bob et Carol``.  The French layout must start with "vous" so a
+# named group such as "Pour Noël et plus" keeps its name.
+_UNNAMED_GROUP_LAYOUTS = (
+    (
+        re.compile(r"^To\s+(?P<members>.*&.*)$", re.IGNORECASE | re.DOTALL),
+        re.compile(r"\s*(?:,|&)\s*"),
+    ),
+    (
+        re.compile(
+            r"^Pour\s+vous(?:\s*,\s*|\s+et\s+)(?P<members>.+)$",
+            re.IGNORECASE | re.DOTALL,
+        ),
+        re.compile(r"\s*,\s*|\s+et\s+", re.IGNORECASE),
+    ),
+)
 
 
 class _MessageCandidates:
@@ -124,23 +140,26 @@ def group_members_from_ancs(event: dict) -> list[str] | None:
 
     A non-empty subtitle alone is not enough to call something a group; other
     apps and future Messages versions may use subtitles for unrelated context.
-    For now require the exact shape observed from iOS: ``To ... & ...``.
+    For now require the exact shapes observed from iOS: ``To ... & ...`` and,
+    on a French iPhone, ``Pour vous et ...`` or ``Pour vous, ... et ...``.
     """
     if event.get("app_id") != MESSAGES_APP_ID:
         return None
     title = str(event.get("title") or "").strip()
     subtitle = str(event.get("subtitle") or "").strip()
-    if not title or not _TO_PREFIX.match(subtitle) or "&" not in subtitle:
+    if not title:
         return None
-    remainder = _TO_PREFIX.sub("", subtitle, count=1)
-    return _member_names([title, *_MEMBER_SEPARATOR.split(remainder)])
+    for layout, separator in _UNNAMED_GROUP_LAYOUTS:
+        if match := layout.match(subtitle):
+            return _member_names([title, *separator.split(match["members"])])
+    return None
 
 
 def named_group_from_ancs(event: dict) -> str | None:
     """Return the group name carried by the named-group ANCS layout.
 
     Named Messages groups use the sender as the title and the group name as
-    the subtitle. Unlike the unnamed ``To ... & ...`` layout, this supplies a
+    the subtitle. Unlike the unnamed ``To ... & ...`` layouts, this supplies a
     display name, not a unique conversation ID or a safe reply roster.
     """
     if event.get("app_id") != MESSAGES_APP_ID:

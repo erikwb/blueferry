@@ -374,7 +374,9 @@ Messages ANCS notification supplies the missing display information:
   parser decodes as U+FFFD; correlation allows for both.
 - For the observed unnamed group, the title is the sender and the subtitle is
   shaped like `To you & participant` (with further names separated by commas
-  or ampersands).
+  or ampersands). iOS writes it in the iPhone's language: in French it reads
+  `Pour vous et participant` or `Pour vous, participant et participant`.
+  Other languages are not recognised yet and are read as a group name.
 - For the observed named group, the title is the sender and the subtitle is the
   group name. This is display metadata, not a unique conversation identifier,
   and contains no member roster.
