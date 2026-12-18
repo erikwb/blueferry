@@ -22,6 +22,7 @@ from blueferry.bus import (
     new_obex_profile_bus,
     obex,
 )
+from blueferry.connectivity import is_map_connection_refused
 from blueferry.errors import ObexError
 
 log = logging.getLogger(__name__)
@@ -51,7 +52,13 @@ class ObexSession:
         return obex(self.path, "org.freedesktop.DBus.Properties")
 
 
-def _create_session(target: str, *, retry_on_forbidden: bool = True) -> ObexSession:
+def is_forbidden(error: Exception) -> bool:
+    return isinstance(error, SessionError) and (
+        "Forbidden" in str(error) or "0x43" in str(error)
+    )
+
+
+def _create_session(target: str) -> ObexSession:
     log.info("creating OBEX session (Target=%s)", target)
     log.debug("OBEX destination: %s", config.IPHONE_MAC)
     # A per-profile owner lets us discard stale or timed-out attempts without
@@ -73,9 +80,8 @@ def _create_session(target: str, *, retry_on_forbidden: bool = True) -> ObexSess
     except dbus.exceptions.DBusException as e:
         close_obex_profile_bus(target)
         msg = e.get_dbus_message() or ""
-        if retry_on_forbidden and ("Forbidden" in msg or "0x43" in msg):
-            log.warning("OBEX %s got Forbidden — retrying once with a fresh owner", target)
-            return _create_session(target, retry_on_forbidden=False)
+        # The phone can learn a capability even when access is pending.
+        # Let the supervisor schedule retries after both profiles have had a turn.
         raise SessionError(f"CreateSession({target}) failed: {e.get_dbus_name()}: {msg}")
     except Exception:
         close_obex_profile_bus(target)
@@ -85,7 +91,11 @@ def _create_session(target: str, *, retry_on_forbidden: bool = True) -> ObexSess
 class SessionManager:
     """Opens and tracks one MAP and one PBAP session for the daemon lifetime."""
 
-    def __init__(self, on_lost: Callable[[str], None] | None = None) -> None:
+    def __init__(
+        self, on_lost: Callable[[str], None] | None = None, *,
+        trace: Callable[[str], None] = lambda _event: None,
+    ) -> None:
+        self._trace = trace
         self.map: ObexSession | None = None
         self.pbap: ObexSession | None = None
         self._on_lost = on_lost
@@ -97,6 +107,7 @@ class SessionManager:
         # path. Remember them for the duration of the open so that a session
         # removed before publication is reported as a failed open.
         self._publish_lock = threading.Lock()
+        self._open_failures: dict[str, str] = {}
         self._removed_while_opening: set[str] | None = None
         self._obexd_exited_while_opening = False
 
@@ -145,6 +156,8 @@ class SessionManager:
                 lost.append("PBAP")
                 self.pbap = None
         if lost and not self._closing:
+            for profile in lost:
+                self._trace(f"{profile.lower()}_lost")
             self._notify_lost("/".join(lost) + " session disappeared")
 
     def _on_name_owner_changed(self, _name, old_owner, new_owner) -> None:
@@ -157,6 +170,7 @@ class SessionManager:
             self.map = None
             self.pbap = None
         if lost and not self._closing:
+            self._trace("obex_exited")
             self._notify_lost("obexd exited")
 
     def _publish(self, attribute: str, session: ObexSession) -> bool:
@@ -165,7 +179,9 @@ class SessionManager:
                 self._obexd_exited_while_opening
                 or session.path in (self._removed_while_opening or ())
             ):
+                self._open_failures[attribute] = "failed"
                 return False
+            self._open_failures.pop(attribute, None)
             setattr(self, attribute, session)
             return True
 
@@ -184,6 +200,11 @@ class SessionManager:
             self.pbap = None
             self._notify_lost(text[:160])
 
+    def open_failures(self) -> dict[str, str]:
+        """Only stable categories may leave the daemon, never an OBEX error string."""
+        with self._publish_lock:
+            return dict(self._open_failures)
+
     def open_all(self) -> None:
         self.start_monitoring()
         if self.map is not None and self.pbap is not None:
@@ -196,17 +217,26 @@ class SessionManager:
             for target, attribute in (("MAP", "map"), ("PBAP", "pbap")):
                 if getattr(self, attribute) is not None:
                     continue
+                self._trace(f"{attribute}_open_start")
                 try:
                     session = _create_session(target)
                 except Exception as error:
+                    category = "forbidden" if is_forbidden(error) else "failed"
+                    with self._publish_lock:
+                        self._open_failures[attribute] = category
+                    if is_map_connection_refused(error):
+                        category = "refused"
+                    self._trace(f"{attribute}_open_{category}")
                     failures.append(error)
                     continue
                 if not self._publish(attribute, session):
+                    self._trace(f"{attribute}_open_failed")
                     close_obex_profile_bus(target)
                     failures.append(SessionError(
                         f"{target} session disappeared while opening"
                     ))
                     continue
+                self._trace(f"{attribute}_open_ok")
                 log.info("%s session: %s", target, session.path)
         finally:
             with self._publish_lock:
@@ -228,7 +258,13 @@ class SessionManager:
         MAP connection.
         """
         self.start_monitoring()
-        self.pbap = _create_session("PBAP")
+        # Standalone calls have no supervisor to retry a transient refusal.
+        try:
+            self.pbap = _create_session("PBAP")
+        except SessionError as error:
+            if not is_forbidden(error):
+                raise
+            self.pbap = _create_session("PBAP")
         log.info("PBAP session: %s", self.pbap.path)
 
     def close_all(self, *, remove_remote: bool = True) -> None:
@@ -255,6 +291,8 @@ class SessionManager:
         finally:
             self.map = None
             self.pbap = None
+            with self._publish_lock:
+                self._open_failures.clear()
             self._closing = False
 
     # Convenience accessors

@@ -611,7 +611,23 @@ def _doctor_mns(log: logging.Logger) -> bool:
         return False
     mns_uuid = "00001133-0000-1000-8000-00805f9b34fb"
     if mns_uuid in {str(uuid).lower() for uuid in uuids}:
-        log.info("Local MAP notification service (MNS) advertised on %s  OK", adapter)
+        from blueferry.mns_sdp import inspect_mns
+
+        log.info("Local MAP notification service (MNS) advertised on %s", adapter)
+        record = inspect_mns()
+        if record["state"] == "verified":
+            log.info(
+                "Local MNS SDP record verified (host-wide). RFCOMM channel %s, "
+                "MAP version 0x%04x, L2CAP PSM %s, supported features %s",
+                record["rfcomm_channel"], record["map_version"],
+                record.get("l2cap_psm", "absent"), record.get("supported_features", "absent"),
+            )
+        elif record["state"] in ("missing", "invalid", "ambiguous"):
+            log.warning("Local MNS SDP record is %s. Check obexd registration.", record["state"])
+            return False
+        else:
+            log.info("Local SDP database %s. Only the adapter UUID could be checked.",
+                     record["state"])
         return True
     log.warning(
         "Local MAP notification service (MNS, UUID %s) missing on %s "

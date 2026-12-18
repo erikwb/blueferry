@@ -142,6 +142,7 @@ def test_quickshell_onboarding_state_derives_ready_stage(qml_engine) -> None:
             "daemon": True,
             "map": True,
             "pbap": True,
+            "ancs": True,
             "verified_iphone_setup": [
                 "message-notifications", "contacts", "notification-access",
             ],
@@ -777,8 +778,8 @@ def test_qt_onboarding_summary_uses_the_supplied_bluetooth_restart_command(
     component = _component(
         qml_engine, "src/blueferry/qt/qml/OnboardingSummary.qml"
     )
-    status = {"verified_iphone_setup": []}
-    compatibility = {"notifications_supported": False}
+    status = {"bluez_unresponsive": True}
+    compatibility = {"notifications_supported": True}
     default = component.createWithInitialProperties({
         "stage": "ready-without-ancs",
         "compatibility": compatibility,
@@ -834,7 +835,7 @@ def test_qt_onboarding_summary_explains_locked_contact_sync(qml_engine) -> None:
     assert summary.property("storagePolicy") == "encrypted"
     assert summary.property("storageState") == "locked"
     assert "Unlock Local Data, then sync contacts again" in summary.property("text")
-    assert "Enable Sync Contacts" not in summary.property("text")
+    assert "Check Sync Contacts" not in summary.property("text")
     summary.deleteLater()
 
 
@@ -2688,7 +2689,8 @@ def test_quickshell_ancs_hint_uses_the_bridge_restart_command(
     theme = _component(qml_engine, "data/quickshell/ThemePalette.qml").create()
     component = _component(qml_engine, "data/quickshell/PhoneSettingsPage.qml")
     page = component.createWithInitialProperties({
-        "ferryTheme": theme, "setup": quickshell_setup, "status": status,
+        "ferryTheme": theme, "setup": quickshell_setup,
+        "status": {**status, "bluez_unresponsive": True},
     })
     assert page is not None
     try:
@@ -2886,7 +2888,7 @@ def test_quickshell_pairing_checkbox_reaches_the_helper(
        setup.receiveLine(first, "pair", connected);
        check(setup.pairingTransports.map && setup.pairingTransports.pbap, "live services missing");
        check(setup.pairing && !setup.configured, "progress completed pairing prematurely");
-       check(setup.pairingStatus.includes("Messages and contacts are connected"), "progress text missing");
+       check(setup.pairingStatus.includes("Checking incoming messages"), "progress text missing");
        setup.receiveLine(first, "pair", '{"event":"transports","map":false,"pbap":false}');
        check(setup.pairingTransports.map, "malformed progress accepted");
        reply("pair", {ok:false,error:"Cancelled"}, 1);
@@ -2961,7 +2963,7 @@ def test_quickshell_settings_bindings_and_unverified_pairing(qml_engine, quicksh
     assert not message.property("visible")
     assert heading.property("visible")
     assert instructions.property("visible")
-    assert "Enable Show Message Notifications" in instructions.property("text")
+    assert "Check Show Message Notifications" in instructions.property("text")
     _evaluate(qml_engine, "setup.configured = false")
     assert not heading.property("visible")
     QMetaObject.invokeMethod(pair, "clicked")
@@ -3997,7 +3999,7 @@ Item {
     interval: 200; running: true
     onTriggered: {
       function check(value, message) { if (!value) throw new Error(message); }
-      function hint() { return phoneSettingsPage.ancsUnavailableHint(); }
+      function hint() { return phoneSettingsPage.bluetoothRestartHint(); }
       try {
         check(hint().indexOf("systemctl") >= 0, "older bridges lost the systemd text");
         backendBridge.eventReceived("host",
@@ -9783,3 +9785,70 @@ def test_settings_network_keeps_tethering_controls(qml_engine, settings_window):
     bridge.setProperty("tether", {"available": False})
     QGuiApplication.processEvents()
     assert _visual_find(page, "tetherLoader").property("active") is False
+
+
+@pytest.mark.parametrize("shell", [True, False])
+def test_notification_access_is_live_and_independent_of_sms_history(qml_engine, shell):
+    status = {"daemon": True, "map": True, "pbap": True, "ancs": False, "ancs_subscribed": True}
+    if shell:
+        component = _component(qml_engine, "data/quickshell/OnboardingState.qml")
+        presenter = component.createWithInitialProperties({
+            "notificationsSupported": True, "bluezActive": True, "configured": True,
+            "backendStatus": status,
+        })
+    else:
+        component = _component(qml_engine, "src/blueferry/qt/qml/OnboardingSummary.qml")
+        presenter = component.createWithInitialProperties({
+            "stage": "iphone-settings", "compatibility": {"notifications_supported": True},
+            "status": status,
+        })
+    assert presenter is not None
+    qml_engine.globalObject().setProperty("accessSetup", qml_engine.newQObject(presenter))
+
+    def instructions():
+        if shell:
+            return _evaluate(qml_engine, "accessSetup.pendingIphoneSetupText()")
+        return presenter.property("text")
+
+    try:
+        assert "tap Allow" in instructions()
+        assert "restart" not in instructions()
+        assert "Show Message Notifications" not in instructions()
+        assert "Sync Contacts" not in instructions()
+        key = "backendStatus" if shell else "status"
+        assert presenter.setProperty(key, {
+            "daemon": True, "ancs": True, "obex_open_failures": {"map": "failed", "pbap": "failed"},
+        })
+        assert "Show Message Notifications" in instructions()
+        assert "Sync Contacts" in instructions()
+        verified = {**status, "verified_iphone_setup": ["notification-access"]}
+        if not shell:
+            presenter.setProperty("stage", "reconnecting-notifications")
+        for subscribed in (False, True):
+            assert presenter.setProperty(key, {**verified, "ancs_subscribed": subscribed})
+            assert presenter.property("stage") == "reconnecting-notifications"
+            if shell:
+                assert not instructions()
+                hint = _evaluate(qml_engine, "accessSetup.notificationHint()")
+            else:
+                hint = instructions()
+            assert ("working before" if subscribed else "Reconnecting iPhone notifications") in hint
+            assert "tap Allow" not in hint
+            assert "Finish Setup" not in hint
+        if not shell:
+            presenter.setProperty("stage", "iphone-settings")
+        else:
+            presenter.setProperty(key, {**status, "ancs": True})
+            assert presenter.property("stage") == "ready"
+        assert presenter.setProperty(key, {**status, "ancs": True, "mns_connected": False})
+        assert "Waiting for incoming messages" in instructions()
+        if shell:
+            assert presenter.property("stage") == "iphone-settings"
+        assert presenter.setProperty(key, {
+            **status, "ancs": True, "map": False, "verified_iphone_setup": ["message-notifications"],
+            "obex_open_failures": {"map": "forbidden"},
+        })
+        assert "Show Message Notifications" in instructions()
+        assert "Sync Contacts" not in instructions()
+    finally:
+        presenter.deleteLater()

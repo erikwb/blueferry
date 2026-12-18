@@ -168,6 +168,14 @@ def _connection_was_lost(error: dbus.exceptions.DBusException) -> bool:
     )
 
 
+def _permission_error(error: dbus.exceptions.DBusException) -> bool:
+    name = error.get_dbus_name() or ""
+    detail = (error.get_dbus_message() or "").casefold()
+    return name.endswith((".NotAuthorized", ".NotPermitted")) or any(
+        word in detail for word in ("not authorized", "permission denied", "forbidden")
+    )
+
+
 def _notify_registration_pending(error: dbus.exceptions.DBusException) -> bool:
     """Return whether BlueZ already holds this sender's notify registration.
 
@@ -230,6 +238,7 @@ class AncsClient:
         include_app_notification: Callable[[str], bool] | None = None,
         on_transport_failure: Callable[[], object] | None = None,
         *,
+        trace: Callable[[str], None] = lambda _event: None,
         on_call_activity: Callable[[str], None] | None = None,
         previously_authorized: bool = False,
         notification_actions: bool | Callable[[], bool] = False,
@@ -241,6 +250,7 @@ class AncsClient:
         cancel: Callable[[int], object] = GLib.source_remove,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
+        self._trace = trace
         self.device_path = device_path
         self.on_event = on_event
         self.on_status = on_status
@@ -692,6 +702,7 @@ class AncsClient:
     def _mark_transport_failed(self) -> None:
         """Latch a stale GATT transport until LE cycles or a probe succeeds."""
         was_connected = self.connected
+        self._trace("ancs_transport_failed")
         self._transport_blocked = True
         self._bearer_ready = False
         self._cancel_bearer_settle()
@@ -772,12 +783,18 @@ class AncsClient:
         if _char_path_to_device_path(path_s) != self.device_path:
             return
         if uuid == NOTIFICATION_SOURCE_CHAR:
+            if self._ns_path != path_s:
+                self._trace("ancs_notification_source")
             self._ns_path = path_s
             log.info("ANCS Notification Source found: %s", path_s)
         elif uuid == DATA_SOURCE_CHAR:
+            if self._ds_path != path_s:
+                self._trace("ancs_data_source")
             self._ds_path = path_s
             log.info("ANCS Data Source found:         %s", path_s)
         elif uuid == CONTROL_POINT_CHAR:
+            if self._cp_path != path_s:
+                self._trace("ancs_control_point")
             self._cp_path = path_s
             log.info("ANCS Control Point found:       %s", path_s)
         if self._legacy_connected and self._transport_blocked:
@@ -794,6 +811,7 @@ class AncsClient:
         for attr in ("_ns_path", "_ds_path", "_cp_path"):
             if getattr(self, attr) == path_s:
                 was_connected = self.connected
+                self._trace("ancs_characteristic_removed")
                 setattr(self, attr, None)
                 self._cancel_subscribe_retry()
                 self._cancel_authorization_retry()
@@ -867,6 +885,7 @@ class AncsClient:
             return
         generation = self._bluez_owner_generation
         subscription_generation = self._subscription_generation
+        self._trace("ancs_subscribe_start")
         ns_path = self._ns_path
         ds_path = self._ds_path
 
@@ -946,6 +965,7 @@ class AncsClient:
                 remove_attempt_matches(matches)
                 log.debug("discarded stale ANCS subscribe attempt after the session changed")
                 return
+            self._trace("ancs_subscribe_failed")
             log.warning("ANCS StartNotify failed: %s", e.get_dbus_name())
             self._observe_permission_error(e)
             for match in matches:
@@ -968,6 +988,7 @@ class AncsClient:
             return
         self._cancel_subscribe_retry()
         self._characteristic_signal_matches = matches
+        self._trace("ancs_subscribed")
         self._notify_started = True
         # A fresh Notification Source subscription starts a new UID session.
         self._reset_actions()
@@ -1025,9 +1046,11 @@ class AncsClient:
         if self._legacy_connected:
             delay = self._legacy_retry_delay
             self._legacy_retry_delay = min(delay * 2, LEGACY_RETRY_CAP_SECONDS)
+        self._trace("ancs_subscribe_retry_scheduled")
         self._subscribe_retry_id = self._schedule(delay, self._retry_subscribe)
 
     def _retry_subscribe(self) -> bool:
+        self._trace("ancs_subscribe_retry")
         self._subscribe_retry_id = None
         if self._started:
             if self._legacy_connected:
@@ -1086,6 +1109,7 @@ class AncsClient:
             or self._authorization_retry_id is not None
         ):
             return
+        self._trace("ancs_probe_retry_scheduled")
         self._authorization_retry_id = self._schedule(
             AUTHORIZATION_RETRY_SECONDS,
             self._retry_authorization,
@@ -1096,6 +1120,7 @@ class AncsClient:
         )
 
     def _retry_authorization(self) -> bool:
+        self._trace("ancs_probe_retry")
         self._authorization_retry_id = None
         self._queue_authorization_probe()
         return False
@@ -1116,6 +1141,7 @@ class AncsClient:
         self._schedule_legacy_health()
         if self._authorized:
             return
+        self._trace("ancs_authorized")
         self._authorized = True
         self._was_authorized = True
         self._cancel_authorization_retry()
@@ -1280,6 +1306,8 @@ class AncsClient:
         cp_path = self._cp_path
         request = self._request_queue.popleft()
         self._active_request = request
+        if request.authorization_probe:
+            self._trace("ancs_probe_start")
         token = object()
         self._cp_write_token = token
 
@@ -1325,6 +1353,8 @@ class AncsClient:
                 if released:
                     self._pump_requests()
                 return
+            if request.authorization_probe:
+                self._trace("ancs_probe_written")
             self._request_timeout_id = self._schedule(
                 REQUEST_TIMEOUT_SECONDS, self._request_timed_out
             )
@@ -1354,6 +1384,8 @@ class AncsClient:
                 and request.busy_retries < MAX_CONTROL_POINT_BUSY_RETRIES
             ):
                 log.info("ANCS Control Point busy; retrying the request")
+                if request.authorization_probe:
+                    self._trace("ancs_probe_busy_retry")
                 request.busy_retries += 1
                 self._active_request = None
                 self._request_queue.push_front(request.key, request)
@@ -1370,6 +1402,10 @@ class AncsClient:
                     return
                 self._pump_requests()
                 return
+            if request.authorization_probe:
+                self._trace(
+                    "ancs_probe_not_permitted" if _permission_error(error) else "ancs_probe_failed"
+                )
             log.warning("ANCS CP WriteValue failed: %s: %s", name, detail)
             self._observe_permission_error(error)
             if _connection_was_lost(error):
@@ -1435,11 +1471,7 @@ class AncsClient:
         self._cp_busy_retry_id = None
 
     def _observe_permission_error(self, error: dbus.exceptions.DBusException) -> None:
-        name = error.get_dbus_name() or ""
-        detail = (error.get_dbus_message() or "").casefold()
-        if name.endswith((".NotAuthorized", ".NotPermitted")) or any(
-            word in detail for word in ("not authorized", "permission denied", "forbidden")
-        ):
+        if _permission_error(error):
             self.permission_denied = True
             # iOS answers this way once the user turns off notification
             # sharing for this computer, without dropping the link. Stop
@@ -1458,6 +1490,8 @@ class AncsClient:
             request.assembler.command if request and request.assembler else "none",
         )
         self._request_timeout_id = None
+        if request is not None and request.authorization_probe:
+            self._trace("ancs_probe_timeout")
         if request is not None and request.authorization_probe and self._was_authorized:
             if self._refresh_notifications(request):
                 return False
@@ -1691,6 +1725,8 @@ class AncsClient:
         # Actions that were never written did not reach the phone.
         self._drop_queued_actions(lambda _action: True, ACTION_DISCONNECTED)
         self._request_queue.clear()
+        if self._active_request is not None and self._active_request.authorization_probe:
+            self._trace("ancs_probe_interrupted")
         self._finish_active_request()
         self._pending_app_lookups.clear()
         self._app_lookup_requested.clear()
@@ -1710,6 +1746,8 @@ class AncsClient:
         try:
             complete = request.assembler.feed(bytes(value))
         except ValueError as error:
+            if request.authorization_probe:
+                self._trace("ancs_probe_invalid_response")
             log.error("DS reassembly failed: %s", error)
             failed = self._finish_active_request()
             self._abandon_request(failed)
@@ -1724,6 +1762,8 @@ class AncsClient:
         try:
             ev = DataSourceEvent.parse(complete)
         except ValueError as error:
+            if request.authorization_probe:
+                self._trace("ancs_probe_invalid_response")
             log.error("DS parse failed: %s", error)
             self._abandon_request(request)
             self._pump_requests()
@@ -1788,11 +1828,14 @@ class AncsClient:
             try:
                 app_attrs = AppAttributes.parse(ev.body)
             except ValueError as error:
+                if request.authorization_probe:
+                    self._trace("ancs_probe_invalid_response")
                 log.error("AppAttributes parse failed: %s", error)
                 self._abandon_request(request)
                 self._pump_requests()
                 return
             if request.authorization_probe:
+                self._trace("ancs_probe_response")
                 self._mark_authorized()
             self._handle_app_attrs(app_attrs)
         self._pump_requests()

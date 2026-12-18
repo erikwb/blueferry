@@ -301,6 +301,7 @@ def save_report(report: Mapping[str, Any], *, directory: Path | None = None) -> 
         aliases = prepared.pop("_aliases", [])
         if not isinstance(aliases, list):
             aliases = []
+        prepared.pop("_trace_ns", None)
         origin = prepared.pop("_t0", None)
         timeline = prepared.get("timeline")
         if isinstance(origin, (int, float)):

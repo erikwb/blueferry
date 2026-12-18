@@ -64,6 +64,7 @@ class FakeWorker:
 
 def make_supervisor(
     *,
+    trace=lambda _event: None,
     partial_ready=None,
     attempt_pending=None,
     first_attempt=None,
@@ -82,6 +83,7 @@ def make_supervisor(
         on_ready=lambda: ready.append(True),
         on_lost=lost.append,
         on_status=lambda: statuses.append(True),
+        trace=trace,
         on_partial_ready=partial_ready,
         on_attempt_pending=attempt_pending,
         on_first_attempt_complete=first_attempt,
@@ -158,8 +160,9 @@ def test_recovery_pause_discards_partial_consumers_once(profile):
 
 
 def test_forbidden_failure_polls_and_retries() -> None:
+    events = []
     supervisor, _sessions, worker, scheduled, _ready, _lost, _statuses = (
-        make_supervisor()
+        make_supervisor(trace=events.append)
     )
     supervisor.start()
     worker.fail(SessionError("org.bluez.obex.Error.Forbidden"))
@@ -168,6 +171,7 @@ def test_forbidden_failure_polls_and_retries() -> None:
     assert scheduled[0][0] == INITIAL_MAP_CONNECT_POLL_SECONDS
     assert scheduled[0][1]() is False
     assert len(worker.jobs) == 1
+    assert events == ["profiles_retry_scheduled", "profiles_retry"]
 
 
 def test_partial_profile_availability_is_published_while_retrying() -> None:

@@ -242,8 +242,8 @@ ADAPTER: str = _configured_adapter()
 
 # ---- BlueZ pairing identity (see PROTOCOL.md) ---------------------------
 
-# Class-of-Device: A/V Hands-Free Device. iOS surfaces MAP/PBAP toggles
-# only when the adapter presents itself with this CoD class.
+# A/V Hands-Free Device is the tested identity for MAP/PBAP pairing.
+# The class alone does not establish which permissions iOS will offer.
 COD_MAJOR: int = 4   # Audio/Video
 COD_MINOR: int = 8   # = bits 7-2 → 0x02 = Hands-Free Device
 

@@ -17,7 +17,7 @@ import dbus.exceptions
 from gi.repository import GLib
 
 from blueferry import bluetooth_capabilities as capabilities
-from blueferry import config, pairing_diagnostics, quirks_report
+from blueferry import config, mns_sdp, pairing_diagnostics, quirks_report
 from blueferry.audio_activity import audio_activity
 from blueferry.bearer_supervisor import preferred_bearer_unavailable
 from blueferry.bluetooth_devices import PairedDevice
@@ -782,24 +782,30 @@ def _remove_legacy_phone_audio_policy(attempt: PairingAttempt) -> bool:
     return changed
 
 
-def _wait_for_pairing_audio_profiles(adapter: str) -> None:
-    """Observe a usable profile, including cleanup racing daemon startup."""
+def _wait_for_local_service(adapter: str, services: set[str], timeout: float) -> bool:
+    """Wait for BlueZ to publish any of the requested local service UUIDs."""
     props = dbus.Interface(
         get_system_bus().get_object("org.bluez", f"/org/bluez/{adapter}"),
         "org.freedesktop.DBus.Properties",
     )
+
+    def ready() -> bool:
+        return bool(services.intersection({
+            str(uuid).lower() for uuid in props.Get("org.bluez.Adapter1", "UUIDs", timeout=1)
+        }))
+
+    return _dispatching_wait(time.monotonic() + timeout, ready)
+
+
+def _wait_for_pairing_audio_profiles(adapter: str) -> None:
+    """Observe a usable profile, including cleanup racing daemon startup."""
     sink_roles = {
         "0000110b-0000-1000-8000-00805f9b34fb",  # A2DP sink
         "0000111e-0000-1000-8000-00805f9b34fb",  # HFP hands-free
         "00001108-0000-1000-8000-00805f9b34fb",  # HSP headset
     }
 
-    def ready() -> bool:
-        return bool(sink_roles.intersection({
-            str(uuid).lower() for uuid in props.Get("org.bluez.Adapter1", "UUIDs", timeout=1)
-        }))
-
-    if not _dispatching_wait(time.monotonic() + 10, ready):
+    if not _wait_for_local_service(adapter, sink_roles, 10):
         raise PairingError(
             "Bluetooth audio profiles are unavailable. Start or restart the desktop "
             "audio service, then retry pairing."
@@ -826,7 +832,28 @@ def _activate_obex_mns() -> None:
         raise PairingError(
             f"Could not activate BlueZ's MAP notification service: {detail}"
         ) from error
-    log.info("BlueZ OBEX/MNS service is available during pairing")
+    log.info("BlueZ OBEX process is responding")
+
+
+def _check_mns_registration(adapter: str, attempt: PairingAttempt) -> None:
+    # Ping activates obexd. The adapter's local service list can lag behind
+    # or be unavailable, and cannot prove what the phone actually saw.
+    try:
+        registered = _wait_for_local_service(adapter, {_bluetooth_uuid(0x1133)}, 3)
+    except dbus.exceptions.DBusException:
+        log.warning("Could not query local MAP notification service on %s", adapter)
+        quirks_report.mark(attempt, "obex_mns_unknown")
+        registered = None
+    if registered:
+        quirks_report.mark(attempt, "obex_mns_ready")
+    elif registered is False:
+        log.warning("BlueZ has not reported the MAP notification service on %s", adapter)
+        quirks_report.mark(attempt, "obex_mns_missing")
+    record = mns_sdp.inspect_mns()
+    attempt["mns_sdp"] = record
+    quirks_report.mark(attempt, "mns_sdp_checked", state=record["state"])
+    if record["state"] in ("invalid", "missing", "ambiguous"):
+        log.warning("Local MAP notification SDP record: %s", record["state"])
 
 
 def _wait_for_daemon_transports(
@@ -848,6 +875,7 @@ def _wait_for_daemon_transports(
         reader = status_reader
     deadline = time.monotonic() + timeout
     next_bluez_snapshot = 0.0
+    mns_deadline: float | None = None
     previous: PairingTransports | None = None
     quirks_report.mark(attempt, "waiting_for_transports")
     while time.monotonic() < deadline:
@@ -878,10 +906,17 @@ def _wait_for_daemon_transports(
             previous = current
             if transports_changed is not None:
                 transports_changed(current)
-        if current.ancs or (
-            not notifications_supported and current.map and current.pbap
-        ):
+        if current.ancs:
             return current
+        if not notifications_supported and current.map and current.pbap:
+            # Without an ANCS wait the return connection can lag MAP by a
+            # second. Give it a short window to appear in the pairing report.
+            if getattr(status, "extra", {}).get("mns_connected") is not False:
+                return current
+            if mns_deadline is None:
+                mns_deadline = now + 2.0
+            if now >= mns_deadline:
+                return current
         time.sleep(0.5)
     return previous or PairingTransports()
 
@@ -1324,7 +1359,8 @@ def _prepare_classic_transport(adapter: str, attempt: PairingAttempt) -> None:
         )
     quirks_report.mark(attempt, "prepare_classic_done")
     _activate_obex_mns()
-    quirks_report.mark(attempt, "obex_mns_ready")
+    quirks_report.mark(attempt, "obex_activated")
+    _check_mns_registration(adapter, attempt)
 
 
 @contextmanager
@@ -1541,7 +1577,7 @@ def _register_solicitation(
     quirks_report.mark(attempt, "advert_register_sent")
     if not bluez_setup.register_advert(adapter, settle_for_pairing=True):
         quirks_report.mark(attempt, "advert_unavailable")
-        # Solicitation helps ANCS discovery, but MAP/PBAP do not depend on it.
+        # Solicitation can help surface the switches on some iOS versions.
         # Keep the selected policy so the daemon can still retry ANCS setup.
         log.warning(
             "ANCS solicitation is unavailable; continuing with MAP/PBAP"
@@ -1550,6 +1586,23 @@ def _register_solicitation(
     resources.advert_registered = True
     quirks_report.mark(attempt, "advert_ready")
     _record_bluez_state(attempt, device.device_path, "advert_ready", force=True)
+
+
+def _iphone_steps(transports: PairingTransports, ancs_enabled: bool) -> tuple[str, ...]:
+    steps = []
+    if ancs_enabled and not transports.ancs:
+        steps.append("Keep the iPhone unlocked in Settings and tap Allow for system notifications")
+    if not transports.map:
+        steps.append("Check Show Message Notifications")
+    if not transports.pbap:
+        steps.append("Check Sync Contacts")
+    if not steps:
+        return ()
+    return (
+        "Open Settings → Bluetooth and tap ⓘ next to this computer",
+        *steps,
+        "If a switch is missing, reopen the entry and check both entries if listed twice",
+    )
 
 
 def _handoff_to_daemon(
@@ -1692,12 +1745,7 @@ def _execute_pairing(
         ),
         ancs_enabled=policy.ancs_enabled,
         transports=transports,
-        iphone_steps=(
-            "Open Settings → Bluetooth and tap ⓘ next to this computer",
-            "If this computer is listed twice, check both entries",
-            "Toggle on Show Message Notifications and Sync Contacts",
-            "You may need to back out and tap ⓘ again to make these toggles appear",
-        ),
+        iphone_steps=_iphone_steps(transports, policy.ancs_enabled),
     )
     return outcome
 

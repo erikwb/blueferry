@@ -21,6 +21,7 @@ def _pairing_diagnostics(monkeypatch):
     )
     monkeypatch.setattr(pair_setup, "_remove_legacy_phone_audio_policy", lambda _attempt: None)
     monkeypatch.setattr(pair_setup, "_wait_for_pairing_audio_profiles", lambda _adapter: None)
+    monkeypatch.setattr(pair_setup, "_check_mns_registration", lambda *_args: None)
 
 
 @pytest.fixture
@@ -898,3 +899,28 @@ def test_le_bond_findings_reject_untrusted_values() -> None:
         "last_le_disconnect_reason": "",
     }
     assert le_bond_findings({"le_flap_count": -5})["le_flap_count"] == 0
+
+
+def test_profile_failure_milestones_survive_retries_without_raw_errors() -> None:
+    attempt = {"timeline": []}
+    extra = {"obex_open_failures": {"map": "forbidden", "pbap": "failed", "other": "private"}}
+    for _ in range(2):
+        pair_setup._remember_daemon_status(attempt, SimpleNamespace(extra=extra))
+    pair_setup._remember_daemon_status(
+        attempt, SimpleNamespace(extra={"obex_open_failures": {"map": "private path"}}),
+    )
+    assert [row["event"] for row in attempt["timeline"]] == [
+        "map_open_forbidden", "pbap_open_failed",
+    ]
+    assert "private" not in str(attempt)
+
+
+def test_mns_milestone_requires_the_phone_return_connection() -> None:
+    attempt = {"timeline": []}
+    for connected in (False, True, True):
+        pair_setup._remember_daemon_status(
+            attempt, SimpleNamespace(extra={"mns_connected": connected}),
+        )
+        assert attempt["daemon"]["mns_connected"] is connected
+        assert len(attempt["timeline"]) == int(connected)
+    assert attempt["timeline"][0]["event"] == "mns_connected"
