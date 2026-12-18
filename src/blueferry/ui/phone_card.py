@@ -9,7 +9,8 @@ the daemon status for the Calls and Notifications tabs (see
 (:meth:`PhoneCard.set_watched`). Every label takes iPhone text (the phone's
 name, track titles, the operator) verbatim, never as Pango markup. The
 Quick Settings button holds the sound and away lock switches
-(``ui/quick_switches.py``).
+(``ui/quick_switches.py``). The window adds the plugins' glance chips after
+the battery and signal (:meth:`PhoneCard.add_accessories`).
 """
 
 from __future__ import annotations
@@ -79,9 +80,8 @@ def load_phone_name(done: Callable[[str], None]) -> None:
 
 def _hint_label() -> Gtk.Label:
     return Gtk.Label(
-        xalign=0, wrap=True, lines=2, ellipsize=_END,
-        max_width_chars=48, use_markup=False, css_classes=["dim-label", "caption"],
-        hexpand=True,
+        xalign=0, wrap=True, max_width_chars=40, use_markup=False,
+        css_classes=["dim-label", "caption"], hexpand=True,
     )
 
 
@@ -98,6 +98,7 @@ class PhoneCard(Gtk.Box):
         self._status: dict = BackendStatus().to_dict()
         self._now_playing: dict = {}
         self._listeners: list[Callable[[dict], None]] = []
+        self._accessories: Gtk.Widget | None = None
         self._status_read = CoalescedRead(
             client.get_status_async, self._status_loaded,
             lambda _message: self._status_loaded(BackendStatus()),
@@ -112,7 +113,7 @@ class PhoneCard(Gtk.Box):
         # ---- identity: icon, name, connection ---------------------------
         identity = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         identity.append(Gtk.Image(
-            icon_name="phone-apple-iphone-symbolic", pixel_size=32, valign=Gtk.Align.CENTER,
+            icon_name="phone-apple-iphone-symbolic", pixel_size=26, valign=Gtk.Align.CENTER,
         ))
         names = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
         self.name_label = Gtk.Label(
@@ -126,7 +127,10 @@ class PhoneCard(Gtk.Box):
         names.append(self.name_label)
         names.append(self.connection_label)
         identity.append(names)
-        self.append(identity)
+        # Keep phone actions beside the name even when media wraps onto a second row.
+        self.summary = Gtk.Box(spacing=12, hexpand=True)
+        self.summary.append(identity)
+        self.append(self.summary)
 
         # ---- battery, signal and network, or why they are missing -------
         self.status_box = Gtk.Box(
@@ -136,8 +140,7 @@ class PhoneCard(Gtk.Box):
         self.status_chips = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         self.status_hint = _hint_label()
         self.status_box.append(self.status_chips)
-        self.status_box.append(self.status_hint)
-        self.append(self.status_box)
+        self.summary.append(self.status_box)
 
         # ---- now playing, or why it is not shown ------------------------
         self.media_box = Gtk.Box(
@@ -186,7 +189,6 @@ class PhoneCard(Gtk.Box):
         self.media_box.append(self.volume_level)
         self.media_box.append(self.volume_buttons["up"])
         self.media_hint = _hint_label()
-        self.media_box.append(self.media_hint)
         self.append(self.media_box)
 
         # ---- quick settings: the sound and the away lock ----------------
@@ -198,15 +200,21 @@ class PhoneCard(Gtk.Box):
         self.away_lock = ProximitySwitch(away_lock_row(), client, toast)
         switches.append(self.sound.row)
         switches.append(self.away_lock.row)
+        options = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        options.append(switches)
+        options.append(self.status_hint)
+        options.append(self.media_hint)
         self.quick_settings = Gtk.MenuButton(
             icon_name="preferences-system-symbolic", tooltip_text=_("Quick Settings"),
             valign=Gtk.Align.CENTER, halign=Gtk.Align.END, css_classes=["flat"],
-            popover=Gtk.Popover(child=switches),
+            popover=Gtk.Popover(child=options),
         )
         self.quick_settings.update_property(
             [Gtk.AccessibleProperty.LABEL], [_("Quick Settings")],
         )
-        self.append(self.quick_settings)
+        self.actions = Gtk.Box(halign=Gtk.Align.END, hexpand=True)
+        self.actions.append(self.quick_settings)
+        self.summary.append(self.actions)
 
         client.connect("status-invalidated", lambda _c: self._status_read.refresh())
         client.connect("availability-changed", self._availability_changed)
@@ -219,6 +227,18 @@ class PhoneCard(Gtk.Box):
     @property
     def status(self) -> dict:
         return self._status
+
+    def add_accessories(self, widget: Gtk.Widget) -> None:
+        """Put ``widget`` (the plugins' glance chips) right after the
+        phone's battery and signal, so it shows and hides with the card."""
+        self.status_box.insert_child_after(widget, self.status_chips)
+        self._accessories = widget
+        widget.connect("notify::visible", lambda *_args: self._show_status_box())
+
+    def _show_status_box(self) -> None:
+        # The plugins' levels show without the phone's own battery too.
+        accessories = self._accessories is not None and self._accessories.get_visible()
+        self.status_box.set_visible(self.status_chips.get_visible() or accessories)
 
     def add_status_listener(self, listener: Callable[[dict], None]) -> None:
         """Call ``listener(status)`` with every status read (``to_dict``)."""
@@ -286,6 +306,7 @@ class PhoneCard(Gtk.Box):
             item.append(Gtk.Label(label=chip.text, use_markup=False, ellipsize=_END))
             self.status_chips.append(item)
         self.status_chips.set_visible(bool(state.chips))
+        self._show_status_box()
         self.status_chips.set_tooltip_text(state.summary or None)
         self.status_chips.update_property([Gtk.AccessibleProperty.LABEL], [state.summary])
         self.status_hint.set_label(state.hint)
@@ -295,6 +316,7 @@ class PhoneCard(Gtk.Box):
 
     def _render_media(self) -> None:
         state = media(self._status, self._now_playing)
+        self.media_box.set_visible(state.available)
         self.media_title.set_visible(state.available)
         self.media_title.set_label(state.title)
         self.media_title.set_tooltip_text(state.title or None)

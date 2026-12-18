@@ -16,6 +16,7 @@ GridLayout {
     // A recent call picked in the global search (a ListCallHistory id).
     property string focusedCallId: ""
     signal messageRequested(string address)
+    signal settingsRequested()
 
     readonly property var hints: callsTab.bridge.featureHints || ({})
     readonly property bool callsEnabled: (callsTab.bridge.status || {}).calls_enabled === true
@@ -66,6 +67,43 @@ GridLayout {
     }
 
 
+    // Reveal a new ringing call even when the dial pad was scrolled to the
+    // bottom. A status refresh for the same call must not move the viewport.
+    readonly property string ringingId: phoneCalls.find(call => call.ringing)?.call_id || ""
+    onRingingIdChanged: if (ringingId) Qt.callLater(revealRingingCall)
+    onVisibleChanged: if (visible && ringingId) Qt.callLater(revealRingingCall)
+
+    function revealRingingCall() {
+        if (!visible || !ringingId) return
+        const index = phoneCalls.findIndex(call => call.call_id === ringingId)
+        const item = runningCards.itemAt(index)
+        if (!item) return
+        const view = dialerScroll.contentItem as Flickable
+        view.contentY = Math.max(0, Math.min(item.y, view.contentHeight - view.height))
+    }
+
+    component CallAction: Controls.Button {
+        id: action
+        required property color fill
+        implicitHeight: Kirigami.Units.gridUnit * 2.25
+        horizontalPadding: Kirigami.Units.largeSpacing * 2
+        contentItem: Controls.Label {
+            text: action.text
+            color: "white"
+            font.weight: Font.DemiBold
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+        }
+        background: Rectangle {
+            radius: Kirigami.Units.cornerRadius * 2
+            color: action.down ? Qt.darker(action.fill, 1.15)
+                : action.hovered ? Qt.lighter(action.fill, 1.1) : action.fill
+            opacity: action.enabled ? 1 : 0.5
+            border.width: action.visualFocus ? 2 : 0
+            border.color: Kirigami.Theme.focusColor
+        }
+    }
+
     columns: width > Kirigami.Units.gridUnit * 36 ? 2 : 1
     columnSpacing: 0
     rowSpacing: 0
@@ -96,6 +134,7 @@ GridLayout {
 
             // Running calls: only while one exists.
             Repeater {
+                id: runningCards
                 model: callsTab.phoneCalls
                 delegate: CardFrame {
                     id: activeCall
@@ -110,31 +149,24 @@ GridLayout {
                     objectName: "activeCallCard"
                     Layout.fillWidth: true
                     title: activeCall.card.title || ""
+                    subtitleItem.font.weight: activeCall.card.ringing ? Font.DemiBold : Font.Normal
                     subtitleItem.objectName: "activeCallState"
                     subtitle: activeCall.card.subtitle || ""
                     leading: Component {
                         ContactAvatar {
                             bridge: callsTab.bridge
+                            displayName: activeCall.card.title || ""
                             address: activeCall.modelData.number || ""
                         }
                     }
                     actions: [
-                        Controls.Button {
+                        CallAction {
+                            objectName: "activeCallAnswer"
+                            fill: "#187748"
                             visible: activeCall.card.ringing === true
                             text: activeCall.card.answer || ""
-                            icon.name: "call-start"
                             enabled: !callsTab.bridge.busy
                             onClicked: callsTab.bridge.answerCall(activeCall.modelData.call_id)
-                        },
-                        Controls.Button {
-                            objectName: "activeCallDeclineMessage"
-                            visible: activeCall.card.ringing === true
-                                && activeCall.declineView.available === true
-                            text: activeCall.declineView.label || ""
-                            icon.name: "mail-reply-sender"
-                            enabled: !callsTab.bridge.busy
-                            onClicked: declineDialog.present(
-                                activeCall.modelData.call_id, activeCall.declineView)
                         },
                         Controls.Button {
                             visible: activeCall.card.ringing !== true
@@ -144,13 +176,22 @@ GridLayout {
                             enabled: !callsTab.bridge.busy
                             onClicked: callsTab.bridge.swapCalls()
                         },
-                        Controls.Button {
+                        CallAction {
                             objectName: "activeCallHangup"
+                            fill: "#b32e40"
                             text: activeCall.card.hangup || ""
-                            icon.name: "call-stop"
                             enabled: !callsTab.bridge.busy
-                            palette.button: Kirigami.Theme.negativeBackgroundColor
                             onClicked: callsTab.bridge.hangupCall(activeCall.modelData.call_id)
+                        },
+                        Controls.ToolButton {
+                            objectName: "activeCallDeclineMessage"
+                            visible: activeCall.card.ringing === true
+                                && activeCall.declineView.available === true
+                            text: activeCall.declineView.label || ""
+                            icon.name: "mail-reply-sender"
+                            enabled: !callsTab.bridge.busy
+                            onClicked: declineDialog.present(
+                                activeCall.modelData.call_id, activeCall.declineView)
                         }
                     ]
                     // Keypad tones (DTMF) go to the active call only. The text
@@ -325,6 +366,12 @@ GridLayout {
                 visible: !callsTab.callsEnabled || !callsTab.callsReady
                 type: Kirigami.MessageType.Information
                 text: callsTab.notReadyText
+                actions: [Kirigami.Action {
+                    visible: !callsTab.callsEnabled
+                    text: qsTr("Call Settings")
+                    icon.name: "configure"
+                    onTriggered: callsTab.settingsRequested()
+                }]
             }
 
             ColumnLayout {
@@ -341,7 +388,13 @@ GridLayout {
                         Layout.fillWidth: true
                         horizontalAlignment: Text.AlignHCenter
                         font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.8
-                        background: null
+                        implicitHeight: Kirigami.Units.gridUnit * 2.75
+                        background: Rectangle {
+                            radius: Kirigami.Units.cornerRadius * 2
+                            color: Kirigami.Theme.alternateBackgroundColor
+                            border.width: dialField.activeFocus ? 2 : 0
+                            border.color: Kirigami.Theme.focusColor
+                        }
                         placeholderText: qsTr("Number or name")
                         Accessible.name: qsTr("Phone number or contact name")
                         onTextEdited: searchTimer.restart()
@@ -383,6 +436,7 @@ GridLayout {
                         leading: Component {
                             ContactAvatar {
                                 bridge: callsTab.bridge
+                                displayName: suggestion.modelData.name
                                 address: suggestion.modelData.address
                             }
                         }
@@ -510,7 +564,11 @@ GridLayout {
             EmptyState {
                 anchors.centerIn: parent
                 objectName: "callHistoryHint"
-                dimmed: true
+                helpfulAction: Kirigami.Action {
+                    text: qsTr("Call Settings")
+                    icon.name: "configure"
+                    onTriggered: callsTab.settingsRequested()
+                }
                 icon.name: "call-start"
                 text: qsTr("Recent Calls Are Off")
                 explanation: callsTab.hints.callHistory || ""

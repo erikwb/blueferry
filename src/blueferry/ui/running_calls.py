@@ -27,7 +27,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 
-from gi.repository import Adw, Gtk
+from gi.repository import Adw, GObject, Gtk, Pango
 
 from blueferry import call_audio_view, phone_link_view, quick_reply_view
 from blueferry.client_tasks import TimerFactory
@@ -43,6 +43,8 @@ TICK_MS = 1000
 
 
 class RunningCalls(Gtk.ListBox):
+    compact = GObject.Property(type=bool, default=False)
+
     def __init__(
         self,
         client,
@@ -211,6 +213,7 @@ class RunningCalls(Gtk.ListBox):
                 old.update(new)
                 card = phone_link_view.call_card(old, now)
                 row.set_title(card["title"])
+                row.set_tooltip_text(card["title"])
                 row.set_subtitle(card["subtitle"])
                 avatar.set_text(card["title"])
             self._render_audio()
@@ -385,7 +388,10 @@ class RunningCalls(Gtk.ListBox):
 
     def _row(self, call: dict, card: dict) -> Adw.ActionRow:
         row = Adw.ActionRow(title=card["title"], subtitle=card["subtitle"], use_markup=False)
-        avatar = Adw.Avatar(size=36, text=card["title"], show_initials=True)
+        row.add_css_class("running-call")
+        row.set_title_lines(1)
+        row.set_tooltip_text(card["title"])
+        avatar = Adw.Avatar(size=48, text=card["title"], show_initials=True)
         row.add_prefix(avatar)
         call_id = str(call.get("call_id") or "")
         buttons = []
@@ -458,9 +464,17 @@ class RunningCalls(Gtk.ListBox):
         self._render_sensitivity()
 
     def _button(self, icon: str, label: str, style: str, action) -> Gtk.Button:
+        content = Gtk.Box(spacing=6, halign=Gtk.Align.CENTER)
+        content.append(Gtk.Image(icon_name=icon))
+        caption = Gtk.Label(label=label, ellipsize=Pango.EllipsizeMode.END, max_width_chars=16)
+        content.append(caption)
+        self.bind_property(
+            "compact", caption, "visible",
+            GObject.BindingFlags.INVERT_BOOLEAN | GObject.BindingFlags.SYNC_CREATE,
+        )
         button = Gtk.Button(
-            icon_name=icon, tooltip_text=label, valign=Gtk.Align.CENTER,
-            css_classes=["circular", style],
+            child=content, tooltip_text=label, valign=Gtk.Align.CENTER,
+            width_request=44, height_request=44, css_classes=["call-control", style],
         )
         button.update_property([Gtk.AccessibleProperty.LABEL], [label])
         generation = self._rows_generation

@@ -85,27 +85,48 @@ ColumnLayout {
     text: root.error
   }
 
+  component Initials: Rectangle {
+    id: badge
+    required property var contact
+    property int size: root.ferryTheme.scaled(34)
+    readonly property string name: String(contact.title || "")
+    implicitWidth: size
+    implicitHeight: size
+    radius: root.ferryTheme.controlRadius
+    color: Qt.tint(root.ferryTheme.control, Qt.hsla(
+      (name.length * 0.17 + (name.charCodeAt(0) || 0) * 0.31) % 1, 0.68, 0.54, 0.25))
+    FerryLabel {
+      ferryTheme: root.ferryTheme
+      anchors.centerIn: parent
+      text: String(badge.contact.initials || "•")
+      font.bold: true
+      font.pixelSize: Math.round(badge.size * 0.39)
+    }
+  }
+
   // ---- one contact card --------------------------------------------------
   RowLayout {
     Layout.fillWidth: true
     visible: root.cardShown
-    spacing: root.ferryTheme.scaled(8)
-    FerryButton {
-      objectName: "searchCardBack"
-      ferryTheme: root.ferryTheme
-      text: "‹ Back"
-      Accessible.name: "Back to the search"
-      onClicked: root.cardClosed()
+    Layout.topMargin: root.ferryTheme.scaled(10)
+    Layout.bottomMargin: root.ferryTheme.scaled(8)
+    spacing: root.ferryTheme.scaled(12)
+    Initials {
+      objectName: "searchCardInitials"
+      visible: root.card.found === true
+      contact: root.card
+      size: root.ferryTheme.scaled(52)
     }
     ColumnLayout {
       Layout.fillWidth: true
-      spacing: 0
+      spacing: root.ferryTheme.scaled(3)
       FerryLabel {
         objectName: "searchCardTitle"
         ferryTheme: root.ferryTheme
         Layout.fillWidth: true
         elide: Text.ElideRight
         font.bold: true
+        font.pixelSize: root.ferryTheme.displaySize
         text: String(root.card.title || "")
       }
       FerryLabel {
@@ -115,9 +136,15 @@ ColumnLayout {
         visible: text !== ""
         elide: Text.ElideRight
         color: root.ferryTheme.muted
-        font.pixelSize: root.ferryTheme.captionSize
         text: String(root.card.subtitle || "")
       }
+    }
+    FerryButton {
+      objectName: "searchCardBack"
+      ferryTheme: root.ferryTheme
+      text: "‹ Back"
+      Accessible.name: "Back to the search"
+      onClicked: root.cardClosed()
     }
   }
   FerryLabel {
@@ -140,8 +167,25 @@ ColumnLayout {
     text: root.dialHint
   }
 
+  // The card and the result list share a viewport. Start each card at its
+  // first number and return to the same place in the list on Back.
+  property real listPosition: 0
+  onCardShownChanged: {
+    if (!scroller) return
+    const view = scroller.contentItem as Flickable
+    if (root.cardShown) root.listPosition = view.contentY
+    Qt.callLater(() => {
+      if (root.cardShown) view.contentY = 0
+      else {
+        searchContent.ensurePolished()
+        view.contentY = Math.max(0, Math.min(root.listPosition, view.contentHeight - view.height))
+      }
+    })
+  }
+
   ScrollView {
     id: scroller
+    objectName: "contactSearchScroll"
     Layout.fillWidth: true
     Layout.fillHeight: true
     Layout.preferredHeight: root.ferryTheme.scaled(320)
@@ -149,6 +193,7 @@ ColumnLayout {
     contentWidth: availableWidth
 
     ColumnLayout {
+      id: searchContent
       width: scroller.availableWidth
       spacing: root.ferryTheme.scaled(4)
 
@@ -161,8 +206,9 @@ ColumnLayout {
           required property var modelData
           readonly property var row: detail.modelData || ({})
           Layout.fillWidth: true
-          spacing: root.ferryTheme.scaled(1)
+          spacing: root.ferryTheme.scaled(6)
           FerrySectionLabel {
+            Layout.topMargin: root.ferryTheme.scaled(6)
             ferryTheme: root.ferryTheme
             visible: detail.index === 0
               || root.cardRows[detail.index - 1].section !== detail.row.section
@@ -170,11 +216,15 @@ ColumnLayout {
           }
           RowLayout {
             Layout.fillWidth: true
+            Layout.topMargin: root.ferryTheme.scaled(4)
+            Layout.bottomMargin: root.ferryTheme.scaled(4)
             spacing: root.ferryTheme.scaled(6)
             ColumnLayout {
               Layout.fillWidth: true
-              spacing: 0
+              spacing: root.ferryTheme.scaled(3)
               FerryLabel {
+                Layout.fillWidth: true
+                elide: Text.ElideRight
                 ferryTheme: root.ferryTheme
                 color: root.ferryTheme.muted
                 font.pixelSize: root.ferryTheme.captionSize
@@ -204,6 +254,7 @@ ColumnLayout {
             FerryButton {
               objectName: "searchCardMessage" + detail.index
               ferryTheme: root.ferryTheme
+              highlighted: true
               visible: detail.row.can_message === true
               text: "Message"
               labelSize: root.ferryTheme.captionSize
@@ -387,36 +438,42 @@ ColumnLayout {
         model: !root.cardShown && !root.globalMode && root.contactsSupported
           ? root.contactRows : []
         delegate: ItemDelegate {
-          id: contact
+          id: contactDelegate
           required property int index
           required property var modelData
-          readonly property var row: contact.modelData || ({})
-          objectName: "searchContact" + contact.index
+          readonly property var row: contactDelegate.modelData || ({})
+          objectName: "searchContact" + contactDelegate.index
           Layout.fillWidth: true
-          padding: root.ferryTheme.scaled(4)
-          Accessible.name: String(contact.row.title || "")
-          onClicked: root.contactRequested(String(contact.row.id || ""))
+          padding: root.ferryTheme.scaled(7)
+          Accessible.name: String(contactDelegate.row.title || "")
+          onClicked: root.contactRequested(String(contactDelegate.row.id || ""))
           background: Rectangle {
-            color: contact.hovered ? root.ferryTheme.hoverSurface : "transparent"
+            color: contactDelegate.hovered ? root.ferryTheme.hoverSurface : "transparent"
             radius: root.ferryTheme.controlRadius
           }
-          contentItem: ColumnLayout {
-            spacing: 0
-            FerryLabel {
-              objectName: "searchContactTitle" + contact.index
-              ferryTheme: root.ferryTheme
+          contentItem: RowLayout {
+            spacing: root.ferryTheme.scaled(12)
+            Initials { contact: contactDelegate.row }
+            ColumnLayout {
               Layout.fillWidth: true
-              elide: Text.ElideRight
-              text: String(contact.row.title || "")
-            }
-            FerryLabel {
-              ferryTheme: root.ferryTheme
-              Layout.fillWidth: true
-              visible: text !== ""
-              elide: Text.ElideRight
-              color: root.ferryTheme.muted
-              font.pixelSize: root.ferryTheme.captionSize
-              text: String(contact.row.subtitle || "")
+              spacing: root.ferryTheme.scaled(2)
+              FerryLabel {
+                font.bold: true
+                objectName: "searchContactTitle" + contactDelegate.index
+                ferryTheme: root.ferryTheme
+                Layout.fillWidth: true
+                elide: Text.ElideRight
+                text: String(contactDelegate.row.title || "")
+              }
+              FerryLabel {
+                ferryTheme: root.ferryTheme
+                Layout.fillWidth: true
+                visible: text !== ""
+                elide: Text.ElideRight
+                color: root.ferryTheme.muted
+                font.pixelSize: root.ferryTheme.captionSize
+                text: String(contactDelegate.row.subtitle || "")
+              }
             }
           }
         }

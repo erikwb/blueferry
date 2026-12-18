@@ -14,7 +14,7 @@ from typing import Any
 from blueferry import phone_link_view
 from blueferry import phone_overview as overview
 from blueferry.i18n import _
-from blueferry.models import BackendStatus, phone_status_fields
+from blueferry.models import BackendStatus, charging_state, phone_status_fields
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,9 +53,18 @@ def _percent(value: object) -> int | None:
     return None
 
 
-def battery_icon(level: int) -> str:
-    """Adwaita ships battery-level-0 … -100 in steps of 10."""
+def battery_icon(level: int | None, charging: str = "") -> str:
+    """Adwaita ships battery-level-0 … -100 in steps of 10, -0 … -90 with a
+    ``-charging`` variant, and ``battery-level-100-charged``. ``charging`` is
+    ``models.charging_state``: "", ``charging`` or ``full``."""
+    if charging == "full":
+        return "battery-level-100-charged-symbolic"
+    if level is None:
+        # Charging over USB while the Bluetooth level is unknown.
+        return "battery-level-50-charging-symbolic"
     step = max(0, min(100, round(level / 10) * 10))
+    if charging == "charging":
+        return f"battery-level-{min(step, 90)}-charging-symbolic"
     return f"battery-level-{step}-symbolic"
 
 
@@ -66,15 +75,17 @@ def signal_icon(strength: int) -> str:
 
 
 def phone_status(status: Mapping[str, Any]) -> PhoneStatus:
-    fields = phone_status_fields(BackendStatus.from_dict(status))
+    model = BackendStatus.from_dict(status)
+    fields = phone_status_fields(model)
     if not fields:
         hint = phone_link_view.feature_hints(status).get("phoneStatus", "")
         return PhoneStatus(hint=hint)
     values = dict(fields)
     chips: list[StatusChip] = []
     battery = _percent(status.get("phone_battery_level"))
-    if battery is not None and _("Battery") in values:
-        chips.append(StatusChip(battery_icon(battery), values[_("Battery")]))
+    charging = charging_state(model)
+    if (battery is not None or charging) and _("Battery") in values:
+        chips.append(StatusChip(battery_icon(battery, charging), values[_("Battery")]))
     signal = _percent(status.get("phone_signal_strength"))
     if signal is not None and _("Signal") in values:
         chips.append(StatusChip(signal_icon(signal), values[_("Signal")]))

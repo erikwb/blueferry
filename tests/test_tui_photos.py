@@ -80,6 +80,10 @@ def test_photos_list_opens_and_copies_the_original(tmp_path, monkeypatch) -> Non
             app.copy_to_clipboard = copied.append  # type: ignore[method-assign]
             await pilot.press("c")
             assert copied == [str(original.resolve())]
+            await pilot.press("f")
+            assert screen._selected()["id"] == "v1"
+            await pilot.press("f")
+            assert screen._selected()["id"] == "v1"  # same video in All
             await pilot.press("escape")
             await pilot.pause()
             assert screen.model.state["items"] == []  # forgotten when closed

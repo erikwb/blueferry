@@ -72,7 +72,10 @@ def test_gtk_configured_phone_surfaces_incompatibility_instead_of_permission_tas
         }),
         _last_status=BackendStatus(daemon=True),
         _hardware_group=Mock(), _pairing_group=Mock(), _paired_group=Mock(),
-        _paired_row=Mock(), _unpair_button=Mock(),
+        _paired_row=Mock(), _unpair_button=Mock(), _render_reconnect=Mock(),
+        _connection_group=Mock(), _contacts_group=Mock(), _remove_group=Mock(),
+        _devices=[], _device_row=Mock(), _selected_device=lambda: None,
+        _forget_row=Mock(), _scan_button=Mock(),
         _setup_spinner=Mock(get_spinning=lambda: False),
         _configured_device=lambda: None,
         _iphone_setup_rows={key: Mock() for key in ("message-notifications", "contacts")},
@@ -81,7 +84,7 @@ def test_gtk_configured_phone_surfaces_incompatibility_instead_of_permission_tas
     page._update_iphone_setup_tasks = lambda: SettingsDialog._update_iphone_setup_tasks(page)
     SettingsDialog._update_phone_controls(page)
 
-    page._hardware_group.set_visible.assert_called_with(not pairing_ready)
+    page._hardware_group.set_visible.assert_called_with(not available or not pairing_ready)
     page._pairing_group.set_visible.assert_called_with(False)
     page._paired_group.set_visible.assert_called_with(True)
     page._iphone_setup_group.set_visible.assert_called_with(pairing_ready)

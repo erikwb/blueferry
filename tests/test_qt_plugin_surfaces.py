@@ -186,6 +186,41 @@ def test_section_renders_items_hints_and_runs_actions(app) -> None:
     bridge.deleteLater()
 
 
+GLANCE_CARDS = [
+    surfaces.PluginCard("io.example.buds", "Buds", True, "", [
+        CardItem("buds", "<b>Buds Pro</b>", icon="audio-headphones",
+                 subtitle="Left 90 % · Right 80 %", glance="<i>90 %</i>"),
+        CardItem("note", "Firmware update")]),
+    surfaces.PluginCard("io.example.watch", "Watch", True, "", [
+        CardItem("watch", "Watch", glance="100 %")]),
+]
+
+
+def test_glance_chips_show_icon_and_plain_glance_with_an_escaped_tooltip(app) -> None:
+    engine = QQmlEngine()
+    component = QQmlComponent(engine, QUrl.fromLocalFile(
+        str(ROOT / "src/blueferry/qt/qml/PluginGlanceChips.qml")))
+    chips = component.createWithInitialProperties(
+        {"glances": surfaces.glance_rows(GLANCE_CARDS)})
+    assert chips is not None, [e.toString() for e in component.errors()]
+    assert chips.property("visible") is True
+    buds = _find(engine, chips, "pluginGlance_buds")
+    watch = _find(engine, chips, "pluginGlance_watch")
+    assert buds is not None and watch is not None
+    assert _find(engine, chips, "pluginGlance_note") is None  # no glance, no chip
+    text = _find(engine, buds, "pluginGlanceText")
+    assert text.property("text") == "<i>90 %</i>"
+    text_format = engine.evaluate("(function(label) { return label.textFormat })")
+    assert text_format.call([engine.newQObject(text)]).toInt() == 0  # Text.PlainText
+    assert buds.property("accessibleName") == "<b>Buds Pro</b>: <i>90 %</i>"
+    assert buds.property("toolTipText") == (
+        "&lt;b&gt;Buds Pro&lt;/b&gt;\nLeft 90 % · Right 80 %")
+    assert watch.property("toolTipText") == "Watch"
+    chips.setProperty("glances", [])
+    assert chips.property("visible") is False
+    chips.deleteLater()
+
+
 SEND_CARDS = [
     surfaces.PluginCard("io.example.ls", "LocalSend", True, "", [
         CardItem("dev-phone", "iPhone", icon="phone", subtitle="iPhone · verified", actions=[

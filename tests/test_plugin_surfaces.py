@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 
 import pytest
 from typer.testing import CliRunner
@@ -34,6 +35,19 @@ def test_surface_plugins_filters_by_capability_and_disabled() -> None:
         CALENDAR.id, LOCALSEND.id]
     assert [p.id for p in surfaces.surface_plugins("share", found, frozenset({WEBDAV.id}))] == [
         LOCALSEND.id]
+
+
+def test_surface_plugins_come_by_name_case_insensitively_with_the_id_breaking_ties() -> None:
+    # Ids sort the other way round, as for an AirPods and an Apple Watch plugin
+    # from different authors.
+    airpods = replace(manifest("org.zz.airpods", capabilities="card;share;"), name="AirPods")
+    watch = replace(manifest("io.example.watch", capabilities="card;"), name="Apple Watch")
+    calendar = replace(manifest("io.aa.calendar", capabilities="card;"), name="calendar")
+    twin = replace(manifest("io.aa.twin", capabilities="card;"), name="Calendar")
+    found = Discovery((watch, twin, calendar, airpods))
+    assert [p.name for p in surfaces.surface_plugins("card", found, frozenset())] == [
+        "AirPods", "Apple Watch", "calendar", "Calendar"]
+    assert [p.id for p in surfaces.surface_plugins("share", found, frozenset())] == [airpods.id]
 
 
 def test_a_crashing_or_garbled_plugin_becomes_a_dimmed_hint() -> None:
@@ -180,7 +194,8 @@ def test_cli_cards_prints_items_and_runs_actions(monkeypatch) -> None:
 
     monkeypatch.setitem(cli_surfaces._hooks, "cards", lambda *_plugins: [
         surfaces.PluginCard(CALENDAR.id, "Calendar", True, "", [
-            CardItem("next", "Dentist", subtitle="10:00", actions=[Action("open", "Open")])]),
+            CardItem("next", "Dentist", subtitle="10:00", actions=[Action("open", "Open")]),
+            CardItem("buds", "Buds", glance="90 %\x1b[2J")]),
         surfaces.PluginCard(LOCALSEND.id, "LocalSend", False, "Unavailable: timeout"),
     ])
     opened = []
@@ -190,7 +205,8 @@ def test_cli_cards_prints_items_and_runs_actions(monkeypatch) -> None:
     monkeypatch.setitem(cli_surfaces._hooks, "open_uri", opened.append)
     runner = CliRunner()
     shown = runner.invoke(app, ["cards"])
-    assert "Dentist — 10:00" in shown.output
+    assert "Dentist — 10:00\n" in shown.output
+    assert "  Buds  [90 %" in shown.output and "\x1b" not in shown.output
     assert "[io.example.calendar:next:open] Open" in shown.output
     assert "Unavailable: timeout" in shown.output
     ran = runner.invoke(app, ["cards", "--run", "io.example.calendar:next:open"])

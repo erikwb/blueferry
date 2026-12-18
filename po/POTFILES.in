@@ -64,6 +64,7 @@ src/blueferry/qt/qml/PhoneStatusIndicator.qml
 src/blueferry/qt/qml/TetherSection.qml
 src/blueferry/tether_status.py
 src/blueferry/phone_audio_view.py
+src/blueferry/usb_charging_view.py
 src/blueferry/qt/qml/PhoneCard.qml
 src/blueferry/qt/qml/CallsTab.qml
 src/blueferry/qt/qml/DeclineMessageDialog.qml

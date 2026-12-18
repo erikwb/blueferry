@@ -26,6 +26,7 @@ from . import (
     METHOD_CONFIG_LOGIN_STATUS,
     METHOD_GET_CARD_ITEMS,
     METHOD_GET_PENDING_NOTIFICATION,
+    METHOD_GET_PHONE_BATTERY,
     METHOD_INVOKE_ACTION,
     METHOD_RUN_CONFIG_ACTION,
     METHOD_SEND_FILES,
@@ -411,6 +412,14 @@ class PluginClient:
         whether more wait. BlueFerry's daemon does the same asynchronously."""
         return self._surface(
             surfaces.parse_pending, PLUGIN_INTERFACE, METHOD_GET_PENDING_NOTIFICATION, "", (),
+            CARD_TIMEOUT_SEC,
+        )
+
+    def phone_battery(self) -> surfaces.PhoneBattery:
+        """GetPhoneBattery (1.7), strictly validated. BlueFerry's daemon does
+        the same asynchronously and applies its own age bound."""
+        return self._surface(
+            surfaces.parse_phone_battery, PLUGIN_INTERFACE, METHOD_GET_PHONE_BATTERY, "", (),
             CARD_TIMEOUT_SEC,
         )
 

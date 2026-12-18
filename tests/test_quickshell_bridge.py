@@ -652,6 +652,42 @@ def test_status_carries_the_shared_sound_switch_wording() -> None:
     )
 
 
+def test_status_carries_the_shared_usb_charging_wording() -> None:
+    from blueferry.models import BackendStatus
+
+    client = FakeClient()
+    client.status = lambda **_kwargs: BackendStatus.from_dict({  # type: ignore[method-assign]
+        "daemon": True, "phone_usb_charging": "matched",
+        "phone_battery_charging": True, "phone_battery_full": False,
+    })
+    status = QuickshellBridge(client).dispatch("status", {})  # type: ignore[arg-type]
+    view = status["usb_charging_view"]
+    assert (view["state"], view["text"]) == ("charging", "charging")
+    assert view["title"] == "Show Charging over USB" and "data cable" in view["description"]
+    assert status["phone_battery_charging"] is True
+    # Older daemons: no key, no view.
+    assert "usb_charging_view" not in QuickshellBridge(FakeClient()).dispatch(  # type: ignore[arg-type]
+        "status", {},
+    )
+
+
+def test_status_carries_a_plugins_charging_word_with_usb_off() -> None:
+    from blueferry.models import BackendStatus
+
+    client = FakeClient()
+    client.status = lambda **_kwargs: BackendStatus.from_dict({  # type: ignore[method-assign]
+        "daemon": True, "phone_usb_charging": "off",
+        "phone_battery_level": 91, "phone_battery_source": "plugin",
+        "phone_battery_charging": True, "phone_battery_plugin": "iPhone over Wi-Fi",
+    })
+    status = QuickshellBridge(client).dispatch("status", {})  # type: ignore[arg-type]
+    assert (status["usb_charging_view"]["state"], status["usb_charging_view"]["text"]) == (
+        "charging", "charging",
+    )
+    assert status["phone_battery_source"] == "plugin"
+    assert status["phone_battery_plugin"] == "iPhone over Wi-Fi"
+
+
 def test_bridge_saves_the_auto_profile_reset_and_returns_its_status() -> None:
     client = FakeClient()
     bridge = QuickshellBridge(client)  # type: ignore[arg-type]
@@ -936,7 +972,7 @@ class SettingsClient(FakeClient):
 
 def test_bridge_lists_the_feature_switches_with_the_shared_notes() -> None:
     reply = QuickshellBridge(SettingsClient()).dispatch("features", {})  # type: ignore[arg-type]
-    assert reply["available"] is True and len(reply["switches"]) == 3
+    assert reply["available"] is True and len(reply["switches"]) == 4
     assert json.loads(json.dumps(reply)) == reply
     rows = {row["name"]: row for row in reply["switches"]}
     assert rows["show_notification_content"] == {
@@ -958,7 +994,7 @@ def test_bridge_names_the_local_env_variable_for_an_older_daemon() -> None:
     client.feature_values = BackendError("No such method 'GetFeatures'")
     reply = QuickshellBridge(client).dispatch("features", {})  # type: ignore[arg-type]
     assert reply["available"] is False and reply["error"] == "No such method 'GetFeatures'"
-    assert len(reply["switches"]) == 3
+    assert len(reply["switches"]) == 4
     for row in reply["switches"]:
         assert row["usable"] is False and row["editable"] is False
         assert row["variable"] in row["note"] and "local.env" in row["note"]
@@ -1081,10 +1117,10 @@ def test_bridge_lists_the_newest_notifications_and_caps_them() -> None:
     reply = QuickshellBridge(client).dispatch("notifications", {})  # type: ignore[arg-type]
     assert client.calls[-1] == ("notifications", 30)
     assert len(reply["rows"]) == 30
-    # Verbatim, never markup: the shell shows it as plain text.
+    # Only app names and times, even if the backend included more.
     first = reply["rows"][0]
     assert {key: first[key] for key in ("app", "time", "summary", "body")} == {
-        "app": "<b>Mail</b>", "time": "", "summary": "T0 · S", "body": "line\nnext",
+        "app": "<b>Mail</b>", "time": "", "summary": "", "body": "",
     }
     # An older daemon without keys: no pin control, nothing dimmed.
     assert first["can_pin"] is False and first["dimmed"] is False
@@ -1593,8 +1629,8 @@ def test_bridge_keeps_pin_fields_with_their_row_when_a_record_is_skipped(monkeyp
     from blueferry import phone_link_view
 
     shared_rows = phone_link_view.notification_rows
-    monkeypatch.setattr(phone_link_view, "notification_rows", lambda records: [
-        row for record, row in zip(records, shared_rows(records), strict=True)
+    monkeypatch.setattr(phone_link_view, "notification_rows", lambda records, **kwargs: [
+        row for record, row in zip(records, shared_rows(records, **kwargs), strict=True)
         if record.get("key") != "skipped"
     ])
     client = NotificationAppsClient()
@@ -2239,6 +2275,21 @@ def test_bridge_returns_plugin_cards_with_their_simple_buttons() -> None:
     reply = bridge.dispatch("plugin_cards", {})
     assert reply["message"] == ""
     assert reply["cards"][0]["items"][0]["id"] == "phone"
+
+
+def test_plugin_cards_reply_carries_the_glances_as_one_plain_line() -> None:
+    from blueferry import plugin_surfaces as surfaces
+    from blueferry.plugin_api.surfaces import CardItem
+    from blueferry.quickshell_bridge import plugin_cards_reply
+
+    cards = [surfaces.PluginCard("io.example.buds", "Buds", True, "", [
+        CardItem("buds", "<b>Buds Pro</b>", icon="audio-headphones", glance="90 %"),
+        CardItem("note", "Firmware update")])]
+    reply = plugin_cards_reply({"loaded": True, "cards": surfaces.card_rows(cards),
+                                "glances": surfaces.glance_rows(cards)})
+    assert reply["glanceSummary"] == "<b>Buds Pro</b> 90 %"
+    # An older model state without glances: nothing to show.
+    assert plugin_cards_reply({"loaded": True, "cards": []})["glanceSummary"] == ""
 
 
 def test_bridge_rejects_malformed_plugin_actions() -> None:

@@ -118,6 +118,13 @@ up with this computer: calls ring here and, once answered here, their audio
 plays here. Turning calls off (or quitting the backend) releases that link
 again, so call audio goes back to the phone.
 
+Answering on the computer normally sends call audio here. If BlueFerry
+detects no local audio after about 8 seconds, the speaker and microphone
+rows show **No local audio**. BlueFerry cannot tell which device is playing
+the call. To hear it here, choose this computer under **Audio** on the
+iPhone's call screen. The device names appear when BlueFerry detects the
+audio streams.
+
 `blueferry calls` should then show `ready` while the iPhone is connected.
 
 ## Call speaker and microphone

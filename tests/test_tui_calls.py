@@ -172,10 +172,14 @@ def test_calls_panel_answers_dials_and_hangs_up() -> None:
             screen = app.screen
             await _until(pilot, lambda: not screen.query_one("#calls-answer", Button).disabled)
             assert "Alice" in str(screen.query_one("#calls-list", Static).render())
+            assert screen.query_one("#calls-answer", Button).display
+            assert not screen.query_one("#calls-hold", Button).display
+            assert not screen.query_one("#calls-dial", Button).display
 
             screen.answer()
             await _until(pilot, lambda: ("answer", "voicecall01") in backend.requests)
             screen.query_one("#calls-number", Input).value = "+41 79 000 00 00"
+            await _until(pilot, lambda: screen.query_one("#calls-dial", Button).display)
             screen.dial()
             await _until(pilot, lambda: _confirm_shown(app))
             assert "+41790000000" in str(app.screen.query_one(".dialog-copy", Static).render())

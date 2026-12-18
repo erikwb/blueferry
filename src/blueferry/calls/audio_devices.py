@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -84,6 +85,9 @@ STATE_IDLE = "idle"            # no call
 STATE_WAITING = "waiting"      # a call, but no call audio in PipeWire yet
 STATE_READY = "ready"          # at least one call stream found
 STATE_UNAVAILABLE = "unavailable"  # pw-dump missing or failing
+# No call streams here after the grace period. PipeWire cannot tell us
+# which other device, if any, is playing the call.
+STATE_PHONE = "phone"
 
 # The call streams appear a few seconds after the SCO link comes up. Check
 # every second for a while, then keep an eye on hot-plugged devices.
@@ -92,6 +96,8 @@ FAST_CHECKS = 20
 STEADY_INTERVAL_SEC = 5
 # After a move, look again soon so the call view shows the new device.
 FOLLOW_UP_CHECKS = 3
+# Allow time for a slow SCO setup before suggesting the phone's Audio menu.
+PHONE_AFTER_SEC = 8
 # A failed pw-dump counts as "unavailable" only when the next one fails too
 # (or at once when the tool is missing).
 UNAVAILABLE_AFTER_FAILURES = 2
@@ -489,6 +495,7 @@ class CallAudioRouter:
         schedule: Schedule,
         cancel: Cancel,
         on_changed: Callable[[], None] | None = None,
+        clock: Callable[[], float] = time.monotonic,
         on_saved: Callable[[], None] | None = None,
     ) -> None:
         self._settings = settings
@@ -509,6 +516,18 @@ class CallAudioRouter:
         self._again = False
         self._fast_left = 0
         self._failures = 0
+        self._clock = clock
+        # When a call last became active (not ringing, dialing or held), on
+        # ``clock``; None while no call is active.
+        self._active_at: float | None = None
+        # Whether that call was answered through BlueFerry, for the log.
+        self._answered_here = False
+        # Log missing streams once per active call.
+        self._phone_logged = False
+        # The active call had call streams here at some point.
+        self._link_seen = False
+        # The call ``_active_at`` and that line belong to.
+        self._active_call = ""
         # Mute the call microphone stream; the choice ends with the call.
         self._muted = False
         # object.serial of the stream whose mute state is settled this call.
@@ -621,8 +640,30 @@ class CallAudioRouter:
 
     # ---- call lifecycle -------------------------------------------------
 
-    def calls_changed(self, in_call: bool) -> None:
+    def calls_changed(
+        self, in_call: bool, *, active: bool = False, answered_here: bool = False,
+        call_id: str = "",
+    ) -> None:
+        """The phone's calls changed.
+
+        ``active``: a call is answered and not on hold, so its audio should
+        flow; ``answered_here``: that call was answered through BlueFerry;
+        ``call_id``: which call that is, so another call that becomes the
+        active one gets its own wait and its own log line.
+        These drive the missing-stream hint (``STATE_PHONE``). Nothing here
+        can move it to this computer.
+        """
         in_call = bool(in_call)
+        active = in_call and bool(active)
+        call_id = str(call_id) if active else ""
+        if not active:
+            self._active_at = None
+        elif self._active_at is None or call_id != self._active_call:
+            self._active_at = self._clock()
+            self._phone_logged = False
+            self._link_seen = False
+        self._active_call = call_id
+        self._answered_here = active and bool(answered_here)
         if in_call and self._in_call:
             # Another change during a call (answered, a second call): the
             # call audio may appear now, so look every second again.
@@ -644,6 +685,7 @@ class CallAudioRouter:
         self._stream_muted = None
         self._failures = 0
         if not in_call:
+            self._phone_logged = False
             # A choice made during a call ends with the call.
             self._overrides.clear()
             self._state = STATE_IDLE
@@ -754,12 +796,35 @@ class CallAudioRouter:
             self._fast_left = max(self._fast_left - 1, 0)
         changed = report != self._report
         self._report = dict(report)
-        state = STATE_READY if found else STATE_WAITING
+        if found and self._active_at is not None:
+            self._link_seen = True
+        state = STATE_READY if found else self._without_streams()
         if state != self._state:
             self._set_state(state)
         elif changed or mute_changed:
             self._notify()
         self._continue()
+
+    def _without_streams(self) -> str:
+        """Show the hint if streams are missing after the initial grace period."""
+        if self._active_at is None or self._clock() - self._active_at < PHONE_AFTER_SEC:
+            return STATE_WAITING
+        if not self._phone_logged:
+            self._phone_logged = True
+            if self._link_seen:
+                log.info("PipeWire no longer shows local call audio streams")
+            elif self._answered_here:
+                log.warning(
+                    "call answered on this computer, but PipeWire showed no local "
+                    "call audio streams within %d s",
+                    PHONE_AFTER_SEC,
+                )
+            else:
+                log.info(
+                    "no local call audio streams in PipeWire %d s after the call became active",
+                    PHONE_AFTER_SEC,
+                )
+        return STATE_PHONE
 
     def _failed(self, generation: int, error: Exception) -> None:
         if generation != self._generation:

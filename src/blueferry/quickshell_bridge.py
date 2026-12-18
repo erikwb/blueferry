@@ -31,6 +31,7 @@ from blueferry import (
     phone_overview,
     quick_reply_view,
     search_view,
+    usb_charging_view,
 )
 from blueferry.backend_lifecycle import restart_backend
 from blueferry.bus import get_session_bus
@@ -47,6 +48,7 @@ from blueferry.i18n import _
 from blueferry.models import CallsSnapshot
 from blueferry.phone_audio_view import phone_audio
 from blueferry.plugin_card_watch import CardChangeWatcher
+from blueferry.plugin_surfaces import glance_summary
 from blueferry.plugin_surfaces_model import PluginSurfacesModel
 from blueferry.protocol import BUS_NAME, EVENTS_IFACE, OBJECT_PATH, TETHER_IFACE
 from blueferry.reconnect_view import ManualReconnect, reconnect_view
@@ -206,7 +208,7 @@ def notifications_reply(
     for record in records:
         # One record at a time: the pin fields always belong to the row built
         # from the same record, even when the shared presenter skips one.
-        shown = phone_link_view.notification_rows([record])
+        shown = phone_link_view.notification_rows([record], content=info["content"] is True)
         if not shown:
             continue
         row = shown[0]
@@ -505,6 +507,8 @@ def plugin_cards_reply(state: Mapping[str, Any]) -> dict[str, Any]:
     (``sendTo``) needs a file picker the panel does not have, so it is left
     out and ``sendHidden`` says so. Labels are the raw plugin text for the
     panel's plain-text buttons; nothing else of a card is passed.
+    ``glanceSummary`` is the plugins' glances (ApiVersion 1.7) as one plain
+    line for the header, which shows no icons.
     """
     cards = []
     hidden = False
@@ -529,6 +533,7 @@ def plugin_cards_reply(state: Mapping[str, Any]) -> dict[str, Any]:
         "message": str(state.get("message") or ""),
         "messageOk": state.get("messageOk") is not False,
         "sendHidden": hidden,
+        "glanceSummary": glance_summary(state.get("glances") or []),
         "sendHint": _("Buttons that send files are in the other BlueFerry clients and "
                       "blueferry send.") if hidden else "",
     }
@@ -875,6 +880,9 @@ class QuickshellBridge:
             if "phone_reconnect_state" in status:
                 # Older daemons cannot reconnect on request: no row.
                 status["reconnect_view"] = self._reconnect_view(status)
+            if "phone_usb_charging" in status:
+                # The charging word and the switch wording, shared.
+                status["usb_charging_view"] = usb_charging_view.view(status)
             return status | self.host_info()
         if method == "threads":
             limit = args.get("limit", 200)

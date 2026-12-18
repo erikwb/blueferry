@@ -47,9 +47,12 @@ Pin a notification to keep it: pinned notifications are listed first (the
 most recently pinned on top), stay until you unpin them, and survive a
 restart of the background service — also after the iPhone removed them or
 they dropped out of the last 200. In the clients, use **Pin** / **Unpin** on
-an entry. In the KDE client the pin button appears when you point at an
-entry or move the keyboard focus to it; a pinned entry keeps its **Unpin**
-button visible and shows a pin on its icon. Entries removed on the iPhone and
+an entry. Choose **Pinned** to see only those entries, or **All** to
+return to the full list. In the terminal, press `f` to switch between them.
+
+In KDE and GTK, click a long notification to expand or collapse its text.
+The pin button stays visible at the end of each row. In KDE, pinned entries
+also show a pin on the app icon. Entries removed on the iPhone and
 entries of [muted apps](notification-mute.md) are greyed out there. When 20
 are pinned, **Pin** is disabled and the tab says so; a failed pin or unpin is
 explained above the list. In the GTK client it is the pin button at the end

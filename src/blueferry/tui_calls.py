@@ -94,12 +94,12 @@ def calls_text(snapshot: CallsSnapshot, now: float) -> Text:
         if index:
             text.append("\n")
         card = phone_link_view.call_card(call.to_dict(), now)
-        text.append(_plain(card["title"]), style="bold")
+        text.append(_plain(card["title"]), style="bold #f8fafc")
         number = _plain(call.number)
         if number and number != _plain(card["title"]):
-            text.append(f"  {number}", style="dim")
+            text.append(f"  ·  {number}", style="#94a3b8")
         if card["subtitle"]:
-            text.append(f"  ·  {_plain(card['subtitle'])}")
+            text.append("\n" + _plain(card["subtitle"]), style="bold #7dd3fc")
     return text
 
 
@@ -463,6 +463,8 @@ class CallsScreen(ModalScreen[None]):
             state.update(Text(_plain(error or self.hint)))
             list_view.update(calls_text(snapshot, self._clock()))
         state.display = bool(error or self.hint) or not self.loaded
+        list_view.display = self.loaded and (bool(snapshot.calls) or not state.display)
+        list_view.set_class(bool(snapshot.calls), "in-call")
         self._render_audio()
         self._follow_active_call()
         self._render_buttons(failed=bool(error))
@@ -514,9 +516,11 @@ class CallsScreen(ModalScreen[None]):
     def _render_buttons(self, *, failed: bool = False) -> None:
         snapshot, busy = self.snapshot, self.busy or failed
         answer = self.query_one("#calls-answer", Button)
-        answer.disabled = busy or ringing_call(snapshot) is None
+        answer.display = ringing_call(snapshot) is not None
+        answer.disabled = busy or not answer.display
         target = hangup_target(snapshot)
         hangup = self.query_one("#calls-hangup", Button)
+        hangup.display = target is not None
         hangup.disabled = busy or target is None
         now = self._clock()
         hangup.label = (
@@ -531,6 +535,7 @@ class CallsScreen(ModalScreen[None]):
             decline.label = phone_link_view.call_card(waiting.to_dict(), now)["hangup"]
         held = hold_target(snapshot)
         hold = self.query_one("#calls-hold", Button)
+        hold.display = held is not None
         hold.disabled = busy or held is None
         hold.label = (
             phone_link_view.call_card(held.to_dict(), now)["hold"]
@@ -553,7 +558,9 @@ class CallsScreen(ModalScreen[None]):
         self.query_one("#calls-tones-row").display = active is not None
         # Tones queue up behind a running request, so busy does not block them.
         self.query_one("#calls-tones-send", Button).disabled = failed or active is None
-        self.query_one("#calls-dial", Button).disabled = busy or bool(self.hint)
+        dial = self.query_one("#calls-dial", Button)
+        dial.disabled = busy or bool(self.hint)
+        dial.display = not snapshot.calls or bool(self.query_one("#calls-number", Input).value)
 
     def _tick(self) -> None:
         """The active call's duration, without reading ListCalls."""
@@ -730,6 +737,7 @@ class CallsScreen(ModalScreen[None]):
 
     @on(Input.Changed, "#calls-number")
     def number_changed(self, event: Input.Changed) -> None:
+        self.query_one("#calls-dial", Button).display = not self.snapshot.calls or bool(event.value)
         self._search_timer.stop()
         self._contacts.begin_contact_search("")
         filled, self._filled = self._filled, None
