@@ -34,7 +34,10 @@ _UTF8_CUT_SLACK = 3
 
 # Unnamed-group subtitles by iPhone language: iOS writes them in the phone's
 # language, so a layout it does not recognise would read as a group name.
-# English: ``To you & Bob, Carol``.  French: ``Pour vous et Bob`` or
+# UserNotifications.framework builds them from COMMUNICATION_CONTEXT_CONTACT_
+# SUMMARY_TO_YOU followed by up to two names, joined with TWO_NAMES_FORMAT or
+# THREE_NAMES_FORMAT: ``To you & Bob``, ``To you, Bob & Carol``.  French says
+# "À vous" (fr) or "Pour vous" (fr_CA) and joins with "et":
 # ``Pour vous, Bob et Carol``.  The French layout must start with "vous" so a
 # named group such as "Pour Noël et plus" keeps its name.
 _UNNAMED_GROUP_LAYOUTS = (
@@ -44,7 +47,7 @@ _UNNAMED_GROUP_LAYOUTS = (
     ),
     (
         re.compile(
-            r"^Pour\s+vous(?:\s*,\s*|\s+et\s+)(?P<members>.+)$",
+            r"^(?:Pour|À)\s+vous(?:\s*,\s*|\s+et\s+)(?P<members>.+)$",
             re.IGNORECASE | re.DOTALL,
         ),
         re.compile(r"\s*,\s*|\s+et\s+", re.IGNORECASE),
@@ -140,8 +143,8 @@ def group_members_from_ancs(event: dict) -> list[str] | None:
 
     A non-empty subtitle alone is not enough to call something a group; other
     apps and future Messages versions may use subtitles for unrelated context.
-    For now require the exact shapes observed from iOS: ``To ... & ...`` and,
-    on a French iPhone, ``Pour vous et ...`` or ``Pour vous, ... et ...``.
+    For now require the exact shapes iOS uses: ``To ... & ...`` and, on a
+    French iPhone, ``Pour vous et ...``, ``À vous, ... et ...`` and so on.
     """
     if event.get("app_id") != MESSAGES_APP_ID:
         return None
