@@ -358,6 +358,46 @@ def test_one_to_one_notification_is_not_misclassified() -> None:
     assert group_members_from_ancs(event) is None
 
 
+@pytest.mark.parametrize(
+    ("title", "subtitle", "members"),
+    [
+        ("Alice", "Pour vous et Bob", ["Alice", "Bob"]),
+        ("Alice", "Pour vous, Bob Example et Carol", ["Alice", "Bob Example", "Carol"]),
+        ("Alice", "Pour vous, Bob, Carol et Dave", ["Alice", "Bob", "Carol", "Dave"]),
+    ],
+)
+def test_french_unnamed_group_subtitle_lists_the_members(
+    title: str, subtitle: str, members: list[str],
+) -> None:
+    event = _ancs(title, subtitle, "salut", "2026-12-17T20:52:10+00:00")
+
+    assert group_members_from_ancs(event) == members
+    assert grouping.named_group_from_ancs(event) is None
+
+
+@pytest.mark.parametrize("subtitle", ["Pour Noël et le jour de l'An", "Pour vous"])
+def test_french_named_group_is_not_read_as_a_roster(subtitle: str) -> None:
+    event = _ancs("Alice", subtitle, "salut", "2026-12-17T20:52:10+00:00")
+
+    assert group_members_from_ancs(event) is None
+    assert grouping.named_group_from_ancs(event) == subtitle
+
+
+def test_french_unnamed_group_matches_the_english_one() -> None:
+    def correlated(subtitle: str) -> dict:
+        return correlate_group_events([
+            _sms("+15551111111", "Alice", "salut", "2026-12-17T20:52:07+00:00"),
+            _ancs("Alice", subtitle, "salut", "2026-12-17T20:52:10+00:00"),
+        ])[0]
+
+    french = correlated("Pour vous, Bob et Carol")
+    english = correlated("To you & Bob, Carol")
+
+    assert french["group_key"] == english["group_key"]
+    assert french["group_name"] == "Alice, Bob, Carol"
+    assert french["group_members"] == english["group_members"]
+
+
 def test_same_body_outside_window_is_not_correlated() -> None:
     events = [
         _sms("+15551234567", "Alice", "repeat",
