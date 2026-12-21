@@ -43,12 +43,14 @@ class MnsWatch:
         *,
         on_missing: Callable[[str], None],
         on_present: Callable[[], None],
+        on_lost: Callable[[], None],
         schedule: Schedule = GLib.timeout_add_seconds,
         cancel: Cancel = GLib.source_remove,
     ) -> None:
         self.phone_mac = phone_mac.upper()
         self._on_missing = on_missing
         self._on_present = on_present
+        self._on_lost = on_lost
         self._schedule = schedule
         self._cancel = cancel
         self._sessions: set[str] = set()
@@ -152,7 +154,9 @@ class MnsWatch:
         self._sessions.discard(path_s)
         log.warning("iPhone MAP notifications disconnected (%s)", path_s)
         if not self._sessions:
+            # Report loss immediately, but allow a brief gap before recovery.
             self._arm(LOSS_GRACE_SECONDS, "the iPhone closed MAP notifications")
+            self._on_lost()
 
     def _record_inventory_change(self, path: str, interfaces) -> None:
         if (self._inventory_changes is not None

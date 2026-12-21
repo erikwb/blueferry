@@ -4,6 +4,7 @@ import pytest
 
 from blueferry import pairing_cli
 from blueferry.bluetooth_devices import PairedDevice
+from blueferry.models import BackendStatus
 from blueferry.pairing_cli import _print_ancs_repair_hint, _print_iphone_steps
 from blueferry.setup_client import DISCOVERY_SECONDS, BluetoothCompatibility
 from blueferry.setup_verification import CONTACTS
@@ -22,10 +23,9 @@ def test_verified_cli_setup_omits_the_iphone_section(capsys) -> None:
 
 
 def test_cli_ancs_repair_hint_recommends_bluez_restart(capsys) -> None:
-    _print_ancs_repair_hint()
+    _print_ancs_repair_hint(status={"bluez_unresponsive": True})
 
     output = capsys.readouterr().out
-    assert "If ANCS remains unavailable after setup" in output
     assert "sudo systemctl restart bluetooth.service" in output
     assert "wait for BlueFerry to reconnect" in output
     assert "briefly disconnects all Bluetooth devices" in output
@@ -39,7 +39,7 @@ def test_cli_limited_vendor_treats_missing_ancs_as_expected(capsys) -> None:
     assert "sudo systemctl restart" not in output
 
 
-def test_cli_setup_always_prints_required_bluetooth_toggles(capsys) -> None:
+def test_cli_setup_only_prints_missing_bluetooth_toggles(capsys) -> None:
     _print_iphone_steps(
         frozenset(),
         remaining=(CONTACTS,),
@@ -49,11 +49,10 @@ def test_cli_setup_always_prints_required_bluetooth_toggles(capsys) -> None:
     )
 
     output = capsys.readouterr().out
-    assert "3. Allow Notification Access when prompted" in output
-    assert "4. Toggle on Show Message Notifications and Sync Contacts" in output
+    assert "Allow Notification Access" not in output
     assert "back out and tap the (i) again" in output
     assert "Sync Contacts" in output
-    assert "Show Message Notifications" in output
+    assert "Show Message Notifications" not in output
 
 
 def test_cli_explains_group_threads_need_notification_access(capsys) -> None:
@@ -65,10 +64,13 @@ def test_cli_explains_group_threads_need_notification_access(capsys) -> None:
         ancs_ready=False,
     )
 
+    output = capsys.readouterr().out
+    assert "1. Open Settings" not in output
+    assert "toggles" not in output
     assert (
         "Without System Notification access, group texts appear as individual "
         "conversations with their sender."
-    ) in capsys.readouterr().out
+    ) in output
 
 
 def test_cli_compatibility_mode_does_not_claim_the_controller_lacks_ancs(
@@ -302,7 +304,7 @@ def test_cli_wizard_supplies_its_own_pairing_agent_ui(
     class Backend:
         @staticmethod
         def status():
-            return SimpleNamespace(verified_iphone_setup=())
+            return BackendStatus()
 
     def confirm(prompt, **kwargs):
         prompts.append((prompt, kwargs))
@@ -389,8 +391,9 @@ def test_cli_wizard_preserves_report_for_unexpected_pairing_failure(
     assert "blueferry pairing-issue" in output
 
 
-def test_cli_wizard_points_at_pairing_issue_when_ancs_stays_down(
-    monkeypatch, capsys,
+@pytest.mark.parametrize("verify", [False, True])
+def test_cli_wizard_handles_pending_notification_access_and_incoming_messages(
+    monkeypatch, capsys, verify,
 ) -> None:
     device = PairedDevice(
         mac="02:00:00:00:00:01",
@@ -446,18 +449,32 @@ def test_cli_wizard_points_at_pairing_issue_when_ancs_stays_down(
                 quirks_report="/tmp/quirks-test.json",
             )
 
+    statuses = iter([
+        BackendStatus(daemon=True, map=True, pbap=True, extra={"mns_connected": False}),
+        BackendStatus(daemon=True, map=True, pbap=True, ancs=True, extra={"mns_connected": False}),
+        BackendStatus(daemon=True, map=True, pbap=True, ancs=True, extra={"mns_connected": True}),
+    ])
+
     class Backend:
         @staticmethod
         def status():
-            return SimpleNamespace(verified_iphone_setup=())
+            return next(statuses)
 
+    sleeps = []
     monkeypatch.setattr(pairing_cli, "SetupClient", Setup)
     monkeypatch.setattr(pairing_cli, "BackendClient", Backend)
     monkeypatch.setattr(pairing_cli.typer, "confirm", lambda *_args, **_kwargs: True)
-    monkeypatch.setattr(pairing_cli, "_print_iphone_steps", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(pairing_cli, "ensure_backend_current", lambda: None)
+    monkeypatch.setattr(pairing_cli, "time", SimpleNamespace(monotonic=lambda: 0, sleep=sleeps.append))
 
-    assert pairing_cli.run_wizard(verify_after=False) == 0
+    assert pairing_cli.run_wizard(verify_after=verify) == 0
     output = capsys.readouterr().out
     assert "blueferry pairing-issue" in output
     assert "GitHub issue" not in output
-    assert "sudo systemctl restart bluetooth.service" in output
+    assert "sudo systemctl restart" not in output
+    assert "Waiting for Bluetooth LE" in output
+    assert "Sync Contacts" not in output
+    assert "Show Message Notifications" in output
+    assert "notification server" not in output
+    assert ("Setup verified" in output) is verify
+    assert sleeps == ([2] if verify else [])

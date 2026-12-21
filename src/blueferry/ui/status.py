@@ -118,7 +118,10 @@ class SettingsDialog(Adw.PreferencesDialog):
         self._hardware_group = Adw.PreferencesGroup()
         self._pairing_group = Adw.PreferencesGroup(
             title=_("Connect an iPhone"),
-            description=_("Keep your iPhone unlocked with Settings → Bluetooth open."),
+            description=_(
+                "Keep your iPhone unlocked with Settings → Bluetooth open. "
+                "For system notifications, tap Allow when prompted."
+            ),
         )
         self._pairing_options = Adw.ExpanderRow(
             title=_("Pairing Options"),
@@ -279,8 +282,7 @@ class SettingsDialog(Adw.PreferencesDialog):
             title=_("Finish Setup on the iPhone"),
             description=_(
                 "Open Settings → Bluetooth on the iPhone and tap ⓘ next to this computer. "
-                "If a switch is missing after you allow notifications, go back and "
-                "open this computer again."
+                "If a switch is missing, reopen the entry. Check both entries if listed twice."
             ),
         )
         self._iphone_setup_rows = {}
@@ -892,11 +894,25 @@ class SettingsDialog(Adw.PreferencesDialog):
         remaining = set(
             remaining_iphone_setup_tasks(
                 self._last_status.verified_iphone_setup,
+                live=self._last_status.to_dict(),
                 notifications_supported=notifications_supported,
             )
         ) if configured and self._compatibility and self._compatibility.pairing_ready else set()
         for key, row in self._iphone_setup_rows.items():
             row.set_visible(key in remaining)
+            if key == MESSAGE_NOTIFICATIONS and key in remaining:
+                delivery_pending = (
+                    self._last_status.map and self._last_status.extra.get("mns_connected") is False
+                )
+                row.set_subtitle(GLib.markup_escape_text(
+                    _("Waiting for incoming messages to connect. If this persists, "
+                      "run blueferry doctor to check the notification server.")
+                    if delivery_pending else _("Required for SMS & iMessage")
+                ))
+            if key == NOTIFICATION_ACCESS and key in remaining:
+                row.set_subtitle(GLib.markup_escape_text(
+                    ancs_unavailable_detail(status=self._last_status.to_dict())
+                ))
         self._iphone_setup_group.set_visible(
             configured and bool(remaining)
             and not reconnect_view(self._last_status.to_dict()).attention
@@ -1254,11 +1270,11 @@ class SettingsDialog(Adw.PreferencesDialog):
             )
             if result.ancs_enabled and not result.ancs_ready:
                 message = _(
-                    "Pairing is complete; iPhone notification access is still "
+                    "Paired. iPhone notification access is still "
                     "settling. Keep Bluetooth settings open."
                 )
             else:
-                message = _("Linux setup is complete; finish the two iPhone settings")
+                message = _("Paired. Checking iPhone services…")
             self._toast(message)
             self._refresh_issue_offer()
             self._load_devices(scan=False)
@@ -1492,9 +1508,11 @@ class SettingsDialog(Adw.PreferencesDialog):
             "emblem-ok-symbolic" if reachable else "dialog-warning-symbolic"
         )
 
-        healthy = status.map
+        healthy = status.map and values.get("mns_connected") is not False
         if map_connection_refused(values):
             map_subtitle = map_connection_refused_message()
+        elif status.map and not healthy:
+            map_subtitle = _("Connected for sending. Waiting for incoming messages.")
         elif healthy:
             map_subtitle = _("Connected")
         else:
@@ -1520,8 +1538,11 @@ class SettingsDialog(Adw.PreferencesDialog):
                 or self._compatibility.notifications_supported
             )
         )
+        self._update_iphone_setup_tasks()
         show_ancs_recovery = bool(
             status.map and status.pbap and not ancs_connected and ancs_expected
+            and not self._iphone_setup_group.get_visible()
+            and not reconnect_view(values).attention
         )
         limited_ancs = bool(status.ancs_limited_controller)
         if ancs_connected:
@@ -1537,6 +1558,7 @@ class SettingsDialog(Adw.PreferencesDialog):
             self._ancs_icon.set_from_icon_name("dialog-warning-symbolic")
         self._ancs_recovery_label.set_label(
             ancs_unavailable_detail(
+                status=values,
                 limited=limited_ancs,
                 vendor=status.controller_vendor,
             )
@@ -1625,7 +1647,6 @@ class SettingsDialog(Adw.PreferencesDialog):
         if reachable and locked and not self._storage_unlock_attempted:
             self._storage_unlock_attempted = True
             self._unlock_storage()
-        self._update_iphone_setup_tasks()
         self._update_onboarding()
         self._refresh_issue_offer()
         if self._tether is not None:

@@ -102,7 +102,7 @@ ColumnLayout {
             Controls.Label {
                 Layout.fillWidth: true
                 visible: iphonePage.choosing || !iphonePage.needsPairing
-                text: iphonePage.choosing ? qsTr("Keep your iPhone unlocked with Settings → Bluetooth open.")
+                text: iphonePage.choosing ? qsTr("Keep your iPhone unlocked with Settings → Bluetooth open. For system notifications, tap Allow when prompted.")
                     : iphonePage.bridge.phoneConnection || ""
                 textFormat: Text.PlainText
                 color: Qt.alpha(Kirigami.Theme.textColor, 0.76)
@@ -122,7 +122,8 @@ ColumnLayout {
     OnboardingSummary {
         id: onboardingSummary
         visible: !iphonePage.choosing
-            && !(iphonePage.needsAttention && iphonePage.effectiveStage === "iphone-settings")
+            && !(iphonePage.needsAttention && (iphonePage.effectiveStage === "iphone-settings"
+                || iphonePage.effectiveStage === "reconnecting-notifications"))
         Layout.fillWidth: true
         stage: compatibilityMode.checked
             && iphonePage.effectiveStage === "activate-bluetooth"
@@ -454,10 +455,12 @@ ColumnLayout {
         }
         HealthRow {
             label: qsTr("Messages")
-            active: iphonePage.bridge.status.map === true
+            active: iphonePage.bridge.status.map === true && iphonePage.bridge.status.mns_connected !== false
             value: iphonePage.bridge.status.map_connection_refused === true
                 ? qsTr("iPhone is refusing message connections. Is it connected to another computer?")
-                : active ? qsTr("Connected") : qsTr("Unavailable")
+                : active ? qsTr("Connected")
+                : iphonePage.bridge.status.map ? qsTr("Connected for sending. Waiting for incoming messages.")
+                : qsTr("Unavailable")
         }
         HealthRow {
             label: qsTr("Contacts")
@@ -493,6 +496,7 @@ ColumnLayout {
             && iphonePage.bridge.status.map === true
             && iphonePage.bridge.status.pbap === true
             && iphonePage.bridge.status.ancs === false
+            && !onboardingSummary.visible && !iphonePage.needsAttention
         type: onboardingSummary.ancsLimitedController()
             ? Kirigami.MessageType.Positive
             : Kirigami.MessageType.Information

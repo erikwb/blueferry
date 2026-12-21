@@ -179,13 +179,13 @@ def test_bluez_support_json_carries_the_activation_hint():
 
 
 def test_openrc_ancs_repair_hints_name_rc_service(openrc, capsys):
-    assert "sudo rc-service bluetooth restart" in ancs_unavailable_detail()
-    assert "systemctl" not in ancs_unavailable_detail()
+    assert "sudo rc-service bluetooth restart" in ancs_unavailable_detail(status={"bluez_unresponsive": True})
+    assert "systemctl" not in ancs_unavailable_detail(status={"bluez_unresponsive": True})
 
-    _print_ancs_repair_hint()
+    _print_ancs_repair_hint(status={"bluez_unresponsive": True})
 
     output = capsys.readouterr().out
-    assert "Run: sudo rc-service bluetooth restart" in output
+    assert "sudo rc-service bluetooth restart" in output
     assert "systemctl" not in output
 
 
@@ -194,9 +194,9 @@ def test_unknown_init_system_hints_avoid_systemctl(monkeypatch, capsys):
         service_manager, "init_system", lambda: service_manager.NO_SERVICE_MANAGER,
     )
 
-    assert "Try restarting the Bluetooth service" in ancs_unavailable_detail()
-    _print_ancs_repair_hint()
+    assert "Try restarting the Bluetooth service" in ancs_unavailable_detail(status={"bluez_unresponsive": True})
+    _print_ancs_repair_hint(status={"bluez_unresponsive": True})
 
     output = capsys.readouterr().out
-    assert "Restart the Bluetooth service." in output
-    assert "systemctl" not in output + ancs_unavailable_detail()
+    assert "Try restarting the Bluetooth service" in output
+    assert "systemctl" not in output + ancs_unavailable_detail(status={"bluez_unresponsive": True})

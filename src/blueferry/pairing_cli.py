@@ -10,12 +10,15 @@ from blueferry.backend_lifecycle import ensure_backend_current
 from blueferry.bluetooth_devices import iphone_candidates
 from blueferry.client import BackendClient, BackendError
 from blueferry.errors import PairingError
-from blueferry.onboarding import ANCS_REPAIR_HINT_CLI, ancs_unavailable_detail
+from blueferry.models import BackendStatus
+from blueferry.onboarding import ancs_unavailable_detail
 from blueferry.quirks_report import cli_issue_hint, latest_report
-from blueferry.service_manager import bluetooth_restart_command
 from blueferry.setup_client import DISCOVERY_SECONDS, BluetoothCompatibility, SetupClient
 from blueferry.setup_verification import (
+    CONTACTS,
+    MESSAGE_NOTIFICATIONS,
     NOTIFICATION_ACCESS,
+    message_profiles_ready,
     remaining_iphone_setup_tasks,
 )
 from blueferry.text_safety import terminal_text
@@ -41,25 +44,13 @@ def _verification_detail(*, ancs_ready: bool, compatibility_mode: bool) -> str:
     return "messages and contacts; this controller has no ANCS support"
 
 
-def _print_ancs_repair_hint(*, limited: bool = False, vendor: str = "") -> None:
-    if limited:
-        typer.echo(
-            typer.style(
-                "\n" + ancs_unavailable_detail(limited=True, vendor=vendor),
-                fg=typer.colors.GREEN,
-            )
-        )
-        return
-    typer.echo(
-        typer.style(
-            "\n" + ANCS_REPAIR_HINT_CLI,
-            fg=typer.colors.YELLOW,
-        )
-    )
-    command = bluetooth_restart_command()
-    typer.echo(f"Run: {command}" if command else "Restart the Bluetooth service.")
-    typer.echo("Then wait for BlueFerry to reconnect.")
-    typer.echo("This briefly disconnects all Bluetooth devices.")
+def _print_ancs_repair_hint(
+    *, status: dict | None = None, limited: bool = False, vendor: str = "",
+) -> None:
+    hint = ancs_unavailable_detail(status=status, limited=limited, vendor=vendor)
+    typer.echo(typer.style(
+        "\n" + hint, fg=typer.colors.GREEN if limited else typer.colors.YELLOW,
+    ))
 
 
 def _resolve_disabled_le(
@@ -306,6 +297,8 @@ def run_wizard(
             "Automatic compatibility mode: ANCS support was not detected; "
             "BlueFerry will still try Messages and Contacts."
         )
+    if not effective_compatibility_mode:
+        typer.echo("Keep the iPhone unlocked in Settings until the notification prompt appears.")
     if explicit_pairing:
         typer.echo("Explicit pairing: skipping the initial Device1.Connect attempt.")
     try:
@@ -332,27 +325,32 @@ def run_wizard(
     if getattr(result, "quirks_report", "") and not result.ancs_ready:
         typer.echo(cli_issue_hint())
     try:
-        verified = BackendClient().status().verified_iphone_setup
+        status = BackendClient().status()
     except BackendError:
-        verified = ()
+        status = BackendStatus(
+            map=result.transports.map, pbap=result.transports.pbap, ancs=result.ancs_ready,
+        )
     ancs_enabled = getattr(
         result,
         "ancs_enabled",
         compatibility.notifications_supported and not effective_compatibility_mode,
     )
     remaining = remaining_iphone_setup_tasks(
-        verified,
+        status.verified_iphone_setup,
         notifications_supported=ancs_enabled,
+        live=status.to_dict(),
     )
     _print_iphone_steps(
         result.device.uuids,
         remaining=remaining,
         notifications_supported=compatibility.notifications_supported,
         ancs_enabled=ancs_enabled,
-        ancs_ready=result.ancs_ready,
+        ancs_ready=status.ancs,
+        subscribed=bool(status.extra.get("ancs_subscribed")),
     )
-    if ancs_enabled and not result.ancs_ready:
+    if ancs_enabled and not status.ancs:
         _print_ancs_repair_hint(
+            status=status.to_dict(),
             limited=bool(getattr(compatibility, "ancs_limited_controller", False)),
             vendor=str(getattr(compatibility, "controller_vendor", "") or ""),
         )
@@ -374,7 +372,7 @@ def run_wizard(
             except (BackendError, RuntimeError):
                 time.sleep(2)
                 continue
-            profiles_ready = status.map and status.pbap
+            profiles_ready = message_profiles_ready(status.to_dict())
             notification_ready = status.ancs or not ancs_enabled
             if profiles_ready and notification_ready:
                 detail = _verification_detail(
@@ -385,10 +383,14 @@ def run_wizard(
                 typer.echo("New incoming messages will appear automatically.")
                 return 0
             time.sleep(2)
+        if status.map and status.extra.get("mns_connected") is False:
+            typer.echo("Incoming messages are still offline. "
+                       "Run blueferry doctor to check the notification server.")
+            return 0
         typer.echo(
             typer.style(
                 "Profiles are not ready yet. The daemon will keep retrying; "
-                "check the two iPhone toggles.",
+                "run blueferry doctor to see which connection is still pending.",
                 fg=typer.colors.YELLOW,
             )
         )
@@ -402,31 +404,25 @@ def _print_iphone_steps(
     notifications_supported: bool,
     ancs_enabled: bool,
     ancs_ready: bool,
+    subscribed: bool = False,
 ) -> None:
     if not remaining:
         return
     typer.echo(typer.style("\n=== On the iPhone ===\n", fg=typer.colors.CYAN, bold=True))
-    typer.echo("  1. Open Settings → Bluetooth")
-    typer.echo("  2. Tap the (i) next to your computer's name in My Devices")
-    typer.echo("  3. Allow Notification Access when prompted")
-    typer.echo(
-        typer.style(
-            "  4. Toggle on Show Message Notifications and Sync Contacts",
-            fg=typer.colors.WHITE,
-            bold=True,
-        )
-    )
-    typer.echo("     Note: You may need to back out and tap the (i) again to make")
-    typer.echo("     these toggles appear.")
-    if NOTIFICATION_ACCESS in remaining:
-        typer.echo("\nANCS notification access is negotiated during pairing. Some")
-        typer.echo("iOS versions do not show a separate system-notification toggle.")
+    if MESSAGE_NOTIFICATIONS in remaining or CONTACTS in remaining:
+        typer.echo("  1. Open Settings → Bluetooth")
+        typer.echo("  2. Tap the (i) next to your computer's name in My Devices")
+        if MESSAGE_NOTIFICATIONS in remaining:
+            typer.echo("  • Check Show Message Notifications")
+        if CONTACTS in remaining:
+            typer.echo("  • Check Sync Contacts")
+        typer.echo("If needed, back out and tap the (i) again. Check both entries if listed twice.")
+        typer.echo("If the toggles still do not appear, run `blueferry doctor` before re-pairing.")
     if NOTIFICATION_ACCESS in remaining or not ancs_enabled:
         typer.echo(
             "Without System Notification access, group texts appear as "
             "individual conversations with their sender."
         )
-    typer.echo("If the toggles still do not appear, run `blueferry doctor` before re-pairing.")
 
     ancs_uuid = "7905f431-b5ce-4e99-a40f-4b1e122d00d0"
     if not notifications_supported:
@@ -437,7 +433,11 @@ def _print_iphone_steps(
                 fg=typer.colors.YELLOW,
             )
         )
-    elif NOTIFICATION_ACCESS in remaining and not ancs_ready and ancs_uuid not in uuids:
+    elif (
+        NOTIFICATION_ACCESS in remaining
+        and not (ancs_ready or subscribed)
+        and ancs_uuid not in uuids
+    ):
         typer.echo(
             typer.style(
                 "\n⚠ ANCS is not visible yet. This is normal while BLE services "

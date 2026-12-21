@@ -1568,7 +1568,9 @@ class BlueFerryApp(App[None]):
         if not self.is_running:
             return
         status = self.state.status
-        if status.map:
+        if status.map and status.extra.get("mns_connected") is False:
+            summary, summary_class = "Ready to send  ·  Waiting for incoming messages", "warn"
+        elif status.map:
             summary, summary_class = "iPhone connected", "ok"
         elif status.initializing:
             summary, summary_class = "Connecting to iPhone…", "warn"
@@ -1662,6 +1664,7 @@ class BlueFerryApp(App[None]):
             limited = self.state.status.ancs_limited_controller
             notice.update(Text(_one_line(
                 ancs_unavailable_detail(
+                    status=values,
                     limited=limited,
                     vendor=self.state.status.controller_vendor,
                 )

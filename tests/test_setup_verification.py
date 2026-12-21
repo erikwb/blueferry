@@ -68,3 +68,38 @@ def test_forgetting_phone_clears_recovery_evidence_but_preserves_cooldown(tmp_pa
     assert settings.read()[BLUETOOTH_RECOVERY_KEY] == {
         "verified": False, "spent": True, "last_attempt": 1000.0,
     }
+
+
+def test_only_current_permission_actions_appear_in_setup() -> None:
+    verified = [CONTACTS, MESSAGE_NOTIFICATIONS, NOTIFICATION_ACCESS]
+    assert remaining_iphone_setup_tasks(
+        (), notifications_supported=True, live={"map": True, "pbap": True, "ancs": True},
+    ) == ()
+    assert remaining_iphone_setup_tasks(
+        verified, notifications_supported=True,
+        live={"map": True, "pbap": False, "obex_open_failures": {"pbap": "forbidden"}},
+    ) == (CONTACTS,)
+    assert remaining_iphone_setup_tasks(
+        (), notifications_supported=False,
+        live={"map_connection_refused": True, "obex_open_failures": {"pbap": "failed"}},
+    ) == (CONTACTS,)
+    failed = {"obex_open_failures": {"map": "failed", "pbap": "failed"}}
+    assert remaining_iphone_setup_tasks(
+        (), notifications_supported=False, live=failed,
+    ) == (MESSAGE_NOTIFICATIONS, CONTACTS)
+    assert remaining_iphone_setup_tasks(
+        verified, notifications_supported=True, live=failed,
+    ) == ()
+    assert remaining_iphone_setup_tasks(
+        verified, notifications_supported=False, live={"map": False, "pbap": True},
+    ) == ()
+
+
+def test_incoming_delivery_requires_the_live_notification_session_when_reported() -> None:
+    live = {"map": True, "pbap": True, "mns_connected": False}
+    assert remaining_iphone_setup_tasks(
+        [MESSAGE_NOTIFICATIONS], notifications_supported=False, live=live,
+    ) == (MESSAGE_NOTIFICATIONS,)
+    assert remaining_iphone_setup_tasks(
+        (), notifications_supported=False, live={**live, "mns_connected": True},
+    ) == ()
