@@ -3147,3 +3147,56 @@ def test_discovery_trace_records_each_target_characteristic_once() -> None:
                 f"{device}/service1/char{index}", {"org.bluez.GattCharacteristic1": {"UUID": uuid}},
             )
     assert events == ["ancs_notification_source", "ancs_data_source", "ancs_control_point"]
+
+
+def _replaying_client(wanted=True):
+    emitted, missed, timers = [], [], []
+    client = AncsClient(
+        "/device", emitted.append,
+        on_missed_message=missed.append, recover_missed_messages=lambda: wanted,
+    )
+    client._schedule = lambda _delay, callback: timers.append(callback) or 1
+    client._cancel = lambda _source: None
+    client._on_ns_changed(
+        "org.bluez.GattCharacteristic1",
+        {"Value": _notification(42, flags=EventFlag.PreExisting)}, [],
+    )
+    # Nothing is asked until the replay is quiet; a session end in between
+    # must not lose it.
+    assert len(client._request_queue) == 0
+    client._end_session()
+    if timers:
+        timers[-1]()
+    return client, emitted, missed
+
+
+def test_replayed_message_is_recovered_without_a_live_event() -> None:
+    client, emitted, missed = _replaying_client()
+    _complete_app_probe(client, 42, "com.apple.MobileSMS")
+    request = client._request_queue.popleft()
+    assert request.assembler.attribute_ids == (0, 1, 2, 3, 5)
+    client._active_request = request
+    response = (
+        bytes([CommandID.GetNotificationAttributes]) + struct.pack("<I", 42)
+        + _attribute(0, "com.apple.MobileSMS") + _attribute(1, "Alice")
+        + _attribute(2, "") + _attribute(3, "hello")
+        + _attribute(5, "20261102T211000")
+    )
+    client._on_ds_changed("org.bluez.GattCharacteristic1", {"Value": response}, [])
+
+    assert [(a.title, a.message, a.date) for a in missed] == [
+        ("Alice", "hello", "20261102T211000")
+    ]
+    assert emitted == []
+
+
+def test_replayed_notification_of_another_app_is_not_read() -> None:
+    client, _emitted, missed = _replaying_client()
+    _complete_app_probe(client, 42, "com.example.Private")
+    assert len(client._request_queue) == 0
+    assert missed == []
+
+
+def test_replay_is_not_probed_without_message_history() -> None:
+    client, _emitted, _missed = _replaying_client(wanted=False)
+    assert len(client._request_queue) == 0
