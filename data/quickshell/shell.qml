@@ -1831,29 +1831,32 @@ ShellRoot {
                   ? conversationPane.thread.key : ""
 
                 function scrollToBottom() {
-                  // ListView estimates contentHeight while incubating delegates.
-                  // Settle the inset after layout to avoid a binding loop.
-                  topMargin = Math.max(0, height - contentHeight)
-                  if (stickToBottom && count > 0) positionViewAtEnd()
+                  if (stickToBottom && count > 0) positionViewAtBeginning()
                 }
 
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 clip: true
                 spacing: theme.scaled(8)
-                model: conversationPane.thread ? conversationPane.thread.messages : []
+                // Start layout at the newest bubble, even before ListView knows
+                // the heights of earlier rows. Keep the backend order intact.
+                verticalLayoutDirection: ListView.BottomToTop
+                readonly property var messages: conversationPane.thread
+                  ? conversationPane.thread.messages : []
+                model: messages.length
                 onThreadKeyChanged: {
                   stickToBottom = true
-                  Qt.callLater(scrollToBottom)
+                  scrollToBottom()
                 }
-                onCountChanged: Qt.callLater(scrollToBottom)
-                onContentHeightChanged: Qt.callLater(scrollToBottom)
-                onHeightChanged: Qt.callLater(scrollToBottom)
+                onCountChanged: scrollToBottom()
                 onMovementStarted: stickToBottom = false
                 onMovementEnded: stickToBottom = atYEnd
                 delegate: Item {
                   id: messageRow
-                  required property var modelData
+                  required property int index
+                  // A shorter snapshot can arrive before old rows are removed.
+                  readonly property var modelData: messageList.messages[
+                    messageList.messages.length - 1 - index] || {body: "", outgoing: false}
                   width: messageList.width
                   height: dayLabel.height + bubble.height
 

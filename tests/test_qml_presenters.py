@@ -4205,19 +4205,47 @@ Item {
           recipients: ["person" + index + "@example.com"], messages: [],
           reply_ready: true, is_group: false, starred: false});
       }
+      for (let i = 0; i < 40; i++) {
+        threads[2].messages.push({handle: String(i), body: "Line\n".repeat(i % 4) + i,
+          sender: "Person 2", outgoing: false});
+      }
+      threads[0].messages = [{handle: "short", body: "Hello", sender: "Person 0",
+                              outgoing: false}];
       root.threads = threads;
       wait(50);
       expect(root.selectedThreadKey, "", "loading threads must not select one");
       keyClick(Qt.Key_Down);
       expect(root.selectedThreadKey, "thread:0", "the list has initial keyboard focus");
+      function checkBottom(handle) {
+        // Inspect the initial layout before any deferred scroll correction.
+        messageList.forceLayout();
+        const bottom = messageList.contentY + messageList.height;
+        const newest = messageList.itemAt(1, bottom - 1);
+        expect(newest !== null, true, "the first layout must fill the bottom edge");
+        expect(newest.modelData.handle, handle, "the newest message appears immediately");
+      }
+      checkBottom("short");
       const row = threadList.itemAtIndex(2);
       verify(row !== null);
       mouseClick(row, row.width / 2, row.height / 2);
       compare(root.selectedThreadKey, "thread:2");
+      checkBottom("39");
+      wait(50);
+      checkBottom("39");
+      messageList.positionViewAtIndex(20, ListView.Center);
+      messageList.stickToBottom = false;
+      wait(50);
+      const readingY = messageList.contentY;
+      verify(!messageList.atYEnd);
+      root.reload();
+      backendBridge.response("threads", root.threadsRequestId, threads);
+      wait(50);
+      expect(messageList.contentY, readingY, "read-status refresh keeps the reading position");
       keyClick(Qt.Key_Down);
       expect(root.selectedThreadKey, "thread:3", "Down opens the next conversation");
       keyClick(Qt.Key_Up);
       compare(root.selectedThreadKey, "thread:2", "Up opens the previous conversation");
+      checkBottom("39");
 
       for (let index = 3; index < threads.length; index++) keyClick(Qt.Key_Down);
       compare(root.selectedThreadKey, "thread:19");
