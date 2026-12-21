@@ -4209,6 +4209,8 @@ Item {
         threads[2].messages.push({handle: String(i), body: "Line\n".repeat(i % 4) + i,
           sender: "Person 2", outgoing: false});
       }
+      threads[12].unread = true;
+      threads[12].messages = threads[2].messages.slice();
       threads[0].messages = [{handle: "short", body: "Hello", sender: "Person 0",
                               outgoing: false}];
       root.threads = threads;
@@ -4225,6 +4227,24 @@ Item {
         expect(newest.modelData.handle, handle, "the newest message appears immediately");
       }
       checkBottom("short");
+      wait(100);
+      threadList.positionViewAtIndex(12, ListView.Center);
+      wait(300);
+      const scrolledY = threadList.contentY;
+      verify(scrolledY > 0);
+      const middle = threadList.itemAtIndex(12);
+      mouseClick(middle, middle.width / 2, middle.height / 2);
+      expect(root.selectedThreadKey, "thread:12", "click selects a scrolled row");
+      expect(threadList.contentY, scrolledY, "click keeps the inbox in place");
+      threads[12] = Object.assign({}, threads[12], {unread: false});
+      root.reload();
+      backendBridge.response("threads", root.threadsRequestId, threads);
+      expect(middle.modelData.unread, false, "the visible badge updates");
+      expect(threadList.contentY, scrolledY, "refresh starts in place");
+      wait(400);
+      expect(threadList.contentY, scrolledY, "read-status refresh keeps the inbox in place");
+      threadList.positionViewAtBeginning();
+      wait(50);
       const row = threadList.itemAtIndex(2);
       verify(row !== null);
       mouseClick(row, row.width / 2, row.height / 2);
