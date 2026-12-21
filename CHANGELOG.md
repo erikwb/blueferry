@@ -304,6 +304,10 @@
 
 ### Fixed
 
+- Opening a conversation in Quickshell, Qt or GTK shows the newest message
+  straight away instead of jumping to it. Marking it read no longer sends
+  the inbox list back to the top (Quickshell, Qt), and the GTK and terminal
+  clients update the unread marks in place.
 - iPhone setup checks the incoming message connection and notification
   access without waiting for a text. It shows which permissions still
   need attention and lets contacts connect before retrying refused

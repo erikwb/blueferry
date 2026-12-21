@@ -14,6 +14,10 @@ def test_gtk_open_message_draft(tmp_path, scenario):
     run_scenario(tmp_path, str(Path(__file__).resolve()), scenario)
 
 
+def test_gtk_read_refresh_keeps_scrolled_conversation(tmp_path):
+    run_scenario(tmp_path, str(Path(__file__).resolve()), "scroll")
+
+
 JORDAN = {
     "key": "address:phone:15551111111", "name": "Jordan", "recipients": ["+15551111111"],
     "reply_ready": True, "last_ts": "2026-11-10T18:00:00Z",
@@ -38,6 +42,41 @@ def _exercise(scenario):
     window.present()
     _settle()
     try:
+        if scenario == "scroll":
+            from dataclasses import replace
+
+            threads = [Thread.from_dict({
+                **JORDAN, "key": str(i), "name": f"Person {i}",
+                "messages": [dict(JORDAN["messages"][0], handle=str(j), read=False)
+                             for j in range(40 if i == 15 else 1)],
+            }) for i in range(35)]
+            client.take("threads")[1](threads)
+            _settle()
+            window.allocate(900, 700, -1, None)
+            inbox = page._thread_list.get_parent().get_vadjustment()
+            inbox.set_value(800)
+            selected = page._thread_list.get_row_at_index(15)
+            page._thread_list.select_row(selected)
+            _settle()
+            window.allocate(900, 700, -1, None)
+            timeline = page._msg_scroll.get_vadjustment()
+            end = timeline.get_upper() - timeline.get_page_size()
+            assert end > 0 and abs(timeline.get_value() - end) < 1, (timeline.get_value(), end)
+            timeline.set_value(120)
+            position = inbox.get_value()
+            assert position > 0
+            first = page._msg_list.get_first_child()
+            threads[15] = replace(threads[15], messages=tuple(
+                replace(message, read=True) for message in threads[15].messages
+            ))
+            page._apply_threads(threads)
+            _settle()
+            assert page._thread_list.get_selected_row() is selected
+            assert not selected.name_label.has_css_class("heading")
+            assert inbox.get_value() == position
+            assert timeline.get_value() == 120
+            assert page._msg_list.get_first_child() is first
+            return
         if scenario == "already-loaded":
             client.take("threads")[1]([Thread.from_dict(JORDAN)])
             _settle()

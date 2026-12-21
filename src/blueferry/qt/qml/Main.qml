@@ -79,7 +79,7 @@ Kirigami.ApplicationWindow {
             Qt.callLater(() => {
                 if (root.selectedThreadKey !== thread.key || root.pendingMessageHandle
                         || !composer.visible || root.Controls.Overlay.overlay.activeFocus) return
-                messageList.positionViewAtEnd()
+                messageList.positionViewAtBeginning()
                 if (composer.enabled) composer.forceActiveFocus()
             })
         }
@@ -875,7 +875,7 @@ Kirigami.ApplicationWindow {
                                             if (!threadList.count) return
                                             root.pendingMessageHandle = ""
                                             root.focusedMessageHandle = ""
-                                            root.selectedThreadKey = threadList.model[0].key
+                                            root.selectedThreadKey = threadList.rows[0].key
                                             composer.forceActiveFocus()
                                         }
                                     }
@@ -903,7 +903,9 @@ Kirigami.ApplicationWindow {
                                         Layout.fillWidth: true
                                         Layout.fillHeight: true
                                         clip: true
-                                        model: root.visibleThreads()
+                                        // A new array resets the viewport even for a read receipt.
+                                        readonly property var rows: root.visibleThreads()
+                                        model: rows.length
                                         currentIndex: -1
                                         topMargin: Kirigami.Units.smallSpacing
                                         bottomMargin: Kirigami.Units.smallSpacing
@@ -915,7 +917,9 @@ Kirigami.ApplicationWindow {
                                         delegate: ListRow {
                                             id: threadDelegate
                                             objectName: "threadDelegate"
-                                            required property var modelData
+                                            required property int index
+                                            readonly property var modelData: threadList.rows[index]
+                                                || {key: "", name: "", messages: [], recipients: [], is_group: false}
                                             readonly property var lastMessage: modelData.messages.length
                                                 ? modelData.messages[modelData.messages.length - 1] : null
                                             partPrefix: "thread"
@@ -1128,14 +1132,16 @@ Kirigami.ApplicationWindow {
                                         Layout.fillHeight: true
                                         clip: true
                                         spacing: Kirigami.Units.largeSpacing
-                                        bottomMargin: Kirigami.Units.largeSpacing
-                                        // Short conversations sit just above the composer, like
-                                        // a phone's message view.
-                                        topMargin: Math.max(
-                                            Kirigami.Units.largeSpacing,
-                                            height - contentHeight - bottomMargin
-                                        )
-                                        model: messagesPage.thread ? messagesPage.thread.messages : []
+                                        Layout.bottomMargin: Kirigami.Units.largeSpacing
+                                        // Lay out from the newest bubble on the first frame.
+                                        verticalLayoutDirection: ListView.BottomToTop
+                                        Layout.topMargin: Kirigami.Units.largeSpacing
+                                        readonly property var messages: messagesPage.thread
+                                            ? messagesPage.thread.messages : []
+                                        readonly property string threadKey: messagesPage.thread
+                                            ? messagesPage.thread.key : ""
+                                        model: messages.length
+                                        onThreadKeyChanged: positionViewAtBeginning()
                                         Controls.ScrollBar.vertical: Controls.ScrollBar {}
                                         // A message picked in the search is shown in the
                                         // middle once (it stays marked); otherwise, and on
@@ -1148,25 +1154,33 @@ Kirigami.ApplicationWindow {
                                         }
 
                                         function settle() {
-                                            const messages = messagesPage.thread
-                                                ? messagesPage.thread.messages : []
                                             if (focusPending) {
                                                 for (let index = 0; index < messages.length; ++index) {
                                                     if (messages[index].handle === focusHandle) {
                                                         focusPending = false
-                                                        positionViewAtIndex(index, ListView.Center)
+                                                        const row = messages.length - 1 - index
+                                                        positionViewAtIndex(row, ListView.Center)
+                                                        // A distant hit first uses estimated row heights.
+                                                        const hit = itemAtIndex(row)
+                                                        if (hit) Qt.callLater(() => {
+                                                            if (hit && hit.modelData.handle === focusHandle)
+                                                                positionViewAtIndex(row, ListView.Center)
+                                                        })
                                                         return
                                                     }
                                                 }
                                             }
-                                            positionViewAtEnd()
+                                            positionViewAtBeginning()
                                         }
 
                                         delegate: Item {
                                             id: messageDelegate
-                                            required property var modelData
+                                            required property int index
+                                            readonly property var modelData: messageList.messages[
+                                                messageList.messages.length - 1 - index]
+                                                || {body: "", outgoing: false, sender: ""}
                                             width: messageList.width
-                                            implicitHeight: dayLabel.height + bubble.implicitHeight
+                                            height: dayLabel.height + bubble.implicitHeight
 
                                             Controls.Label {
                                                 id: dayLabel
@@ -1220,7 +1234,7 @@ Kirigami.ApplicationWindow {
                                         }
 
                                         onCountChanged: Qt.callLater(settle)
-                                        onModelChanged: Qt.callLater(settle)
+                                        onMessagesChanged: if (focusPending) Qt.callLater(settle)
                                     }
 
                                     Kirigami.InlineMessage {
