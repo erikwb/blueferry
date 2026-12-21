@@ -304,6 +304,10 @@
 
 ### Fixed
 
+- The source check that runs during packaging no longer fails on a system
+  where a plain `lupdate` is Qt 5's (Arch with `qt5-tools` installed): it
+  looks for the Qt 6 `lupdate` and checks the version it reports (#470).
+
 - iPhone setup checks the incoming message connection and notification
   access without waiting for a text. It shows which permissions still
   need attention and lets contacts connect before retrying refused
