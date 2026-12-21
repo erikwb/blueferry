@@ -1458,3 +1458,28 @@ def test_textual_saved_members_never_send_the_draft_to_another_conversation() ->
             assert backend.sent == []
 
     _run_headless(scenario())
+
+
+def test_read_refresh_keeps_scrolled_inbox_and_visible_messages() -> None:
+    async def scenario() -> None:
+        backend = _Backend()
+        backend.loaded = [_thread(str(i), f"Person {i}", "hello") for i in range(30)]
+        app = BlueFerryApp(TuiState(backend), monitor_factory=lambda: None)
+        async with app.run_test(size=(105, 32)) as pilot:
+            await _wait_for_threads(app, pilot, 30)
+            inbox = app.query_one("#thread-list", ListView)
+            inbox.index = 15
+            await pilot.pause(0.3)
+            inbox.scroll_relative(y=3, animate=False, immediate=True)
+            position = inbox.scroll_y
+            assert position > 0
+            bubble = app.query_one(".message-body")
+            selected = backend.loaded[15]
+            backend.loaded[15] = replace(selected, messages=(replace(selected.messages[0], read=True),))
+            await app._apply_snapshot(app.state.fetch_snapshot())
+            await pilot.pause(0.3)
+            assert inbox.scroll_y == position
+            assert app.query_one(".message-body") is bubble
+            assert app._thread_items["15"].detail == ""
+
+    _run_headless(scenario())

@@ -15,6 +15,8 @@ from blueferry.conversation_state import (
     ReplyDisposition,
     ReplyDrafts,
     ReplyPlan,
+    read_status_updates,
+    same_except_read,
     thread_preview,
 )
 from blueferry.i18n import _
@@ -446,6 +448,11 @@ class ConversationsPage(Gtk.Box):
             vexpand=True,
             child=self._msg_list,
         )
+        # The scroll range may be allocated after the selection's idle callback.
+        self._follow_messages = True
+        adjustment = self._msg_scroll.get_vadjustment()
+        adjustment.connect("changed", self._message_range_changed)
+        adjustment.connect("value-changed", self._message_position_changed)
         self._placeholder = Adw.StatusPage(
             title=_("Start a Conversation"), icon_name="mail-message-new-symbolic",
             css_classes=["compact"], vexpand=True,
@@ -888,17 +895,29 @@ class ConversationsPage(Gtk.Box):
             for thread in loaded
             if isinstance(thread, Thread) and thread.key
         )
+        updates = read_status_updates(self._state.threads, threads)
         self._state.apply_snapshot(ConversationSnapshot(None, threads))
         self._update_backend_error_banner()
         current = self._state.selected
         self._switch_draft(current)
         self._drafts.retain(self._state.threads)
-        self._rebuild_thread_list()
+        if updates is not None and threads:
+            for index, thread in updates.items():
+                row = self._thread_list.get_row_at_index(index)
+                row.name_label.set_css_classes(["heading"] if thread.unread else [])
+                row.preview_label.set_css_classes([] if thread.unread else ["dim-label"])
+                if row.stamp_label is not None:
+                    row.stamp_label.set_css_classes([
+                        "caption", "accent" if thread.unread else "dim-label",
+                    ])
+        else:
+            self._rebuild_thread_list()
         if current is not None:
             switched = previous is None or previous.key not in {
                 current.key, *current.extra.get("aliases", []),
             }
-            if switched or previous.messages != current.messages:
+            if switched or (previous.messages != current.messages
+                            and not same_except_read(previous, current)):
                 self._msg_list.remove_all()
                 for message, day, clock in current.timeline():
                     self._append_bubble(message, is_group=current.is_group, day=day, clock=clock)
@@ -1001,23 +1020,24 @@ class ConversationsPage(Gtk.Box):
                     hexpand=True,
                 )
                 title = Gtk.Box(spacing=6)
-                title.append(
-                    Gtk.Label(
-                        label=thread.name,
-                        xalign=0,
-                        hexpand=True,
-                        css_classes=["heading"] if thread.unread else [],
-                        ellipsize=_ELLIPSIZE_END,
-                    )
+                row.name_label = Gtk.Label(
+                    label=thread.name,
+                    xalign=0,
+                    hexpand=True,
+                    css_classes=["heading"] if thread.unread else [],
+                    ellipsize=_ELLIPSIZE_END,
                 )
+                title.append(row.name_label)
                 stamp = inbox_timestamp(thread.last_ts)
+                row.stamp_label = None
                 if stamp:
-                    title.append(Gtk.Label(
+                    row.stamp_label = Gtk.Label(
                         label=stamp,
                         css_classes=["caption", "accent" if thread.unread else "dim-label"],
                         tooltip_text=format_ts(thread.last_ts), ellipsize=_ELLIPSIZE_END,
                         max_width_chars=11,
-                    ))
+                    )
+                    title.append(row.stamp_label)
                 copy.append(title)
                 preview = Gtk.Box(spacing=5)
                 draft = Gtk.Label(
@@ -1026,10 +1046,11 @@ class ConversationsPage(Gtk.Box):
                 )
                 self._draft_labels[thread.key] = draft
                 preview.append(draft)
-                preview.append(Gtk.Label(
+                row.preview_label = Gtk.Label(
                     label=thread_preview(thread), xalign=0, hexpand=True,
                     ellipsize=_ELLIPSIZE_END, css_classes=[] if thread.unread else ["dim-label"],
-                ))
+                )
+                preview.append(row.preview_label)
                 copy.append(preview)
                 heading.append(copy)
                 star = Gtk.Button(
@@ -1382,7 +1403,16 @@ class ConversationsPage(Gtk.Box):
         self._msg_list.append(row)
         return row
 
+    def _message_range_changed(self, adjustment) -> None:
+        if self._follow_messages:
+            adjustment.set_value(adjustment.get_upper() - adjustment.get_page_size())
+
+    def _message_position_changed(self, adjustment) -> None:
+        end = adjustment.get_upper() - adjustment.get_page_size()
+        self._follow_messages = adjustment.get_value() >= end - 1
+
     def _scroll_to(self, position: float | None = None) -> None:
+        self._follow_messages = position is None
         selected = self._state.selected_key
 
         def _scroll() -> bool:
@@ -1396,6 +1426,7 @@ class ConversationsPage(Gtk.Box):
 
     def _scroll_to_row(self, row: Gtk.ListBoxRow) -> None:
         """Show a message (a search hit) in the middle of the view."""
+        self._follow_messages = False
         selected = self._state.selected_key
 
         def _scroll() -> bool:

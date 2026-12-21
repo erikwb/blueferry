@@ -11,6 +11,7 @@ from blueferry.conversation_state import (
     ParticipantDraft,
     ReplyDisposition,
     ReplyDrafts,
+    read_status_updates,
     thread_preview,
 )
 from blueferry.models import BackendStatus, Thread, ThreadMessage
@@ -455,3 +456,18 @@ def test_participant_draft_starts_from_known_addresses_and_hints_the_rest() -> N
     draft.remove("+15552222222")
     assert draft.recipients == ["+15551111111"]
     assert draft.hint == "Still needed: Son"
+
+
+def test_read_status_updates_require_unchanged_rows_and_message_content() -> None:
+    first = _thread("a", handle="1")
+    second = _thread("b", handle="2")
+    before = [first, second]
+    unread = replace(second.messages[0], read=False)
+    changed = replace(second, messages=(unread,))
+    assert read_status_updates(before, before) == {}
+    assert read_status_updates(before, [first, changed]) == {1: changed}
+    assert read_status_updates(before, [changed, first]) is None
+    assert read_status_updates(before, [first]) is None
+    assert read_status_updates(before, [first, replace(changed, starred=True)]) is None
+    edited = replace(changed, messages=(replace(unread, body="edited"),))
+    assert read_status_updates(before, [first, edited]) is None

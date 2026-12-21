@@ -9900,3 +9900,40 @@ def test_notification_access_is_live_and_independent_of_sms_history(qml_engine, 
         assert "Sync Contacts" not in instructions()
     finally:
         presenter.deleteLater()
+
+
+def test_qt_thread_switch_and_read_refresh_keep_both_viewports(qml_engine, settings_window):
+    window, bridge = settings_window
+    window.resize(1500, 700)
+    rows = [
+        dict(key=str(i), name=f"Person {i}", recipients=["+12345"], is_group=False,
+             unread=True, starred=False, reply_ready=True,
+             messages=[dict(handle=str(j), body="Hello world", outgoing=False,
+                            display_timestamp="Today") for j in range(40 if i == 15 else 1)])
+        for i in range(35)
+    ]
+    bridge.setProperty("threads", rows)
+    window.setProperty("selectedThreadKey", "0")
+    QTest.qWait(100)
+    inbox = window.findChild(QObject, "threadList")
+    messages = window.findChild(QObject, "messageList")
+    inbox.setProperty("contentY", 850.0)
+    QTest.qWait(50)
+    window.setProperty("selectedThreadKey", "15")
+    QMetaObject.invokeMethod(messages, "forceLayout")
+    qml_engine.globalObject().setProperty("timeline", qml_engine.newQObject(messages))
+    bottom = "timeline.itemAt(1, timeline.contentY + timeline.height - 1).modelData.handle"
+    assert _evaluate(qml_engine, bottom) == "39"
+    QTest.qWait(100)
+    assert _evaluate(qml_engine, bottom) == "39"
+    messages.setProperty("contentY", messages.property("contentY") - 250)
+    reading = messages.property("contentY")
+    rows[15]["unread"] = False
+    bridge.setProperty("threads", rows)
+    assert inbox.property("contentY") == 850
+    QTest.qWait(100)
+    assert inbox.property("contentY") == 850
+    assert messages.property("contentY") == reading
+    window.setProperty("focusedMessageHandle", "10")
+    QTest.qWait(100)
+    assert _evaluate(qml_engine, "timeline.itemAt(1, timeline.contentY + timeline.height / 2).modelData.handle") == "10"
