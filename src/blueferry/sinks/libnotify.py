@@ -1386,12 +1386,9 @@ class LibnotifySink:
     def _on_msg_props(self, nid: int, iface: str, changed) -> None:
         if iface != "org.bluez.obex.Message1":
             return
-        # Look for Read going True. Some BlueZ versions send Status instead.
-        read_now = (
-            bool(changed.get("Read", False))
-            or str(changed.get("Status", "")).lower() in ("read", "complete")
-        )
-        if not read_now:
+        # Only Read: Status says how much of the message the phone delivered,
+        # and turns "complete" whenever an inbox listing includes it.
+        if not bool(changed.get("Read", False)):
             return
         if nid not in self._pending:
             return  # already closed/handled

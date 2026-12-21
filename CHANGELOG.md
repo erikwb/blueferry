@@ -304,6 +304,11 @@
 
 ### Fixed
 
+- A text that arrives while the iPhone is disconnected is now added to
+  history after reconnecting, without a popup, as long as its notification
+  is still on the iPhone. Group messages are not recovered this way.
+- An inbox catch-up no longer closes a message popup as if the message had
+  been read on the iPhone.
 - Opening a conversation in Quickshell, Qt or GTK shows the newest message
   straight away instead of jumping to it. Marking it read no longer sends
   the inbox list back to the top (Quickshell, Qt), and the GTK and terminal

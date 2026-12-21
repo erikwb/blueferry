@@ -320,6 +320,20 @@ the `PeriodBegin` filter, the order in which it returns entries when
 before iOS shortens it, and whether MAP handles stay stable across sessions.
 The backfill filters by time itself and does not rely on stable handles.
 
+Later observations on 2026-12-21 (BlueZ capture of the MAP responses) show
+that this is not dependable. In several runs, with the daemon stopped or
+Bluetooth off while a reply arrived, the iPhone returned an empty inbox
+listing after MAP reconnected. A message delivered during a MAP session was
+listed, still `read="no"`, on that session and absent from the next one. In
+another run the same day the listing returned ten messages, including one
+from the gap; what decides this is unknown. Absence from a listing is
+therefore no proof that a message was read.
+
+After the same Bluetooth gap, ANCS re-announced the Notification Center
+with the PreExisting flag, including Social notifications. BlueFerry reads
+those that belong to Messages (sender title, text and date) and stores the
+ones history lacks.
+
 The backfill passes BlueZ's `MaxCount` and `PeriodBegin` filter keys (listed
 above); `PeriodBegin` is a string in BlueZ's `YYYYMMDDTHHMMSS` format, which
 obexd forwards unchanged.

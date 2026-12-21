@@ -18,16 +18,20 @@ from __future__ import annotations
 
 import logging
 import time
+import unicodedata
 from collections import deque
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
+from hashlib import blake2b
 from typing import Any
 
 from blueferry import config
+from blueferry.ancs.parsers import NotificationAttributes
 from blueferry.events import (
     SmsEvent,
     canonical_address,
+    is_email_shaped,
     normalize_phone,
     parse_map_timestamp,
     safe_event_address,
@@ -290,6 +294,71 @@ def plan_backfill(
     )
 
 
+# An iPhone notification and the MAP copy of one message carry the same time.
+SAME_MESSAGE_WINDOW = timedelta(seconds=5)
+
+
+@dataclass(frozen=True, slots=True)
+class MissedNotification:
+    """A replayed Messages notification, before its sender is resolved."""
+
+    title: str
+    body: str
+    timestamp: datetime
+    # Addresses the title may stand for: itself, or a contact of that name.
+    addresses: tuple[str, ...]
+
+
+def listed_from_notifications(
+    notices: Iterable[MissedNotification], history: Sequence[dict],
+    *, since: datetime,
+) -> list[ListedMessage]:
+    """Turn replayed notifications into listing entries for ``plan_backfill``.
+
+    A notification names its sender only by title. When a contact has several
+    addresses, the one history already uses decides; otherwise the message is
+    dropped, not guessed into the wrong conversation.
+    """
+    received = [e for e in history if e.get("kind") == "sms_received"]
+    used = [
+        (_identity(safe_event_address(e)), _stored_time(e)) for e in received
+    ]
+    known = {identity for identity, _when in used}
+    out: list[ListedMessage] = []
+    for notice in notices:
+        if notice.timestamp < since:
+            continue
+        by_identity = {
+            identity: address for address in notice.addresses
+            if (identity := _identity(address)) is not None
+        }
+        if len(by_identity) > 1:
+            by_identity = {k: v for k, v in by_identity.items() if k in known}
+        if len(by_identity) != 1:
+            continue
+        ((identity, address),) = by_identity.items()
+        # Attachments read differently over MAP, so the time also identifies.
+        if any(
+            other == identity and when is not None
+            and abs(when - notice.timestamp) <= SAME_MESSAGE_WINDOW
+            for other, when in used
+        ):
+            continue
+        digest = blake2b(
+            f"{identity}\0{notice.timestamp.isoformat()}\0{notice.body}".encode(),
+            digest_size=12,
+        ).hexdigest()
+        out.append(ListedMessage(
+            handle=f"ancs-{digest}",
+            sender_address=address,
+            sender_alphanumeric=None,
+            body=notice.body,
+            timestamp=notice.timestamp,
+            read=False,
+        ))
+    return out
+
+
 def history_payload(
     message: ListedMessage, *, contact_name: str | None,
 ) -> dict[str, Any]:
@@ -394,6 +463,7 @@ class MessageBackfill:
         clock: Callable[[], float] = time.monotonic,
         now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
         retention_days: Callable[[], int] = lambda: config.HISTORY_RETENTION_DAYS,
+        contact_addresses: Callable[[str], list[str]] = lambda _name: [],
     ) -> None:
         self._enabled = enabled
         self._session_path = session_path
@@ -402,6 +472,10 @@ class MessageBackfill:
         self._collect = collect
         self._store = store
         self._resolve_contact = resolve_contact
+        self._contact_addresses = contact_addresses
+        # Replayed notifications waiting for one batched store.
+        self._notices: list[MissedNotification] = []
+        self._notice_timer: int | None = None
         self._on_changed = on_changed
         self._schedule = schedule
         self._cancel = cancel
@@ -434,6 +508,91 @@ class MessageBackfill:
             return
         log.debug("missed-message backfill scheduled (%s)", reason)
         self._timer = self._schedule(BACKFILL_DELAY_SECONDS, self._fire)
+
+    def recover(self, attrs: NotificationAttributes) -> None:
+        """Queue a replayed Messages notification to be added to history.
+
+        No sink sees it: it is stored like a listed missed message.
+        """
+        # iOS wraps numbers in invisible direction marks.
+        title = "".join(
+            c for c in attrs.title if unicodedata.category(c) != "Cf"
+        ).strip()
+        stamp = parse_map_timestamp(attrs.date or None)
+        # A subtitle marks a group, which a notification cannot address.
+        unusable = (
+            not self._enabled() or attrs.subtitle.strip() or not title
+            or not attrs.message.strip() or stamp is None
+            or stamp > self._now() + FUTURE_TOLERANCE
+            or len(self._notices) >= MAX_BACKFILL_MESSAGES
+        )
+        written = is_email_shaped(title) or not any(c.isalpha() for c in title)
+        addresses = [title] if written else self._contact_addresses(title)
+        if unusable or stamp is None or not addresses:
+            log.debug(
+                "replayed notification skipped (group=%s dated=%s body=%s addresses=%d)",
+                bool(attrs.subtitle.strip()), stamp is not None,
+                bool(attrs.message.strip()), len(addresses),
+            )
+            return
+        self._notices.append(MissedNotification(
+            title, attrs.message, stamp.astimezone(timezone.utc), tuple(addresses),
+        ))
+        if self._notice_timer is None:
+            self._notice_timer = self._schedule(
+                BACKFILL_DELAY_SECONDS, self._store_notices,
+            )
+
+    def _store_notices(self) -> bool:
+        if self._busy:
+            return True  # A listing is running; try again after the delay.
+        self._notice_timer = None
+        notices, self._notices = self._notices, []
+        if not notices or not self._enabled():
+            return False
+        generation = self._generation
+        collect = self._collect
+        store = self._store
+        resolve = self._resolve_contact
+        now = self._now()
+        retention = self._retention_days()
+
+        def operation() -> tuple[int, bool]:
+            history, floor = collect()
+            lower = now - timedelta(days=retention)
+            if floor is not None:
+                lower = max(lower, floor)
+            listed = listed_from_notifications(notices, history, since=lower)
+            plan = plan_backfill(listed, history, since=lower, floor=floor)
+            payloads = [
+                history_payload(
+                    message, contact_name=resolve(message.sender_address),
+                )
+                for message in plan.missing
+            ]
+            changed = bool(payloads) and store(payloads, [], plan.floor)
+            return len(payloads), changed
+
+        def done(result: tuple[int, bool]) -> None:
+            added, changed = result
+            if changed:
+                self._on_changed()
+            log.info(
+                "missed-message recovery: added %d of %d replayed notifications",
+                added, len(notices),
+            )
+            self._finish(generation)
+
+        self._busy = True
+        try:
+            self._submit(
+                operation,
+                on_success=done,
+                on_error=lambda error: self._failed(generation, "recovery", error),
+            )
+        except Exception as error:
+            self._failed(generation, "recovery", error)
+        return False
 
     def stop(self) -> None:
         """Drop pending work when the MAP session ends or the daemon stops."""
