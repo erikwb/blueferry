@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import time
 import uuid
 from collections.abc import Callable, Iterator
@@ -33,12 +34,15 @@ from blueferry.pairing_policy import (
 from blueferry.pairing_types import PairingAttempt, PairingOutcome, PairingTransports
 from blueferry.private_files import atomic_write_private_text, private_file_lock, read_private_text
 from blueferry.service_manager import backend_service_manager
+from blueferry.settings_store import SettingsStore
 from blueferry.setup_verification import clear_setup_verification
 from blueferry.wireplumber_policy import LegacyPhoneAudioPolicy, PhoneAudioAutoConnectPolicy
 
 log = logging.getLogger(__name__)
 
 LOCAL_ENV_PATH = config.LOCAL_ENV_PATH
+# settings.json: the pairing report whose notification setting was corrected.
+NOTIFICATIONS_RESTORED_KEY = "notifications_restored"
 _SESSION_BLUETOOTH_NAMES = (
     "org.blueman.Applet",
     "org.kde.BlueDevil.Client",
@@ -1618,7 +1622,7 @@ def _handoff_to_daemon(
     else:
         write_local_env(device.mac, adapter, False)
     log.debug("saved paired target %s; restarting user service", device.mac)
-    quirks_report.mark(attempt, "daemon_restart_sent")
+    quirks_report.mark(attempt, quirks_report.PAIRING_SAVED_EVENT)
     _restart_user_service()
     quirks_report.mark(attempt, "daemon_restarted")
     _record_bluez_state(
@@ -1871,6 +1875,45 @@ def clear_local_target() -> Path:
     except (OSError, ValueError) as error:
         raise PairingError(f"could not clear setup verification: {error}") from error
     return LOCAL_ENV_PATH
+
+
+def restore_notifications() -> bool:
+    """Turn notifications on that pairing left off because Bluetooth lacked support.
+
+    Pairing saves the same setting when the user chooses to go without them.
+    Its report tells the two apart: it says whether this computer could offer
+    notifications at the time. Without that evidence the setting stays. Each
+    pairing is corrected once, so a later choice in local.env stands.
+    """
+    key = "BLUEFERRY_ANCS_ENABLED"
+    saved = config.read_local_env(LOCAL_ENV_PATH)
+    if (
+        config.ANCS_ENABLED or key in config.EXPLICIT_ENV_KEYS
+        or not config.is_valid_mac(saved.get("BLUEFERRY_MAC", "").strip().upper())
+    ):
+        return False
+    pairing = quirks_report.saved_pairing()
+    if pairing is None:
+        return False
+    name, report = pairing
+    controller = report.get("controller")
+    if not isinstance(controller, dict) or controller.get("notifications_supported") is not False:
+        return False
+    settings = SettingsStore()
+    try:
+        if settings.load().get(NOTIFICATIONS_RESTORED_KEY) == name:
+            return False
+        if not notifications_active(bluetooth_compatibility(config.ADAPTER)):
+            return False
+        settings.update(**{NOTIFICATIONS_RESTORED_KEY: name})
+        write_local_env(saved["BLUEFERRY_MAC"], saved.get("BLUEFERRY_ADAPTER") or None)
+    except (PairingError, OSError, ValueError, dbus.exceptions.DBusException) as error:
+        log.info("could not check whether notifications work now: %s", error)
+        return False
+    os.environ[key] = "true"
+    config.ANCS_ENABLED = True
+    log.info("this computer supports iPhone notifications now; turned them on")
+    return True
 
 
 def write_local_env(

@@ -25,6 +25,8 @@ log = logging.getLogger(__name__)
 REPORT_PREFIX = "quirks-"
 REPORT_SUFFIX = ".json"
 MAX_REPORTS = 10
+# Marked right after pairing wrote local.env.
+PAIRING_SAVED_EVENT = "daemon_restart_sent"
 MAX_REPORT_BYTES = 64 * 1024
 MAX_ISSUE_URL_CHARS = 8000
 GITHUB_ISSUE_NEW = "https://github.com/erikwb/blueferry/issues/new"
@@ -350,6 +352,22 @@ def list_reports(directory: Path | None = None) -> list[Path]:
 def latest_report(directory: Path | None = None) -> Path | None:
     reports = list_reports(directory)
     return reports[-1] if reports else None
+
+
+def saved_pairing(directory: Path | None = None) -> tuple[str, dict[str, Any]] | None:
+    """Return the name and contents of the report whose pairing was saved last.
+
+    A later attempt that failed before saving left the configuration alone.
+    """
+    for path in reversed(list_reports(directory)):
+        report = _read_report(path)
+        timeline = report.get("timeline")
+        if isinstance(timeline, list) and any(
+            isinstance(item, dict) and item.get("event") == PAIRING_SAVED_EVENT
+            for item in timeline
+        ):
+            return path.name, report
+    return None
 
 
 def issue_report(directory: Path | None = None) -> Path | None:
