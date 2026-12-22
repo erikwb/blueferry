@@ -2,7 +2,8 @@
   lib,
   makeFontsConf,
   dejavu_fonts,
-  src ? lib.cleanSource ../..,
+  # Not named src: callPackage would pass pkgs.src instead of this default.
+  source ? lib.cleanSource ../..,
   revision ? null,
   python3Packages,
   wrapGAppsHook4,
@@ -19,9 +20,9 @@
 }:
 python3Packages.buildPythonApplication (finalAttrs: {
   pname = "blueferry";
-  version = (builtins.fromTOML (builtins.readFile "${src}/pyproject.toml")).project.version;
+  version = (builtins.fromTOML (builtins.readFile "${source}/pyproject.toml")).project.version;
   pyproject = true;
-  inherit src;
+  src = source;
   build-system = [
     python3Packages.setuptools
     python3Packages.wheel

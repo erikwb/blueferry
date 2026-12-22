@@ -18,7 +18,7 @@
         let
           pkgs = nixpkgs.legacyPackages.${system};
           blueferry = pkgs.callPackage ./packaging/nix/package.nix {
-            src = self;
+            source = self;
             revision = self.rev or null;
           };
         in
