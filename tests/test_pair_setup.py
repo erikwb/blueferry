@@ -6,6 +6,7 @@ import json
 import stat
 import uuid
 from contextlib import contextmanager, nullcontext
+from types import SimpleNamespace
 
 import pytest
 
@@ -3056,3 +3057,73 @@ def test_compatibility_report_waits_briefly_for_incoming_messages(monkeypatch, a
     assert result.as_tuple() == (True, True, False)
     assert now[0] == elapsed
     assert attempt["daemon"]["mns_connected"] is (arrival is not None)
+
+
+@pytest.fixture
+def paired_without_notifications(tmp_path, monkeypatch):
+    """Pairing saved notifications off; Bluetooth supports them by now."""
+    monkeypatch.setattr(pair_setup, "LOCAL_ENV_PATH", tmp_path / "local.env")
+    monkeypatch.setattr(config, "SETTINGS_JSON", tmp_path / "settings.json")
+    monkeypatch.setattr(config, "ANCS_ENABLED", False)
+    monkeypatch.setattr(config, "EXPLICIT_ENV_KEYS", frozenset())
+    monkeypatch.setenv("BLUEFERRY_ANCS_ENABLED", "false")
+    now = {"notifications_active": True}
+    monkeypatch.setattr(pair_setup, "bluetooth_compatibility", lambda _adapter: now)
+
+    def pair(supported, *, saved=True):
+        attempt = pair_setup.quirks_report.start_attempt(interactive=True)
+        if supported is not None:
+            attempt["controller"] = {"notifications_supported": supported}
+        if saved:
+            pair_setup.write_local_env("02:00:00:00:00:01", "hci0", False)
+            pair_setup.quirks_report.mark(attempt, "daemon_restart_sent")
+        assert pair_setup.quirks_report.save_report(attempt)
+
+    return SimpleNamespace(pair=pair, now=now, setting=lambda: config.read_local_env(
+        tmp_path / "local.env")["BLUEFERRY_ANCS_ENABLED"])
+
+
+def test_unsupported_notifications_turn_on_once_supported(paired_without_notifications):
+    setup = paired_without_notifications
+    setup.pair(False)
+    setup.now["notifications_active"] = False
+    assert not pair_setup.restore_notifications()
+    assert setup.setting() == "false"
+
+    setup.now["notifications_active"] = True
+    assert pair_setup.restore_notifications()
+    assert setup.setting() == "true"
+    assert config.ANCS_ENABLED is True
+
+
+def test_an_attempt_that_saved_nothing_is_not_evidence(paired_without_notifications):
+    paired_without_notifications.pair(False)
+    paired_without_notifications.pair(True, saved=False)
+    assert pair_setup.restore_notifications()
+
+
+@pytest.mark.parametrize("supported", [True, None])
+def test_notifications_stay_off_by_choice_or_without_evidence(
+    paired_without_notifications, supported,
+):
+    paired_without_notifications.pair(False)
+    paired_without_notifications.pair(supported)
+    assert not pair_setup.restore_notifications()
+    assert paired_without_notifications.setting() == "false"
+
+
+def test_notifications_turned_off_again_stay_off(paired_without_notifications, monkeypatch):
+    paired_without_notifications.pair(False)
+    assert pair_setup.restore_notifications()
+    monkeypatch.setattr(config, "ANCS_ENABLED", False)
+    pair_setup.write_local_env("02:00:00:00:00:01", "hci0", False)
+    assert not pair_setup.restore_notifications()
+    assert paired_without_notifications.setting() == "false"
+
+
+def test_an_environment_override_keeps_notifications_off(
+    paired_without_notifications, monkeypatch,
+):
+    paired_without_notifications.pair(False)
+    monkeypatch.setattr(config, "EXPLICIT_ENV_KEYS", frozenset({"BLUEFERRY_ANCS_ENABLED"}))
+    assert not pair_setup.restore_notifications()
