@@ -309,6 +309,8 @@
 - A text that arrives while the iPhone is disconnected is now added to
   history after reconnecting, without a popup, as long as its notification
   is still on the iPhone. Group messages are not recovered this way.
+- iPhone notifications that arrive in the first two seconds after Bluetooth
+  reconnects are no longer lost. Missed texts could go unrecovered this way.
 - An inbox catch-up no longer closes a message popup as if the message had
   been read on the iPhone.
 - Opening a conversation in Quickshell, Qt or GTK shows the newest message

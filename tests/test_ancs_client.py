@@ -1067,6 +1067,114 @@ def test_retired_notification_receivers_cannot_authorize_a_new_session(monkeypat
     assert client.connected
 
 
+@pytest.fixture
+def relinked(monkeypatch):
+    """A subscribed client whose LE link drops; BlueZ keeps the registration."""
+    receivers: list[tuple[str, _Match, object]] = []
+    state = SimpleNamespace(notifying=True, timers=[], events=[])
+
+    class Characteristic:
+        def Get(self, _iface, _name, **_kwargs):
+            return state.notifying
+
+        def StartNotify(self, **_kwargs):
+            pass
+
+        def WriteValue(self, _value, _options, **kwargs):
+            kwargs["reply_handler"]()
+
+    bus = _CharacteristicBus({f"/device/{name}": Characteristic() for name in ("ns", "ds", "cp")})
+
+    def add_receiver(callback, **kwargs):
+        match = _Match()
+        receivers.append((kwargs["path"], match, callback))
+        return match
+
+    def deliver(value: bytes) -> None:
+        for path, match, callback in list(receivers):
+            if path == "/device/ns" and not match.removed:
+                callback("org.bluez.GattCharacteristic1", {"Value": value}, [])
+
+    monkeypatch.setattr(bus, "add_signal_receiver", add_receiver)
+    monkeypatch.setattr(client_module, "get_system_bus", lambda: bus)
+    monkeypatch.setattr(client_module.dbus, "Interface", lambda value, _iface: value)
+    client = AncsClient(
+        "/device", state.events.append,
+        schedule=lambda delay, callback: state.timers.append((delay, callback)) or 7,
+        cancel=lambda _timer: None,
+        on_missed_message=lambda _attrs: None, recover_missed_messages=lambda: True,
+    )
+    client._started = client._bearer_connected = client._bearer_ready = True
+    client._ns_path, client._ds_path, client._cp_path = "/device/ns", "/device/ds", "/device/cp"
+    client._try_subscribe()
+    client.observe_bearer_state(False)
+    state.client, state.deliver = client, deliver
+    state.seen = []
+    parse = Notification.parse
+    monkeypatch.setattr(Notification, "parse", staticmethod(
+        lambda value: (state.seen.append(value), parse(value))[1]))
+    state.live = lambda: [p for p, match, _ in receivers if not match.removed]
+    return state
+
+
+REPLAYED = _notification(42, flags=EventFlag.PreExisting)
+
+
+def test_replay_before_the_new_subscription_is_kept(relinked) -> None:
+    client = relinked.client
+    client.observe_bearer_state(True)
+    # BlueZ has rewritten the CCC; the settle timer has not fired yet.
+    relinked.deliver(REPLAYED)
+    relinked.deliver(_notification(43))
+    assert relinked.seen == []
+    client._finish_bearer_settle()
+
+    assert relinked.seen == [REPLAYED, _notification(43)]
+    assert list(client._replayed) == [42]
+    assert client._active_request.authorization_probe  # access is checked first
+    assert relinked.live() == ["/device/ns", "/device/ds"]
+    relinked.deliver(_notification(44))
+    assert relinked.seen[2:] == [_notification(44)]
+
+
+def test_early_events_of_another_link_are_dropped(relinked) -> None:
+    client = relinked.client
+    relinked.deliver(_notification(1))  # over BR/EDR while LE is down
+    client.observe_bearer_state(True)
+    relinked.deliver(_notification(2))
+    client.observe_bearer_state(False)
+    client.observe_bearer_state(True)
+    relinked.deliver(_notification(3))
+    client.observe_bearer_state(None)
+    client.observe_bearer_state(True)
+    relinked.deliver(_notification(4))
+    client._finish_bearer_settle()
+    assert relinked.seen == [_notification(4)]
+
+
+def test_early_events_are_dropped_when_the_subscription_is_written_again(relinked) -> None:
+    relinked.client.observe_bearer_state(True)
+    relinked.deliver(REPLAYED)
+    relinked.notifying = False
+    relinked.client._finish_bearer_settle()
+    assert relinked.client.subscribed
+    assert relinked.seen == []
+
+
+@pytest.mark.parametrize("end", [
+    lambda client: client.stop(),
+    lambda client: client.observe_bluez_owner(":1.1", ""),
+    lambda client: client._on_iface_removed("/device/ns", ["org.bluez.GattCharacteristic1"]),
+    lambda client: client.observe_bearer_state(None, legacy_connected=True),
+])
+def test_early_event_watch_ends_with_its_characteristic(relinked, end) -> None:
+    relinked.client.observe_bearer_state(True)
+    relinked.deliver(REPLAYED)
+    assert relinked.live() == ["/device/ns"]
+    end(relinked.client)
+    assert relinked.live() == []
+
+
 def test_le_reconnect_does_not_stop_notify_while_att_may_be_down(
     monkeypatch,
 ) -> None:

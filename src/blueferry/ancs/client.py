@@ -351,6 +351,10 @@ class AncsClient:
         # BlueZ removes any part of the ANCS service.
         self._manager_signal_matches: list = []
         self._characteristic_signal_matches: list = []
+        # Notification Source watch between an LE drop and the subscription
+        # rebuilt after it, and the values it held; see _watch_early_events().
+        self._early_match = None
+        self._early_events: deque[bytes] = deque(maxlen=MAX_ANCS_REQUESTS)
         self._bluez_owner_generation = 0
         self._bluez_owner_available = True
         self._manager_bind_in_progress = False
@@ -445,6 +449,7 @@ class AncsClient:
         ):
             self._remove_manager_watches()
             self._cancel_subscribe_retry()
+            self._stop_early_events()
             self._clear_characteristic_subscription(stop_notify=False)
             self._ns_path = self._ds_path = self._cp_path = None
 
@@ -482,6 +487,7 @@ class AncsClient:
             self._cancel_transport_reset()
             self._remove_manager_watches()
             self._cancel_subscribe_retry()
+            self._stop_early_events()
             self._clear_characteristic_subscription(stop_notify=False)
             self._bearer_connected = None
             self._legacy_connected = False
@@ -586,6 +592,7 @@ class AncsClient:
             self._cancel_subscribe_retry()
             self._cancel_bearer_settle()
             self._cancel_transport_reset()
+            self._stop_early_events()
             self._clear_characteristic_subscription(stop_notify=False)
             self._bearer_ready = False
             self._transport_blocked = False
@@ -611,6 +618,7 @@ class AncsClient:
             return
         if connected is None:
             self._bearer_connected = None
+            self._early_events.clear()
             self._bearer_ready = False
             self._cancel_bearer_settle()
             return
@@ -626,6 +634,8 @@ class AncsClient:
             self._bearer_ready = False
             self._cancel_bearer_settle()
             self._cancel_transport_reset()
+            self._early_events.clear()
+            self._watch_early_events()
             had_state = bool(
                 self._notify_started
                 or self._authorized
@@ -713,6 +723,7 @@ class AncsClient:
         was_connected = self.connected
         self._trace("ancs_transport_failed")
         self._transport_blocked = True
+        self._early_events.clear()
         self._bearer_ready = False
         self._cancel_bearer_settle()
         self._cancel_subscribe_retry()
@@ -770,6 +781,7 @@ class AncsClient:
         self._cancel_authorization_retry()
         self._cancel_bearer_settle()
         self._cancel_transport_reset()
+        self._stop_early_events()
         self._clear_characteristic_subscription(
             stop_notify=self._bearer_connected is True and self._bearer_ready,
         )
@@ -824,6 +836,7 @@ class AncsClient:
                 setattr(self, attr, None)
                 self._cancel_subscribe_retry()
                 self._cancel_authorization_retry()
+                self._stop_early_events()
                 self._clear_characteristic_subscription(stop_notify=False)
                 self._owned_notify_paths.discard(path_s)
                 log.warning("ANCS char gone: %s", path_s)
@@ -852,6 +865,52 @@ class AncsClient:
         self._reset_requests()
         self._reset_actions()
         self._end_session()
+
+    def _watch_early_events(self) -> None:
+        """Hold Notification Source values until the next subscription.
+
+        BlueZ keeps our notify registration across an LE drop and rewrites the
+        CCC as soon as LE returns. iOS may then replay its notifications at
+        once, before BEARER_SETTLE_SECONDS allows a new subscription.
+        """
+        path = self._ns_path
+        if (
+            not self._started or self._early_match is not None
+            or path is None or path not in self._owned_notify_paths
+        ):
+            return
+
+        def on_changed(iface, changed, _invalidated) -> None:
+            value = changed.get("Value")
+            # Without LE the value came over a short-lived BR/EDR channel,
+            # whose UIDs mean nothing on the next link.
+            if (
+                iface == "org.bluez.GattCharacteristic1" and value is not None
+                and self._early_match is not None
+                and self._bearer_connected is True and not self._transport_blocked
+            ):
+                self._early_events.append(bytes(value))
+
+        try:
+            self._early_match = get_system_bus().add_signal_receiver(
+                on_changed,
+                dbus_interface="org.freedesktop.DBus.Properties",
+                signal_name="PropertiesChanged",
+                bus_name=_BLUEZ_BUS_NAME,
+                path=path,
+            )
+        except dbus.exceptions.DBusException:
+            log.debug("could not watch for early ANCS events", exc_info=True)
+
+    def _stop_early_events(self) -> None:
+        self._early_events.clear()
+        match, self._early_match = self._early_match, None
+        if match is None:
+            return
+        try:
+            match.remove()
+        except Exception:
+            log.debug("could not remove early ANCS watch", exc_info=True)
 
     def _stop_bluez_notifications(self) -> None:
         """Remove notification ownership created by us while ATT is up."""
@@ -1006,6 +1065,14 @@ class AncsClient:
             "ANCS characteristic subscriptions active; requesting notification access"
         )
         self._queue_authorization_probe()
+        # A CCC written just now starts its own replay, under its own UIDs.
+        early = [] if start_ns else list(self._early_events)
+        self._stop_early_events()
+        if early:
+            log.debug("ANCS events held since the reconnect: %d", len(early))
+        for value in early:
+            if current_attempt():  # the probe can already have failed
+                self._on_notification(value)
 
     def _start_notify(self, characteristic) -> None:
         try:
@@ -1194,10 +1261,12 @@ class AncsClient:
         if iface != "org.bluez.GattCharacteristic1":
             return
         value = changed.get("Value")
-        if value is None:
-            return
+        if value is not None:
+            self._on_notification(bytes(value))
+
+    def _on_notification(self, value: bytes) -> None:
         try:
-            n = Notification.parse(bytes(value))
+            n = Notification.parse(value)
         except ValueError as e:
             log.error("NS parse failed: %s", e)
             return
