@@ -304,6 +304,8 @@
 
 ### Fixed
 
+- Debian and Ubuntu packages: the Qt client depends on the Qt Quick Dialogs
+  module it needs to start.
 - A text that arrives while the iPhone is disconnected is now added to
   history after reconnecting, without a popup, as long as its notification
   is still on the iPhone. Group messages are not recovered this way.
