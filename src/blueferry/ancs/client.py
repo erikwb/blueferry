@@ -1395,12 +1395,12 @@ class AncsClient:
         label_ids: tuple[int, ...] = ()
         if self._notification_actions() and app_id != MESSAGES_APP_ID:
             label_ids = n.action_label_ids()
-        # A replayed message needs the iPhone's time to be placed in history.
-        date = n.is_preexisting
+        # The iPhone's time places a missed message in history and tells a
+        # notification announced again after a reconnect from a new one.
         pkt = build_get_notification_attributes(
-            n.id, action_label_ids=label_ids, date=date,
+            n.id, action_label_ids=label_ids, date=True,
         )
-        expected = [0, 1, 2, 3, *([5] if date else []), *label_ids]
+        expected = [0, 1, 2, 3, 5, *label_ids]
         self._enqueue(_PendingRequest(
             key=f"notification:{n.id}",
             packet=pkt,
@@ -1948,8 +1948,7 @@ class AncsClient:
             else:
                 try:
                     attrs = NotificationAttributes.parse(
-                        ev.body, request.action_label_ids,
-                        date=request.notification.is_preexisting,
+                        ev.body, request.action_label_ids, date=True,
                     )
                 except ValueError as error:
                     log.error("NotificationAttributes parse failed: %s", error)
@@ -2048,6 +2047,7 @@ class AncsClient:
             title=attrs.title,
             subtitle=attrs.subtitle,
             body=attrs.message,
+            date=attrs.date,
             category=self._categories.get(attrs.id, CategoryID.Other),
             positive_action_label=attrs.positive_action_label,
             negative_action_label=attrs.negative_action_label,

@@ -56,6 +56,7 @@ def _complete_full_response(
         + _attribute(1, "Alice")
         + _attribute(2, "To you & Bob")
         + _attribute(3, "hello")
+        + _attribute(5, "20261222T093000")
     )
     client._on_ds_changed(
         "org.bluez.GattCharacteristic1", {"Value": response}, []
@@ -231,7 +232,7 @@ def test_unused_action_labels_are_not_requested() -> None:
     _complete_app_probe(client, 42, "com.apple.MobileSMS")
 
     request = client._request_queue.popleft()
-    assert request.assembler.attribute_ids == (0, 1, 2, 3)
+    assert request.assembler.attribute_ids == (0, 1, 2, 3, 5)
 
 
 def test_messages_full_response_emits_without_app_name_lookup() -> None:
@@ -2197,6 +2198,7 @@ def _complete_labelled_response(
         + _attribute(1, "Alice")
         + _attribute(2, "")
         + _attribute(3, "Incoming call")
+        + _attribute(5, "20261222T093000")
     )
     for attribute_id, value in labels:
         response += _attribute(attribute_id, value)
@@ -2296,8 +2298,8 @@ def test_disabled_actions_request_no_labels_even_for_flagged_apps(monkeypatch) -
     _complete_app_probe(client, 42, "com.apple.mobilephone")
 
     request = client._request_queue.popleft()
-    assert request.assembler.attribute_ids == (0, 1, 2, 3)
-    assert request.packet == client_module.build_get_notification_attributes(42)
+    assert request.assembler.attribute_ids == (0, 1, 2, 3, 5)
+    assert request.packet == client_module.build_get_notification_attributes(42, date=True)
     del client._pump_requests
 
     results = []
@@ -2334,7 +2336,7 @@ def test_enabled_actions_request_only_announced_labels(monkeypatch) -> None:
     _complete_app_probe(client, 42, "com.example.Calendar")
 
     request = client._request_queue.popleft()
-    assert request.assembler.attribute_ids == (0, 1, 2, 3, 7)
+    assert request.assembler.attribute_ids == (0, 1, 2, 3, 5, 7)
     assert request.packet.endswith(bytes([7]))
 
 
@@ -2344,7 +2346,7 @@ def test_enabled_actions_never_request_labels_for_messages(monkeypatch) -> None:
     client._request_attrs(Notification.parse(_notification(42, flags=_BOTH_ACTIONS)))
     _complete_app_probe(client, 42, MESSAGES_APP_ID)
 
-    assert client._request_queue.popleft().assembler.attribute_ids == (0, 1, 2, 3)
+    assert client._request_queue.popleft().assembler.attribute_ids == (0, 1, 2, 3, 5)
 
 
 def test_labels_reach_the_event_and_positive_click_writes_action(monkeypatch) -> None:
@@ -2876,7 +2878,7 @@ def test_reused_uid_after_a_silent_transport_refresh_is_delivered(monkeypatch) -
         client._on_ds_changed(
             iface, {"Value": head + _attribute(0, MESSAGES_APP_ID)}, [],
         )
-        content = _attribute(1, "Alice") + _attribute(2, "") + _attribute(3, "ok")
+        content = _attribute(1, "Alice") + _attribute(2, "") + _attribute(3, "ok") + _attribute(5, "")
         client._on_ds_changed(
             iface, {"Value": head + _attribute(0, MESSAGES_APP_ID) + content}, [],
         )
@@ -3205,7 +3207,7 @@ def test_retired_notifications_cannot_be_emitted_by_late_replies(stage, retire):
     else:
         response = bytes([CommandID.GetNotificationAttributes]) + struct.pack("<I", 42) + _attribute(0, app_id)
         if stage == "content":
-            response += _attribute(1, "Alice") + _attribute(2, "") + _attribute(3, "old content")
+            response += _attribute(1, "Alice") + _attribute(2, "") + _attribute(3, "old content") + _attribute(5, "")
         client._on_ds_changed(iface, {"Value": response}, [])
     assert not emitted
     assert not client._pending_app_lookups
