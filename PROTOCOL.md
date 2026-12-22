@@ -685,6 +685,14 @@ write keeps solicitation on. A previously authorized Control Point failure or
 timeout escalates to one serialized `Bearer.LE1.Disconnect`; MAP/PBAP stay
 available and LE rebuilds behind the profile-ordering gate.
 
+BlueZ rewrites a retained CCC by itself after LE returns, and the iPhone then
+replays its notifications whether BlueFerry is ready or not. Measured on
+2026-12-21 (BlueZ 5.88, iOS 27): the replay began 2.2 to 2.7 s after LE
+returned, and the two-second settle delay ended after 1.8 to 2.7 s. BlueFerry
+therefore keeps watching the Notification Source after an LE drop, holds what
+the new link delivers, and handles it once subscribed. Values that arrive while
+LE is down are dropped.
+
 `Notifying=true` does not prove that iOS has the CCC on the current link.
 Observed with btmon on 2026-10-15 (Intel AX200, BlueZ 5.87, iOS 27, LE drop
 forced with `Bearer.LE1.Disconnect`): while LE was down, bluetoothd restored
