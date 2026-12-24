@@ -63,7 +63,7 @@ from blueferry.calls.model import (
     CallRecord,
 )
 from blueferry.client_activation import activation_argv, select_client
-from blueferry.events import SmsEvent
+from blueferry.events import SmsEvent, is_email_shaped, is_phone_shaped
 from blueferry.limits import (
     MAX_ANCS_ACTION_POPUPS,
     MAX_DESKTOP_MESSAGE_TRACKERS,
@@ -250,6 +250,7 @@ class LibnotifySink:
         notification_policy=None,
         contacts_only_notifications=None,
         on_open_message=None,
+        on_message_reply: Callable[[str, str, str | None], None] | None = None,
         contact_photo: Callable[[str | None], str | None] | None = None,
         open_target=None,
         on_open_target=None,
@@ -286,6 +287,9 @@ class LibnotifySink:
         self._notification_policy = notification_policy
         self._contacts_only_notifications = contacts_only_notifications
         self._on_open_message = on_open_message
+        # (recipient, reply_text, message_path) from a 1:1 message inline reply.
+        self._on_message_reply = on_message_reply
+        self._message_reply_targets: dict[int, tuple[str, str | None]] = {}
         # Resolves an ANCS bundle ID to the user's click rule (or None).
         self._open_target = open_target
         self._on_open_target = on_open_target
@@ -392,6 +396,7 @@ class LibnotifySink:
         self._pending.clear()
         self._open_messages.clear()
         getattr(self, "_message_popups", {}).clear()
+        getattr(self, "_message_reply_targets", {}).clear()
         getattr(self, "_open_apps", {}).clear()
         getattr(self, "_click_ids", {}).clear()
         getattr(self, "_dismissed_clicks", {}).clear()
@@ -445,6 +450,11 @@ class LibnotifySink:
             handle = str(getattr(event, "handle", "") or "")
             actions = ["default", "Open conversation"] if handle else []
             hints = _notification_hints(handle)
+            reply_recipient = self._message_reply_recipient(event)
+            if reply_recipient is not None:
+                actions += [_INLINE_REPLY_ACTION, "Reply…"]
+                placeholder_sender = terminal_text(event.display_sender).replace("\n", " ")
+                hints["x-kde-reply-placeholder-text"] = f"Reply to {placeholder_sender}"
             photo = self._photo_uri(event)
             if photo:
                 # The notification server decodes the image, not the daemon.
@@ -471,6 +481,11 @@ class LibnotifySink:
                 self._message_popups = {}
             self._message_popups[nid] = (title, body, actions, hints)
 
+        if reply_recipient is not None:
+            if not hasattr(self, "_message_reply_targets"):
+                self._message_reply_targets = {}
+            self._message_reply_targets[nid] = (reply_recipient, event.message_path)
+
         if event.message_path:
             self._pending[nid] = event.message_path
             # Subscribe to PropertiesChanged on this specific Message1 path
@@ -491,6 +506,32 @@ class LibnotifySink:
                     error.get_dbus_name(),
                 )
         self._prune_trackers()
+
+    def _message_reply_recipient(self, event: SmsEvent) -> str | None:
+        """Return a safe 1:1 reply destination for inline-reply popups, or None.
+
+        Only offered on notification servers advertising ``inline-reply`` (such
+        as KDE Plasma), while notification content is shown, and strictly for
+        direct phone/email messages — never for group chats or alphanumeric
+        shortcodes.
+        """
+        if not getattr(self, "_server_inline_reply", False):
+            return None
+        if getattr(self, "_on_message_reply", None) is None:
+            return None
+        if not config.SHOW_NOTIFICATION_CONTENT:
+            return None
+        if (
+            getattr(event, "group_key", None)
+            or getattr(event, "group_name", None)
+            or getattr(event, "group_members", None)
+            or getattr(event, "sender_alphanumeric", None)
+        ):
+            return None
+        raw = (getattr(event, "sender_address", None) or "").strip()
+        if is_phone_shaped(raw) or is_email_shaped(raw):
+            return raw
+        return None
 
     def _photo_uri(self, event: SmsEvent) -> str:
         """``file://`` URI of the sender's volatile avatar copy, or ``""``."""
@@ -523,6 +564,7 @@ class LibnotifySink:
             self._pending.pop(oldest, None)
             open_messages.pop(oldest, None)
             getattr(self, "_message_popups", {}).pop(oldest, None)
+            getattr(self, "_message_reply_targets", {}).pop(oldest, None)
             open_apps.pop(oldest, None)
             self._forget_click_id(oldest)
             getattr(self, "_activation_tokens", {}).pop(oldest, None)
@@ -1197,23 +1239,64 @@ class LibnotifySink:
         callback(call_id, _DECLINE_MESSAGE_ACTION, text)
 
     def _on_replied(self, nid, text) -> None:
-        """A typed reply on a ringing popup (servers with inline replies)."""
+        """A typed reply on a ringing-call or 1:1 message popup."""
         try:
             nid_i = int(nid)
         except (TypeError, ValueError):
             return
-        call_id = getattr(self, "_call_notifications", {}).get(nid_i)
         reply = str(text).strip() if isinstance(text, str) else ""
-        if call_id is None or not reply:
+        if not reply:
             return
-        shown = getattr(self, "_call_shown", {}).get(call_id)
-        if shown is None or shown.phase != _PHASE_RINGING:
+        call_id = getattr(self, "_call_notifications", {}).get(nid_i)
+        if call_id is not None:
+            shown = getattr(self, "_call_shown", {}).get(call_id)
+            if shown is None or shown.phase != _PHASE_RINGING:
+                return
+            if len(reply) > _MAX_INLINE_REPLY_CHARS:
+                # Never cut a message silently; the call keeps ringing.
+                self.handle_call_reply_failed(declined=False, too_long=True)
+                return
+            self._decline_with_message(call_id, reply)
+            return
+        targets = getattr(self, "_message_reply_targets", {})
+        target = targets.pop(nid_i, None)
+        callback = getattr(self, "_on_message_reply", None)
+        if target is None or callback is None:
             return
         if len(reply) > _MAX_INLINE_REPLY_CHARS:
-            # Never cut a message silently; the call keeps ringing.
-            self.handle_call_reply_failed(declined=False, too_long=True)
+            self.handle_message_reply_failed(too_long=True)
             return
-        self._decline_with_message(call_id, reply)
+        recipient, message_path = target
+        callback(recipient, reply, message_path)
+
+    def handle_message_reply_failed(
+        self, *, too_long: bool = False, unknown_outcome: bool = False,
+    ) -> None:
+        """A typed reply from a message popup was not sent (content-free notice)."""
+        if self._policy() == NO_NOTIFICATIONS:
+            return
+        if too_long:
+            body = (
+                f"The reply is longer than {_MAX_INLINE_REPLY_CHARS} characters "
+                "and was not sent."
+            )
+        elif unknown_outcome:
+            body = "Check Messages on your iPhone before retrying."
+        else:
+            body = "The reply could not be sent through your iPhone."
+        try:
+            self._notif.Notify(
+                _APP_NAME,
+                dbus.UInt32(0),
+                "dialog-warning",
+                "\U0001f4ac Message not sent",
+                body,
+                dbus.Array([], signature="s"),
+                dbus.Dictionary({"urgency": dbus.Byte(1)}, signature="sv"),
+                dbus.Int32(config.NOTIFICATION_TIMEOUT_MS),
+            )
+        except dbus.exceptions.DBusException as error:
+            log.error("libnotify Notify (message reply) failed: %s", error.get_dbus_name())
 
     def handle_call_reply_failed(self, declined: bool = True, too_long: bool = False) -> None:
         """A reply from a ringing popup was not sent (content-free notice).
@@ -1532,6 +1615,7 @@ class LibnotifySink:
 
         getattr(self, "_open_messages", {}).pop(nid_i, None)
         getattr(self, "_message_popups", {}).pop(nid_i, None)
+        getattr(self, "_message_reply_targets", {}).pop(nid_i, None)
         app_id = getattr(self, "_open_apps", {}).pop(nid_i, None)
         if app_id and reason_i == _REASON_DISMISSED:
             # A shell that runs the popup's argv dismisses the popup first.

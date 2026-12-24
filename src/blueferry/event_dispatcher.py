@@ -94,6 +94,7 @@ class EventDispatcher:
         ancs_app_seen: Callable[[str, str], None] | None = None,
         ancs_app_muted: Callable[[str], bool] | None = None,
         on_call_action: Callable[..., None] | None = None,
+        on_message_reply: Callable[[str, str, str | None], None] | None = None,
         quick_replies: Callable[[], list[str]] | None = None,
         plugin_action=None,
         notification_sink_factory: Callable[..., Sink] = LibnotifySink,
@@ -121,6 +122,7 @@ class EventDispatcher:
         # Live check: hide the desktop popup of an app the user muted.
         self.ancs_app_muted = ancs_app_muted
         self.on_call_action = on_call_action
+        self.on_message_reply = on_message_reply
         # The texts a ringing-call popup may offer for declining with a message.
         self.quick_replies = quick_replies
         # Click on a plugin popup's button (plugin_notify.PluginPopups.invoke).
@@ -271,6 +273,8 @@ class EventDispatcher:
             options["on_plugin_action"] = self.plugin_action
         if self.quick_replies is not None:
             options["quick_replies"] = self.quick_replies
+        if self.on_message_reply is not None:
+            options["on_message_reply"] = self.on_message_reply
         if self.ancs_app_muted is not None:
             options["app_muted"] = self.ancs_app_muted
         try:
@@ -396,6 +400,17 @@ class EventDispatcher:
                 handler(declined=declined)
             except Exception:
                 log.exception("sink %s failed in handle_call_reply_failed", sink.name)
+
+    def message_reply_failed(self, *, unknown_outcome: bool = False) -> None:
+        """A typed reply from a message popup was not sent; tell the user."""
+        for sink in self.sinks:
+            handler = getattr(sink, "handle_message_reply_failed", None)
+            if handler is None:
+                continue
+            try:
+                handler(unknown_outcome=unknown_outcome)
+            except Exception:
+                log.exception("sink %s failed in handle_message_reply_failed", sink.name)
 
     def notification_policy_changed(self) -> None:
         """Let sinks apply a new notification policy to popups already open."""
