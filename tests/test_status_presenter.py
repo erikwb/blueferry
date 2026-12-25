@@ -92,6 +92,62 @@ def test_gtk_configured_phone_surfaces_incompatibility_instead_of_permission_tas
         row.set_visible.assert_called_with(pairing_ready)
 
 
+@pytest.mark.parametrize(
+    ("saved", "saved_mac", "expected_visible"),
+    [
+        (False, "", False),
+        (True, "02:00:00:00:00:99", False),
+        (True, "02:00:00:00:00:01", True),
+    ],
+)
+def test_gtk_forget_only_offers_this_accounts_saved_phone(
+    saved: bool, saved_mac: str, expected_visible: bool,
+) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from blueferry.setup_client import BluetoothCompatibility, ConfigurationState
+    from blueferry.ui.status import SettingsDialog
+
+    selected = SimpleNamespace(
+        mac="02:00:00:00:00:01", name="Other iPhone", paired=True,
+    )
+    forget_button = Mock()
+    page = SimpleNamespace(
+        _configuration=ConfigurationState.from_dict({
+            "configured": False, "saved": saved, "mac": saved_mac,
+        }),
+        _compatibility=BluetoothCompatibility.from_dict({
+            "available": True, "pairing_ready": True, "notifications_supported": True,
+        }),
+        _last_status=BackendStatus(),
+        _hardware_group=Mock(), _pairing_group=Mock(), _paired_group=Mock(),
+        _paired_row=Mock(), _unpair_button=Mock(), _render_reconnect=Mock(),
+        _connection_group=Mock(), _contacts_group=Mock(), _remove_group=Mock(),
+        _devices=[selected], _device_row=Mock(), _selected_device=lambda: selected,
+        _forget_row=Mock(), _forget_button=forget_button, _scan_button=Mock(),
+        _setup_spinner=Mock(get_spinning=lambda: False),
+        _activate_button=Mock(), _adapter_row=Mock(),
+        _compatibility_switch=Mock(), _explicit_pairing_switch=Mock(),
+        _pair_button=Mock(),
+        _configured_device=lambda: None,
+        _iphone_setup_rows={}, _iphone_setup_group=Mock(),
+        _run_setup=Mock(),
+        get_root=Mock(),
+    )
+    page._update_iphone_setup_tasks = lambda: None
+    page._update_phone_controls = lambda: SettingsDialog._update_phone_controls(page)
+
+    SettingsDialog._set_pairing_busy(page, False)
+
+    page._forget_row.set_visible.assert_called_with(expected_visible)
+    forget_button.set_sensitive.assert_called_with(expected_visible)
+    if not saved:
+        SettingsDialog._confirm_forget(page, None)
+        page.get_root.assert_not_called()
+        page._run_setup.assert_not_called()
+
+
 def test_connection_summary_includes_degraded_detail_and_retry() -> None:
     subtitle = connection_subtitle(
         {

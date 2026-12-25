@@ -1336,6 +1336,43 @@ def test_qt_pairing_checkbox_reaches_the_helper(
         bridge.deleteLater()
 
 
+@pytest.mark.parametrize(
+    ("target_saved", "configured_mac", "expected_visible"),
+    [
+        (False, "", False),
+        (True, "02:00:00:00:00:99", False),
+        (True, "02:00:00:00:00:01", True),
+    ],
+)
+def test_qt_forget_only_offers_this_accounts_saved_phone_and_names_dialog(
+    settings_window, target_saved, configured_mac, expected_visible,
+):
+    window, bridge = settings_window
+    bridge.setProperty("setupLoaded", True)
+    bridge.setProperty("configured", False)
+    bridge.setProperty("targetSaved", target_saved)
+    bridge.setProperty("configuredMac", configured_mac)
+    QGuiApplication.processEvents()
+    bridge.setProperty("devices", [{
+        "mac": "02:00:00:00:00:01",
+        "name": "Steve's iPhone",
+        "display_name": "Steve's iPhone — paired",
+        "paired": True,
+    }])
+    QGuiApplication.processEvents()
+
+    forget_button = _settings_object(window, "forgetSelectedPhoneButton")
+    assert forget_button.property("visible") is expected_visible
+    assert forget_button.property("enabled") is expected_visible
+
+    if expected_visible:
+        _click_control(window, forget_button)
+        dialog = _settings_object(window, "forgetDialog")
+        assert dialog.property("visible") is True
+        assert dialog.property("title") == "Unpair Steve's iPhone?"
+        assert "from this computer" in dialog.property("subtitle")
+
+
 @pytest.mark.parametrize("policy,storage_state,label", [
     ("encrypted", "locked", "Locked"), ("plaintext", "ready", "Available"),
     ("none", "disabled", "Disabled"),

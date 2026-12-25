@@ -54,6 +54,20 @@ from blueferry.ui.status_presenter import (
 from blueferry.ui.ui_state import UiState
 
 
+def _is_saved_device(
+    configuration: ConfigurationState | None,
+    device: PairedDevice | None,
+) -> bool:
+    if (
+        configuration is None
+        or not configuration.saved
+        or not configuration.mac
+        or device is None
+    ):
+        return False
+    return getattr(device, "mac", "").casefold() == configuration.mac.casefold()
+
+
 class SettingsDialog(Adw.PreferencesDialog):
     def __init__(
         self, client, toast=None, *, doctor_runner=None, timer=None,
@@ -868,7 +882,9 @@ class SettingsDialog(Adw.PreferencesDialog):
         self._remove_group.set_visible(configured)
         self._device_row.set_visible(bool(self._devices))
         selected = self._selected_device()
-        self._forget_row.set_visible(bool(selected and selected.paired))
+        self._forget_row.set_visible(
+            bool(selected and selected.paired and _is_saved_device(self._configuration, selected))
+        )
         self._scan_button.set_label(_("Scan Again") if self._devices else _("Scan for iPhone"))
         if self._devices:
             self._scan_button.remove_css_class("suggested-action")
@@ -939,7 +955,14 @@ class SettingsDialog(Adw.PreferencesDialog):
         self._pair_button.set_label(
             _("Use Existing Pairing") if selected and selected.paired else _("Pair Selected iPhone")
         )
-        self._forget_button.set_sensitive(not busy and bool(selected and selected.paired))
+        self._forget_button.set_sensitive(
+            not busy
+            and bool(
+                selected
+                and selected.paired
+                and _is_saved_device(getattr(self, "_configuration", None), selected)
+            )
+        )
         self._update_phone_controls()
 
     def _selection_changed(self) -> None:
@@ -1345,19 +1368,18 @@ class SettingsDialog(Adw.PreferencesDialog):
         )
 
     def _confirm_forget(self, _button) -> None:
-        device = self._configured_device() or self._selected_device()
-        mac = (
-            self._configuration.mac
-            if self._configuration and self._configuration.configured
-            else device.mac
-            if device
-            else ""
-        )
-        if not mac:
+        if not (self._configuration and self._configuration.saved and self._configuration.mac):
             return
+        mac = self._configuration.mac
+        device = self._configured_device()
+        if device is None:
+            selected = self._selected_device()
+            if _is_saved_device(self._configuration, selected):
+                device = selected
         dialog = Adw.AlertDialog(
             heading=_("Unpair {name}?").format(name=device.name if device else _("this iPhone")),
             body=_(
+                "This removes the Bluetooth pairing from this computer. "
                 "For a clean re-pair, also forget this computer in the iPhone's Bluetooth settings."
             ),
             heading_use_markup=False,
