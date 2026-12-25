@@ -340,6 +340,8 @@ def run_wizard(
         notifications_supported=ancs_enabled,
         live=status.to_dict(),
     )
+    limited = bool(getattr(compatibility, "ancs_limited_controller", False))
+    vendor = str(getattr(compatibility, "controller_vendor", "") or "")
     _print_iphone_steps(
         result.device.uuids,
         remaining=remaining,
@@ -347,12 +349,13 @@ def run_wizard(
         ancs_enabled=ancs_enabled,
         ancs_ready=status.ancs,
         subscribed=bool(status.extra.get("ancs_subscribed")),
+        limited=limited,
     )
     if ancs_enabled and not status.ancs:
         _print_ancs_repair_hint(
             status=status.to_dict(),
-            limited=bool(getattr(compatibility, "ancs_limited_controller", False)),
-            vendor=str(getattr(compatibility, "controller_vendor", "") or ""),
+            limited=limited,
+            vendor=vendor,
         )
 
     prompt = (
@@ -373,7 +376,7 @@ def run_wizard(
                 time.sleep(2)
                 continue
             profiles_ready = message_profiles_ready(status.to_dict())
-            notification_ready = status.ancs or not ancs_enabled
+            notification_ready = status.ancs or not ancs_enabled or limited
             if profiles_ready and notification_ready:
                 detail = _verification_detail(
                     ancs_ready=status.ancs,
@@ -405,6 +408,7 @@ def _print_iphone_steps(
     ancs_enabled: bool,
     ancs_ready: bool,
     subscribed: bool = False,
+    limited: bool = False,
 ) -> None:
     if not remaining:
         return
@@ -435,6 +439,7 @@ def _print_iphone_steps(
         )
     elif (
         NOTIFICATION_ACCESS in remaining
+        and not limited
         and not (ancs_ready or subscribed)
         and ancs_uuid not in uuids
     ):

@@ -478,3 +478,80 @@ def test_cli_wizard_handles_pending_notification_access_and_incoming_messages(
     assert "notification server" not in output
     assert ("Setup verified" in output) is verify
     assert sleeps == ([2] if verify else [])
+
+
+def test_cli_wizard_verifies_messages_and_contacts_on_ancs_limited_controller(
+    monkeypatch, capsys,
+) -> None:
+    device = PairedDevice(
+        mac="02:00:00:00:00:01",
+        name="iPhone",
+        icon="phone",
+        trusted=True,
+        connected=True,
+        paired=True,
+        adapter_path="/org/bluez/hci0",
+        device_path="/org/bluez/hci0/dev_02_00_00_00_00_01",
+        uuids=frozenset(),
+    )
+    compatibility = SimpleNamespace(
+        adapter="hci0",
+        hardware_supported=True,
+        pairing_ready=True,
+        explicit_pairing_default=False,
+        issue="",
+        notifications_supported=True,
+        bearer_api_active=True,
+        notifications_active=True,
+        ancs_limited_controller=True,
+        controller_vendor="Realtek",
+        adapters=(),
+    )
+
+    class Setup:
+        @staticmethod
+        def compatibility():
+            return compatibility
+
+        @staticmethod
+        def devices(*, scan_seconds, adapter=None):
+            return [device]
+
+        @staticmethod
+        def configuration():
+            return SimpleNamespace(saved=False, mac="")
+
+        @staticmethod
+        def complete(*_args, **_kwargs):
+            return SimpleNamespace(
+                device=device,
+                ancs_ready=False,
+                quirks_report="/tmp/quirks-test.json",
+            )
+
+    class Backend:
+        @staticmethod
+        def status():
+            return BackendStatus(
+                daemon=True,
+                map=True,
+                pbap=True,
+                ancs=False,
+                controller_vendor="Realtek",
+                ancs_limited_controller=True,
+                extra={"mns_connected": True},
+            )
+
+    sleeps = []
+    monkeypatch.setattr(pairing_cli, "SetupClient", Setup)
+    monkeypatch.setattr(pairing_cli, "BackendClient", Backend)
+    monkeypatch.setattr(pairing_cli.typer, "confirm", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(pairing_cli, "ensure_backend_current", lambda: None)
+    monkeypatch.setattr(pairing_cli, "time", SimpleNamespace(monotonic=lambda: 0, sleep=sleeps.append))
+
+    assert pairing_cli.run_wizard(verify_after=True) == 0
+    output = capsys.readouterr().out
+    assert "This Realtek adapter does not support iPhone system notifications" in output
+    assert "ANCS is not visible yet" not in output
+    assert "Setup verified: messages and contacts; this controller has no ANCS support" in output
+    assert sleeps == []

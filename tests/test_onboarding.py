@@ -320,3 +320,50 @@ def test_map_sending_alone_does_not_verify_incoming_delivery() -> None:
     assert derive_stage(**base, status=status) is OnboardingStage.IPHONE_SETTINGS
     status["mns_connected"] = True
     assert derive_stage(**base, status=status) is OnboardingStage.READY
+
+
+def test_ancs_limited_controller_reaches_ready_without_ancs_once_profiles_connect() -> None:
+    limited = {**COMPATIBLE, "ancs_limited_controller": True, "controller_vendor": "Realtek"}
+    assert derive_stage(
+        setup_loaded=True,
+        configured=True,
+        compatibility=limited,
+        status={"daemon": True, "map": False, "pbap": True, "ancs": False},
+    ) is OnboardingStage.IPHONE_SETTINGS
+    assert derive_stage(
+        setup_loaded=True,
+        configured=True,
+        compatibility=limited,
+        status={"daemon": True, "map": True, "pbap": True, "ancs": False, "mns_connected": False},
+    ) is OnboardingStage.IPHONE_SETTINGS
+    assert derive_stage(
+        setup_loaded=True,
+        configured=True,
+        compatibility=limited,
+        status={"daemon": True, "map": True, "pbap": True, "ancs": False, "mns_connected": True},
+    ) is OnboardingStage.READY_WITHOUT_ANCS
+    assert derive_stage(
+        setup_loaded=True,
+        configured=True,
+        compatibility=COMPATIBLE,
+        status={
+            "daemon": True, "map": True, "pbap": True, "ancs": False,
+            "mns_connected": True, "ancs_limited_controller": True,
+        },
+    ) is OnboardingStage.READY_WITHOUT_ANCS
+    # If ANCS actually connects or worked previously, keep normal full/reconnect states.
+    assert derive_stage(
+        setup_loaded=True,
+        configured=True,
+        compatibility=limited,
+        status={"daemon": True, "map": True, "pbap": True, "ancs": True, "mns_connected": True},
+    ) is OnboardingStage.READY
+    assert derive_stage(
+        setup_loaded=True,
+        configured=True,
+        compatibility=limited,
+        status={
+            "daemon": True, "map": True, "pbap": True, "ancs": False,
+            "mns_connected": True, "verified_iphone_setup": ["notification-access"],
+        },
+    ) is OnboardingStage.RECONNECTING_NOTIFICATIONS

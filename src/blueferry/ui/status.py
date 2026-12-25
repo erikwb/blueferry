@@ -891,6 +891,15 @@ class SettingsDialog(Adw.PreferencesDialog):
             notifications_supported = (
                 notifications_supported and self._configuration.ancs_enabled
             )
+        limited_ancs = bool(
+            self._last_status.ancs_limited_controller
+            or (self._compatibility and self._compatibility.ancs_limited_controller)
+        )
+        if (
+            limited_ancs
+            and NOTIFICATION_ACCESS not in self._last_status.verified_iphone_setup
+        ):
+            notifications_supported = False
         remaining = set(
             remaining_iphone_setup_tasks(
                 self._last_status.verified_iphone_setup,
@@ -1544,7 +1553,13 @@ class SettingsDialog(Adw.PreferencesDialog):
             and not self._iphone_setup_group.get_visible()
             and not reconnect_view(values).attention
         )
-        limited_ancs = bool(status.ancs_limited_controller)
+        limited_ancs = bool(
+            status.ancs_limited_controller
+            or (self._compatibility and self._compatibility.ancs_limited_controller)
+        )
+        controller_vendor = status.controller_vendor or (
+            self._compatibility.controller_vendor if self._compatibility else ""
+        )
         if ancs_connected:
             ancs_subtitle = _("Connected")
         elif limited_ancs:
@@ -1560,7 +1575,7 @@ class SettingsDialog(Adw.PreferencesDialog):
             ancs_unavailable_detail(
                 status=values,
                 limited=limited_ancs,
-                vendor=status.controller_vendor,
+                vendor=controller_vendor,
             )
         )
         self._ancs_recovery_label.set_visible(show_ancs_recovery)

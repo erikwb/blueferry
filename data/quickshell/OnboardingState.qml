@@ -6,6 +6,7 @@ QtObject {
   required property bool configured
   required property var backendStatus
   property bool pairingReady: true
+  property bool ancsLimitedController: false
 
   readonly property string stage: {
     if (!pairingReady) return "incompatible"
@@ -13,10 +14,19 @@ QtObject {
     if (!configured) return "select-device"
     if (backendStatus.map && backendStatus.pbap) {
       if (pendingIphoneSetupTasks().length > 0) return "iphone-settings"
-      if (notificationsSupported && !backendStatus.ancs) return "reconnecting-notifications"
+      if (notificationsSupported && !backendStatus.ancs) {
+        if (ancsLimited()
+            && (backendStatus.verified_iphone_setup || []).indexOf("notification-access") < 0)
+          return "ready-without-ancs"
+        return "reconnecting-notifications"
+      }
       return notificationsSupported ? "ready" : "ready-without-ancs"
     }
     return backendStatus.daemon ? "iphone-settings" : "starting"
+  }
+
+  function ancsLimited() {
+    return ancsLimitedController || backendStatus.ancs_limited_controller === true
   }
 
   function mapConnectionRefused() {
@@ -57,6 +67,7 @@ QtObject {
 
   function needsNotificationSetup() {
     return notificationsSupported && !backendStatus.ancs
+        && !ancsLimited()
         && (backendStatus.verified_iphone_setup || []).indexOf("notification-access") < 0
   }
 

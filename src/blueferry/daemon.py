@@ -28,12 +28,12 @@ from blueferry.backend_operations import BackendDependencies
 from blueferry.background_worker import BackgroundWorker
 from blueferry.bearer_supervisor import BearerSupervisor
 from blueferry.bluetooth_capabilities import (
-    ancs_limited_vendor,
     bluetoothd_argv,
     bluez_hfp_plugin_active,
     bluez_hfp_plugin_possible,
     bluez_stack,
     controller_hardware,
+    controller_vendor_status,
 )
 from blueferry.bluetooth_recovery import (
     BluetoothRecovery,
@@ -2297,12 +2297,12 @@ class Daemon:
     def _controller_identity(self) -> dict[str, object]:
         cached = getattr(self, "_controller_identity_cache", None)
         if cached is None:
-            vendor = str(
-                controller_hardware(config.ADAPTER).get("vendor") or ""
+            vendor, ancs_limited = controller_vendor_status(
+                controller_hardware(config.ADAPTER)
             )
             cached = {
                 "controller_vendor": vendor,
-                "ancs_limited_controller": ancs_limited_vendor(vendor),
+                "ancs_limited_controller": ancs_limited,
             }
             self._controller_identity_cache = cached
         return cached
