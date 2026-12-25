@@ -586,10 +586,17 @@ stops the daemon's connection attempts.
   the next cycle. The pairing report records the first observed failure
   per profile and category, such as `map_open_forbidden` or `pbap_open_failed`.
 - Treat disappearance of a session object or the `org.bluez.obex` bus owner as
-  connection loss. Poll MAP/PBAP every 5 seconds until the first successful
-  connection, then every 15 seconds for later reconnects. Preserve an iPhone
-  `Connection refused (111)` response as a distinct MAP refusal state because
-  another computer may currently own the phone's single MAP connection.
+  connection loss. Also release the private MAP owner and trigger reconnect
+  after an explicit transfer error (`TransferFailed`) or transfer timeout:
+  BlueZ `gobex` builds before commit `71d4724db3` leave `obex->pending_req`
+  dangling after a failed write (such as `EMSGSIZE` on BlueZ < 5.84, where
+  `obexd/client/session.c` passed `tx_mtu` and `rx_mtu` swapped to
+  `g_obex_new()`, fixed in BlueZ 5.84 commit `99abc8a9e1`), which permanently
+  wedges subsequent requests on that session until its owner disconnects. Poll
+  MAP/PBAP every 5 seconds until the first successful connection, then every 15
+  seconds for later reconnects. Preserve an iPhone `Connection refused (111)`
+  response as a distinct MAP refusal state because another computer may
+  currently own the phone's single MAP connection.
 - A transfer object can disappear after successful completion, but disappearance
   alone does not prove that completion occurred. Sends require an observed
   `complete` status, captured by a signal listener registered before
