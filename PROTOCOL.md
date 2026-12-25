@@ -920,9 +920,14 @@ outbound LE connects (a BlueZ error or an `InProgress` timeout), the first at
 least 10 min old, it asks for one whole-device reconnect (`Device1.Disconnect`,
 3 s, `Device1.Connect`). The reconnect drops LE like any host-initiated LE
 recovery, so it is one attempt from the LE recovery budget and waits out the
-budget's escalated rest when a phone keeps filling it. That a whole-device
-reconnect cures this has been seen once, by hand; the automatic path is
-tested only against fakes.
+budget's escalated rest when a phone keeps filling it. Hardware observations
+of the automatic path on the same iPhone 15 / iOS 27.3 setup are limited to
+two episodes: on 2026-12-18 it postponed once for the LE recovery budget,
+then reconnected and restored LE and ANCS without manual intervention; on
+2026-12-16 it triggered after two failures in 10 min (the iPhone reconnected
+BR/EDR by itself before BlueFerry dialed), did not bring LE back, and did
+not loop. The Bluetooth tethering deferral guard is still tested against
+fakes only.
 
 The same log showed `iPhone BR/EDR connected; allowing 3s to settle before LE`
 every five seconds in long runs. The settle timer was not starving the dial:
