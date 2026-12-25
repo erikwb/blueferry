@@ -2007,10 +2007,10 @@ ShellRoot {
                     background: Rectangle {
                       radius: theme.controlRadius
                       color: !sendMessageButton.enabled ? theme.control
-                        : sendMessageButton.down ? "#183f7c"
-                        : sendMessageButton.hovered ? "#306ecb" : theme.outgoingBubble
+                        : sendMessageButton.down ? theme.outgoingBubblePressed
+                        : sendMessageButton.hovered ? theme.outgoingBubbleHover : theme.outgoingBubble
                       border.width: sendMessageButton.activeFocus ? 2 : 0
-                      border.color: theme.accent
+                      border.color: sendMessageButton.enabled ? theme.outgoingText : theme.accent
                     }
                     contentItem: FerryLabel {
                       ferryTheme: theme

@@ -14,9 +14,11 @@ from textual import events, on, work
 from textual.app import App, ComposeResult, SystemCommand
 from textual.binding import Binding, BindingType
 from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.content import Content
 from textual.css.query import NoMatches
 from textual.message import Message
 from textual.screen import ModalScreen, Screen
+from textual.theme import Theme
 from textual.widget import Widget
 from textual.widgets import (
     Button,
@@ -100,6 +102,42 @@ _REFRESH_SECONDS = 15.0
 _SIGNAL_PUMP_SECONDS = 0.2
 _NARROW_WIDTH = 82
 _MAX_INPUT = 4096
+
+BLUEFERRY_THEME = Theme(
+    name="blueferry",
+    primary="#1d4ed8",
+    secondary="#194879",
+    accent="#38bdf8",
+    foreground="#dbeafe",
+    background="#0a0f1d",
+    surface="#0f1729",
+    panel="#151f35",
+    success="#86efac",
+    warning="#fde68a",
+    error="#fca5a5",
+    dark=True,
+    variables={
+        "border": "#38bdf8",
+        "border-blurred": "#243656",
+        "surface-darken-1": "#0d1425",
+        "primary-muted": "#172b49",
+        "secondary-muted": "#132b3e",
+        "success-muted": "#123526",
+        "warning-muted": "#403313",
+        "error-muted": "#37202a",
+        "text-accent": "#7dd3fc",
+        "text-primary": "#bae6fd",
+        "text-success": "#86efac",
+        "text-warning": "#fde68a",
+        "text-error": "#fca5a5",
+        "footer-background": "#17233a",
+        "footer-foreground": "#94a3b8",
+        "footer-key-background": "#1d4ed8",
+        "footer-key-foreground": "#eff6ff",
+        "scrollbar": "#2e4d72",
+        "scrollbar-hover": "#38bdf8",
+    },
+)
 
 
 class _TetherClient(Protocol):
@@ -495,12 +533,12 @@ class ConversationItem(ListItem):
         ))
 
     def set_draft(self, saved: bool) -> None:
-        detail = Text(self.detail)
+        parts: list[str | tuple[str, str]] = [self.detail]
         if saved:
             if self.detail:
-                detail.append("  ·  ")
-            detail.append("Draft", style="bold #fbbf24")
-        self.detail_label.update(detail)
+                parts.append("  ·  ")
+            parts.append(("Draft", "bold $text-warning"))
+        self.detail_label.update(Content.assemble(*parts))
 
 
 class MessageRow(Horizontal):
@@ -909,46 +947,46 @@ class HelpScreen(ModalScreen[None]):
 
     def compose(self) -> ComposeResult:
         # Opt-in features are listed only while they are switched on.
-        calls_line = "[bold #7dd3fc]Phone calls[/]  c\n" if self.calls_enabled else ""
+        calls_line = "[bold $text-accent]Phone calls[/]  c\n" if self.calls_enabled else ""
         # Likewise the sound switch, for backends that report the route.
-        audio_line = "[bold #7dd3fc]iPhone sound here / on iPhone[/]  a\n" if (
+        audio_line = "[bold $text-accent]iPhone sound here / on iPhone[/]  a\n" if (
             self.phone_audio
         ) else ""
         if self.call_history:
-            calls_line += "[bold #7dd3fc]Recent calls · refresh from iPhone[/]  h · s\n"
+            calls_line += "[bold $text-accent]Recent calls · refresh from iPhone[/]  h · s\n"
         if self.media_control:
             calls_line += (
-                "[bold #7dd3fc]iPhone play/pause · previous · next · volume down/up[/]"
+                "[bold $text-accent]iPhone play/pause · previous · next · volume down/up[/]"
                 "  p \\[ ] - + (or =)\n"
             )
-        help_text = Text.from_markup(
-            "[bold #7dd3fc]Move[/]  ↑ ↓ or j k\n"
-            "[bold #7dd3fc]Open / reply[/]  Enter\n"
-            "[bold #7dd3fc]Send[/]  Enter\n"
-            "[bold #7dd3fc]New line[/]  Shift+Enter\n"
-            "[bold #7dd3fc]Search conversations[/]  /\n"
-            "[bold #7dd3fc]Search messages, contacts and calls[/]  f\n"
-            "[bold #7dd3fc]Contacts · call · message · copy[/]  C · c m y\n"
-            "[bold #7dd3fc]New message[/]  n\n"
-            "[bold #7dd3fc]Star conversation[/]  s\n"
-            "[bold #7dd3fc]Delete conversation[/]  Delete\n"
+        help_text = Content.from_markup(
+            "[bold $text-accent]Move[/]  ↑ ↓ or j k\n"
+            "[bold $text-accent]Open / reply[/]  Enter\n"
+            "[bold $text-accent]Send[/]  Enter\n"
+            "[bold $text-accent]New line[/]  Shift+Enter\n"
+            "[bold $text-accent]Search conversations[/]  /\n"
+            "[bold $text-accent]Search messages, contacts and calls[/]  f\n"
+            "[bold $text-accent]Contacts · call · message · copy[/]  C · c m y\n"
+            "[bold $text-accent]New message[/]  n\n"
+            "[bold $text-accent]Star conversation[/]  s\n"
+            "[bold $text-accent]Delete conversation[/]  Delete\n"
             f"{calls_line}"
-            "[bold #7dd3fc]Internet sharing[/]  t\n"
-            "[bold #7dd3fc]Settings · diagnostics · restart service[/]  o\n"
-            "[bold #7dd3fc]Plugins: on/off · settings · updates · remove · log[/]"
+            "[bold $text-accent]Internet sharing[/]  t\n"
+            "[bold $text-accent]Settings · diagnostics · restart service[/]  o\n"
+            "[bold $text-accent]Plugins: on/off · settings · updates · remove · log[/]"
             "  o > Plugins: Space Enter u Delete g\n"
-            "[bold #7dd3fc]Photos from a photo plugin[/]  Ctrl+P > Photos\n"
-            "[bold #7dd3fc]Notification click rules[/]  l\n"
-            "[bold #7dd3fc]iPhone overview (From Plugins, Send to…) · iPhone notifications[/]"
+            "[bold $text-accent]Photos from a photo plugin[/]  Ctrl+P > Photos\n"
+            "[bold $text-accent]Notification click rules[/]  l\n"
+            "[bold $text-accent]iPhone overview (From Plugins, Send to…) · iPhone notifications[/]"
             "  Ctrl+P\n"
-            "[bold #7dd3fc]Pin or unpin in iPhone notifications[/]  P\n"
+            "[bold $text-accent]Pin or unpin in iPhone notifications[/]  P\n"
             f"{audio_line}"
-            "[bold #7dd3fc]Reconnect iPhone[/]  b\n"
-            "[bold #7dd3fc]Automatic connection reset on/off[/]  B\n"
-            "[bold #7dd3fc]Commands[/]  Ctrl+P\n"
-            "[bold #7dd3fc]Refresh[/]  r\n"
-            "[bold #7dd3fc]Back[/]  Esc\n"
-            "[bold #7dd3fc]Quit[/]  q"
+            "[bold $text-accent]Reconnect iPhone[/]  b\n"
+            "[bold $text-accent]Automatic connection reset on/off[/]  B\n"
+            "[bold $text-accent]Commands[/]  Ctrl+P\n"
+            "[bold $text-accent]Refresh[/]  r\n"
+            "[bold $text-accent]Back[/]  Esc\n"
+            "[bold $text-accent]Quit[/]  q"
         )
         with Vertical(id="help-dialog", classes="dialog"):
             yield Static("Keyboard map", classes="dialog-title")
@@ -1161,6 +1199,8 @@ class BlueFerryApp(App[None]):
         photos_plugin: Callable[[], bool] = photos_plugin_enabled,
     ) -> None:
         super().__init__()
+        self.register_theme(BLUEFERRY_THEME)
+        self.theme = BLUEFERRY_THEME.name
         self.state = state
         # Blocking; checked on a worker. The palette offers Photos only
         # while a photo plugin is enabled, as the other clients do.
@@ -1192,7 +1232,7 @@ class BlueFerryApp(App[None]):
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="masthead"):
-            yield Static(Text("●  BLUEFERRY", style="bold #7dd3fc"), id="brand")
+            yield Static("●  BLUEFERRY", id="brand")
             yield Static("Starting…", id="connection-summary")
             yield Static("", id="release")
         with Horizontal(id="service-strip"):

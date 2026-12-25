@@ -20,6 +20,7 @@ from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Horizontal, Vertical
+from textual.content import Content
 from textual.screen import ModalScreen
 from textual.widgets import Button, OptionList, Static
 from textual.widgets.option_list import Option
@@ -156,15 +157,15 @@ class PhotosScreen(ModalScreen[None]):
         else:
             hint.update(Text(_plain(state.get("hint")), style="dim"))
         hint.display = not state.get("loaded") or bool(state.get("hint"))
-        filters = Text()
+        filter_parts: list[str | tuple[str, str]] = []
         for key in FILTERS:
             if key == self.filter:
-                filters.append(f"[{filter_label(key)}]", style="bold #7dd3fc")
+                filter_parts.append((f"[{filter_label(key)}]", "bold $text-accent"))
             else:
-                filters.append(filter_label(key), style="dim")
-            filters.append("   ")
+                filter_parts.append((filter_label(key), "dim"))
+            filter_parts.append("   ")
         bar = self.query_one("#photos-filter", Static)
-        bar.update(filters)
+        bar.update(Content.assemble(*filter_parts))
         bar.display = bool(state.get("ready"))
         selected = self._selected()
         self.items = shown_items(list(state.get("items") or []), self.filter)
@@ -176,11 +177,13 @@ class PhotosScreen(ModalScreen[None]):
             if selected and item["id"] == selected["id"]:
                 highlighted = index
             video = item.get("video")
-            line = Text("▶   " if video else "▧   ", style="bold #7dd3fc" if video else "#94a3b8")
-            line.append(_plain(item.get("label")), style="#f8fafc")
+            parts: list[str | tuple[str, str]] = [
+                ("▶   " if video else "▧   ", "bold $text-accent" if video else "dim"),
+                _plain(item.get("label")),
+            ]
             if item.get("original"):
-                line.append("  ·  " + _("Downloaded") + " ✓", style="#86efac")
-            options.append(Option(line))
+                parts.append(("  ·  " + _("Downloaded") + " ✓", "$text-success"))
+            options.append(Option(Content.assemble(*parts)))
         listing.add_options(options)
         listing.display = bool(self.items)
         if self.items:

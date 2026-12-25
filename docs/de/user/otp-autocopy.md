@@ -17,7 +17,7 @@ flowchart LR
     B -- nein --> X[Ignoriert]
     B -- ja --> C{Zahl an ein<br/>Code-Wort gebunden?}
     C -- nein --> X
-    C -- ja --> M[5 s für Gruppenmetadaten<br/>Telefonzeit und Gelesen-Status prüfen<br/>Zwischenablage-Fähigkeiten abwarten]
+    C -- ja --> M[bis zu 5 s für Gruppenmetadaten<br/>Telefonzeit und Gelesen-Status prüfen<br/>Zwischenablage-Fähigkeiten abwarten]
     M --> D[wl-copy / xclip / xsel<br/>Code über stdin]
     D --> E[Zeile im Nachrichten-Popup:<br/>'Bestätigungscode kopiert']
     D --> F{Lösch-Timer gesetzt?}
@@ -36,8 +36,9 @@ flowchart LR
   die Nachricht unter den neuesten 20 Einträgen, wird nichts kopiert.
 - Codes kommen von Diensten, darum werden Nachrichten von **gespeicherten
   Kontakten** und aus erkannten **Gruppenunterhaltungen** ignoriert.
-  Kandidaten warten fünf Sekunden auf Gruppenmetadaten aus Apple-Messages-
-  Mitteilungen. Pro Minute sind höchstens drei Prüfungen und drei Kopien
+  Kandidaten warten bis zu fünf Sekunden auf Gruppenmetadaten aus
+  Apple-Messages-Mitteilungen; die Wartezeit endet, sobald genau eine
+  Mitteilung zur Nachricht passt und eine Einzelunterhaltung zeigt. Pro Minute sind höchstens drei Prüfungen und drei Kopien
   erlaubt; auch fehlgeschlagene Prüfungen zählen, bevor Telefonarbeit
   eingereiht wird.
 - Eine Zahl gilt nur dann als Code, wenn sie an ein Code-Wort gebunden ist:
@@ -141,8 +142,10 @@ Kontrolle, auch beim Beenden.
   die Absender-Regeln.
 - **Gruppenunterhaltungen.** Die Nachrichten-Meldung des iPhones sagt nicht,
   ob eine Nachricht zu einer Gruppe gehört. Live-Mitteilungen von Apple
-  Messages liefern diese Information; BlueFerry wartet fünf Sekunden und
-  prüft erneut unmittelbar vor dem Kopieren. Fehlende oder spätere Metadaten
+  Messages liefern diese Information; BlueFerry wartet bis zu fünf Sekunden
+  und prüft erneut unmittelbar vor dem Kopieren. Die Wartezeit endet nur
+  früher, wenn genau eine Mitteilung zur Nachricht passt und keine Gruppe
+  zeigt. Fehlende oder spätere Metadaten
   können Gruppen unerkannt lassen. Gespeicherte Kontakte werden immer
   übersprungen.
 - **Zeitzonen.** Das iPhone sendet Nachrichtenzeiten oft ohne Zeitzone.

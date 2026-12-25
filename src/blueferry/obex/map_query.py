@@ -7,6 +7,7 @@ history (not just locally cached events since daemon startup).
 from __future__ import annotations
 
 import logging
+import re
 import time
 from datetime import datetime
 from typing import Any
@@ -21,12 +22,15 @@ from blueferry.limits import (
     MAX_REMOTE_PROPERTY_CHARS,
     MAX_THREAD_BODY_CHARS,
 )
+from blueferry.obex.map_events import _fetch_bmessage, _mkstemp_path
 from blueferry.otp_context import OtpMetadata
 
 log = logging.getLogger(__name__)
 
 QUERY_DEADLINE_SECONDS = 60
 OTP_QUERY_DEADLINE_SECONDS = 20
+FETCH_BODY_TIMEOUT_SECONDS = 15.0
+_HANDLE_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 # BlueZ's ListMessages filter key is ``MaxCount`` (uint16, obexd default
 # 1024); obexd silently ignores unknown keys and rejects a MaxCount of any
 # other D-Bus type (doc/org.bluez.obex.MessageAccess.rst, ``ListMessages``;
@@ -181,8 +185,9 @@ def list_inbox_since(
     deduplicates them. BlueZ's ListMessages filter keys are ``MaxCount``
     and ``PeriodBegin``. Whether iOS honours the period filter is not
     established, so the caller filters by timestamp again. The listing
-    already carries every needed property, so no ``GetAll`` per message and
-    no bMessage download (which could change the phone's read state) is made.
+    carries the metadata needed for deduplication without a ``GetAll`` per
+    message; callers download full bMessage bodies only for missing
+    messages via ``fetch_message_body``.
     """
     bounded = max(1, min(int(limit), MAX_RECENT_QUERY_LIMIT))
     deadline = time.monotonic() + QUERY_DEADLINE_SECONDS
@@ -196,18 +201,20 @@ def list_inbox_since(
     listing = map_iface.ListMessages(
         "", filters, timeout=_remaining(deadline, 30),
     )
+    root = session_path.rstrip("/")
     out: list[dict[str, Any]] = []
     for path, props in listing.items():
         if len(out) >= bounded:
             break
         path_s = str(path)
-        if not path_s.startswith(f"{session_path}/"):
+        parent, _, handle = path_s.rpartition("/")
+        if parent != root or not handle:
             continue
         raw = dict(props)
         read = raw.get("Read")
         timestamp = raw.get("Timestamp")
         out.append({
-            "handle": path_s.rsplit("/", 1)[-1],
+            "handle": handle,
             "sender_address": _bounded_text(
                 raw.get("SenderAddress"), MAX_REMOTE_PROPERTY_CHARS
             ),
@@ -223,3 +230,23 @@ def list_inbox_since(
             "type": _bounded_text(raw.get("Type"), MAX_REMOTE_PROPERTY_CHARS),
         })
     return out
+
+
+def fetch_message_body(
+    session_path: str,
+    handle: str,
+    *,
+    timeout_s: float = FETCH_BODY_TIMEOUT_SECONDS,
+) -> str | None:
+    """Download one listed Message1 bMessage and return its body, on the OBEX worker.
+
+    MAP ``GetMessage`` is read-only (the same call live MNS events use) and
+    does not mark unread messages read on the iPhone.
+    """
+    root = str(session_path or "").rstrip("/")
+    value = str(handle or "")
+    if not root or value in {".", ".."} or not _HANDLE_RE.fullmatch(value):
+        return None
+    target = _mkstemp_path("blueferry_backfill_", ".bmsg")
+    parsed = _fetch_bmessage(f"{root}/{value}", target, timeout_s=timeout_s)
+    return parsed.body

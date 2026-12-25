@@ -31,6 +31,7 @@ from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Horizontal, Vertical
+from textual.content import Content
 from textual.screen import ModalScreen
 from textual.widget import Widget
 from textual.widgets import Button, ListItem, ListView, Static
@@ -345,11 +346,12 @@ class PhoneOverviewScreen(ModalScreen[str | None]):
 # ---- recent calls -----------------------------------------------------------
 
 
-def call_group_text(row: Mapping[str, Any]) -> Text:
+def call_group_text(row: Mapping[str, Any]) -> Content:
     """One ``call_groups`` row: title, detail and time, plain text."""
-    text = Text(_plain(row["title"]), style="bold red" if row["missed"] else "")
-    text.append(f"  {_plain(row['detail'])}  ·  {_plain(row['clock'])}", style="dim")
-    return text
+    return Content.assemble(
+        (_plain(row["title"]), "bold $text-error" if row["missed"] else ""),
+        (f"  {_plain(row['detail'])}  ·  {_plain(row['clock'])}", "dim"),
+    )
 
 
 class CallGroupItem(ListItem):

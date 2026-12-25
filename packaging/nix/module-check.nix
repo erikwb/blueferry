@@ -19,8 +19,15 @@ let
     hardware.bluetooth.disabledPlugins = [ "sap" ];
   };
   disabled = evaluate { };
+  # module.nix on its own, without the package set by the flake
+  standalone =
+    (nixpkgs.lib.nixosSystem {
+      system = pkgs.stdenv.hostPlatform.system;
+      modules = [ ./module.nix ];
+    }).options;
 in
 assert enabled.services.blueferry.package == package;
+assert standalone.services.blueferry.package.default.version == package.version;
 assert builtins.elem package enabled.environment.systemPackages;
 assert builtins.elem package enabled.services.dbus.packages;
 assert builtins.elem package enabled.systemd.packages;

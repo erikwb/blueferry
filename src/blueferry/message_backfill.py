@@ -63,12 +63,20 @@ MAX_BACKFILL_MESSAGES = MAX_RECENT_QUERY_LIMIT
 DEDUP_WINDOW = timedelta(hours=3)
 # The listing's Subject may be a cut-down copy of the stored body.
 MIN_PREFIX_CHARS = 32
+# Overall wall-clock budget for downloading full bMessage bodies per backfill.
+# Messages still unfetched when the budget expires keep their listing Subject.
+FETCH_BUDGET_SECONDS = 45.0
+# Listing Subjects at or above this UTF-8 byte length (or ending with an
+# ellipsis) are fetched before shorter ones so a tight budget still rescues
+# truncated messages. iOS cuts MAP listing Subjects at 127 UTF-8 bytes.
+LIKELY_TRUNCATED_BYTES = 100
 # Timestamps further ahead than this are not trusted as the newest message.
 FUTURE_TOLERANCE = timedelta(days=1)
 # Messages stored by the last backfills, for matching late live copies.
 MAX_REMEMBERED = 2 * MAX_BACKFILL_MESSAGES
 
 Submit = Callable[..., object]
+FetchBody = Callable[[str, str], str | None]
 Schedule = Callable[[int, Callable[[], bool]], int]
 Cancel = Callable[[int], object]
 
@@ -105,12 +113,24 @@ def _normalized_body(text: object) -> str:
     return " ".join(str(text or "").split())
 
 
+def _likely_truncated(body: str) -> bool:
+    return (
+        len(body.encode("utf-8")) >= LIKELY_TRUNCATED_BYTES
+        or body.rstrip().endswith(("…", "..."))
+    )
+
+
 def _bodies_match(listed: str, stored: str) -> bool:
     if listed == stored:
         return True
-    # iOS may shorten the listing's Subject; accept a long enough prefix.
-    prefix = listed.rstrip("…").rstrip(".").rstrip()
-    return len(prefix) >= MIN_PREFIX_CHARS and stored.startswith(prefix)
+    # iOS cuts the listing's Subject around 127 UTF-8 bytes (without an
+    # ellipsis) or may append one; accept a long enough prefix.
+    prefix = listed.rstrip("\ufffd").rstrip("…").rstrip(".").rstrip()
+    long_enough = (
+        len(prefix) >= MIN_PREFIX_CHARS
+        or len(prefix.encode("utf-8")) >= LIKELY_TRUNCATED_BYTES
+    )
+    return long_enough and stored.startswith(prefix)
 
 
 def _parse_time(value: object) -> datetime | None:
@@ -464,11 +484,13 @@ class MessageBackfill:
         now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
         retention_days: Callable[[], int] = lambda: config.HISTORY_RETENTION_DAYS,
         contact_addresses: Callable[[str], list[str]] = lambda _name: [],
+        fetch_body: FetchBody | None = None,
     ) -> None:
         self._enabled = enabled
         self._session_path = session_path
         self._submit = submit
         self._list_inbox = list_inbox
+        self._fetch_body = fetch_body
         self._collect = collect
         self._store = store
         self._resolve_contact = resolve_contact
@@ -681,9 +703,127 @@ class MessageBackfill:
             self._finish(generation)
             return
         live = self._live or set()
-        self._live = None
         missing = [
             message for message in plan.missing if _listed_key(message) not in live
+        ]
+        if not missing or self._fetch_body is None:
+            self._store_plan(generation, session, started, plan, missing)
+            return
+        self._fetch_missing(generation, session, started, plan, missing)
+
+    def _fetch_missing(
+        self,
+        generation: int,
+        session: str,
+        started: float,
+        plan: BackfillPlan,
+        missing: list[ListedMessage],
+    ) -> None:
+        """Download full bMessage bodies for missing entries, one OBEX job each.
+
+        Submitting one job per message lets live sends and incoming pushes
+        interleave on the single OBEX worker. Likely-truncated entries run
+        first so a budget expiry still rescues long messages; any failed or
+        unfetched entry falls back to its listing Subject.
+        """
+        fetch_body = self._fetch_body
+        if fetch_body is None:
+            self._store_plan(generation, session, started, plan, missing)
+            return
+        resolved = list(missing)
+        order = sorted(
+            range(len(missing)),
+            key=lambda idx: (not _likely_truncated(missing[idx].body), -idx),
+        )
+        pending = deque(order)
+        deadline = self._clock() + FETCH_BUDGET_SECONDS
+        fetched_handles: set[str] = set()
+
+        def is_current() -> bool:
+            return (
+                generation == self._generation
+                and self._session_path() == session
+                and self._enabled()
+            )
+
+        def submit_fetch(idx: int, handle: str) -> None:
+            self._submit(
+                lambda: fetch_body(session, handle),
+                on_success=lambda body: got(idx, body),
+                on_error=failed,
+            )
+
+        def fetch_next() -> None:
+            if not is_current():
+                self._finish(generation)
+                return
+            live = self._live or set()
+            while pending:
+                idx = pending.popleft()
+                message = resolved[idx]
+                if _listed_key(message) in live:
+                    continue
+                if self._clock() >= deadline:
+                    pending.clear()
+                    break
+                try:
+                    submit_fetch(idx, message.handle)
+                except Exception as error:
+                    log.debug(
+                        "missed-message backfill body fetch skipped: %s",
+                        type(error).__name__,
+                    )
+                    pending.clear()
+                    break
+                return
+            self._store_plan(
+                generation, session, started, plan, resolved,
+                fetched_handles=fetched_handles,
+            )
+
+        def got(idx: int, body: str | None) -> None:
+            if not is_current():
+                self._finish(generation)
+                return
+            if isinstance(body, str) and body.strip():
+                resolved[idx] = replace(resolved[idx], body=body)
+                fetched_handles.add(resolved[idx].handle)
+            fetch_next()
+
+        def failed(error: Exception) -> None:
+            if not is_current():
+                self._finish(generation)
+                return
+            # Only the error class: a D-Bus message could echo phone data.
+            log.debug(
+                "missed-message backfill body fetch failed: %s",
+                type(error).__name__,
+            )
+            fetch_next()
+
+        fetch_next()
+
+    def _store_plan(
+        self,
+        generation: int,
+        session: str,
+        started: float,
+        plan: BackfillPlan,
+        candidates: Sequence[ListedMessage],
+        *,
+        fetched_handles: set[str] | None = None,
+    ) -> None:
+        if (
+            generation != self._generation
+            or self._session_path() != session
+            or not self._enabled()
+        ):
+            self._finish(generation)
+            return
+        live = self._live or set()
+        self._live = None
+        missing = [
+            message for message in candidates if _listed_key(message) not in live
         ]
         payloads = [
             history_payload(
@@ -704,15 +844,26 @@ class MessageBackfill:
             return
         self._remembered.extend(missing)
         store = self._store
+        if fetched_handles is not None and missing:
+            fetched = sum(1 for message in missing if message.handle in fetched_handles)
+            fallbacks = len(missing) - fetched
+            body_note = (
+                f", {fetched} full, {fallbacks} listing-only"
+                if fallbacks
+                else f", {fetched} full"
+            )
+        else:
+            body_note = ""
 
         def stored(changed: bool) -> None:
             if changed:
                 self._on_changed()
             log.info(
                 "missed-message backfill: added %d, marked %d read "
-                "(the iPhone returned %d for the last %.0f h, %d usable, %.1f s)",
+                "(the iPhone returned %d for the last %.0f h, %d usable%s, %.1f s)",
                 len(payloads), len(read_handles), plan.returned,
-                plan.window_hours, plan.listed, self._clock() - started,
+                plan.window_hours, plan.listed, body_note,
+                self._clock() - started,
             )
             self._finish(generation)
 

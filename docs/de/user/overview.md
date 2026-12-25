@@ -57,8 +57,15 @@ Spiegeln anderer App-Mitteilungen.
   neuer mit LE-Advertising. LE-Advertising ist auch für Nachrichten und
   Kontakte nötig, weil das iPhone erst dadurch deren Schalter anzeigt.
   Adapter, die nur Bluetooth 3 können, funktionieren nicht.
-- BlueZ 5.72 oder neuer für Nachrichten und Kontakte. iPhone-Mitteilungen
-  (ANCS) brauchen BlueZ 5.86 oder neuer.
+- BlueZ 5.72 oder neuer für Nachrichten und Kontakte. Für iPhone-Mitteilungen
+  (ANCS) wird BlueZ 5.86 oder neuer (mit Bearer-API) empfohlen, damit
+  LE-Verbindungen automatisch wiederaufgebaut und repariert werden. BlueZ vor
+  5.84 wird ebenfalls ohne `-E` angeboten und wartet darauf, dass das iPhone
+  die LE-Verbindung selbst öffnet: Das hat unter Debian 13 (BlueZ 5.82)
+  funktioniert, auch wenn nach dem Verlassen der Reichweite manchmal Bluetooth
+  am iPhone aus- und wieder eingeschaltet werden muss; manche Systeme mit
+  BlueZ 5.72 bauen keine LE-Verbindung auf. BlueZ 5.84 und 5.85 bleiben im
+  Modus für Nachrichten und Kontakte.
 - Ein iPhone. Entwickelt wurde vor allem mit einem iPhone 16 Pro Max unter
   iOS 26.5, zusätzlich erfolgreich getestet mit einem iPhone 17 Pro Max mit
   einer Beta von iOS 27. Für iOS 18 oder älter nimm die

@@ -99,12 +99,38 @@ may need those server plugins. If obexd already has `-P` or `--noplugin`, add
 without systemd, apply the same option to the session's existing obexd launcher.
 To undo it, remove the override you added and reload/restart obex.service.
 
+## Long messages fail to send
+
+On BlueZ versions before 5.84 (including BlueZ 5.72 on Ubuntu 24.04 and Linux
+Mint 22), `obexd` swaps the L2CAP input and output MTUs when setting up a
+client session (fixed upstream in BlueZ 5.84, commit `99abc8a9e1`). Against an
+iPhone's 672-byte L2CAP output MTU, `obexd` tries to send larger outgoing
+messages in a single unfragmented packet instead of splitting them. Once the
+bMessage and OBEX headers exceed 672 bytes (around 290 UTF-8 bytes of message
+text, depending on recipient length), the transfer fails with `Message too
+long`.
+
+In older BlueZ `gobex` builds, a failed write also leaves a dangling pending
+request inside `obexd`, which blocks subsequent sends on that session and can
+crash `obexd` (`g_obex_unref`) when the session closes. BlueFerry releases the
+failed MAP session owner and reconnects automatically so shorter messages keep
+working, but sending messages past the 672-byte packet limit requires upgrading
+BlueZ to **5.84 or newer**. Run `blueferry doctor` to check whether the
+installed BlueZ version is affected.
+
 ## Messages and contacts work, but iPhone notifications never connect
 
 Keep the iPhone unlocked in **Settings → Bluetooth** and tap **Allow**
 when prompted. If you declined, tap **ⓘ** next to the computer and enable
 **Share System Notifications**. BlueFerry retries automatically. If there
 are two entries for the computer, check both.
+
+On BlueZ before 5.84 (such as Debian 13's BlueZ 5.82 or Ubuntu 24.04's BlueZ
+5.72), BlueZ has no per-bearer LE interface, so BlueFerry cannot dial or
+reset LE itself and waits for the iPhone to connect to its advertisement.
+Turning Bluetooth off and on in the iPhone's Control Center can bring ANCS
+back after the phone leaves range. Some BlueZ 5.72 setups have not opened LE
+through this path; BlueZ 5.86 or newer is needed for full LE supervision.
 
 If the Bluetooth LE link repeatedly drops, run `blueferry doctor`. The LE
 pairing for notifications can become stale while Bluetooth Classic still
@@ -190,6 +216,32 @@ is paired or connected to the adapter, during discovery, or during a transfer,
 and it waits at least an hour between attempts. The decisions are logged in
 the backend journal. Details are in the
 [README](https://github.com/erikwb/blueferry#troubleshooting).
+
+## Notifications and the exact battery level are gone, but calls and messages work
+
+Notifications and the exact battery level need the Bluetooth LE link; calls,
+messages and contacts use the classic link. Sometimes bluetoothd keeps
+aborting the LE connection (the backend log shows `could not connect iPhone LE
+bearer: org.bluez.Error.Failed: le-connection-abort-by-local`) while the
+classic link stays up, and restarting BlueFerry does not help.
+
+Disconnecting the iPhone once clears it:
+
+```sh
+bluetoothctl disconnect <iPhone address>
+```
+
+Switching Bluetooth off and on again on the iPhone works too. BlueFerry
+reconnects the phone and the LE link follows within seconds.
+
+BlueFerry now does the disconnect by itself: once an LE connection has failed
+at least twice over ten minutes while the classic link stayed up, it
+reconnects the phone once, but never during a call, a transfer, while a
+message is being sent or while Bluetooth tethering carries your internet
+connection. If that does not help, it waits 30 minutes before the
+next try, then an hour, then at most every two hours. Turning off
+**Reset a Stuck iPhone Connection Automatically** in the settings, or
+`blueferry reconnect --no-auto-reset`, turns this off as well.
 
 ## Saved history can't be opened after a restart
 

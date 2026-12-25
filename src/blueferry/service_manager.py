@@ -164,6 +164,32 @@ def _validated(action: str) -> str:
     return action
 
 
+def systemd_unit_not_found(
+    run: RunCommand,
+    unit: str,
+    *,
+    user: bool = False,
+    timeout: float = 10,
+) -> bool:
+    """Return whether systemd reports ``unit`` as ``LoadState=not-found``.
+
+    ``systemctl show`` is read-only and never prompts Polkit; its LoadState
+    values are unlocalized systemd identifiers. Any probe failure returns
+    False so callers keep their normal error path.
+    """
+    command = [SYSTEMCTL]
+    if user:
+        command.append("--user")
+    command.extend(["show", "--property=LoadState", "--value", unit])
+    try:
+        result = run(command, timeout=timeout, check=False)
+    except CommandError:
+        return False
+    if result is None or getattr(result, "returncode", None) != 0:
+        return False
+    return str(getattr(result, "stdout", "")).strip() == "not-found"
+
+
 class SystemdUserManager:
     name = SYSTEMD
 

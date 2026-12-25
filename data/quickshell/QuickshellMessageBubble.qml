@@ -126,8 +126,10 @@ Rectangle {
       textFormat: root.message.body_markup !== undefined
         ? TextEdit.RichText : TextEdit.PlainText
       color: root.messageText
-      selectionColor: root.ferryTheme.accent
-      selectedTextColor: root.ferryTheme.highlightedText
+      selectionColor: root.message.outgoing
+        ? root.ferryTheme.outgoingText : root.ferryTheme.accent
+      selectedTextColor: root.message.outgoing
+        ? root.ferryTheme.outgoingBubble : root.ferryTheme.highlightedText
       font.family: root.ferryTheme.fontFamily
       font.pixelSize: Math.round(root.ferryTheme.baseFontSize * 1.08)
       wrapMode: TextEdit.Wrap

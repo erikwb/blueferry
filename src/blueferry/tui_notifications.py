@@ -29,6 +29,7 @@ from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Horizontal, Vertical
+from textual.content import Content
 from textual.css.query import NoMatches
 from textual.screen import ModalScreen
 from textual.widgets import Button, ListItem, ListView, Static
@@ -57,36 +58,32 @@ def _plain(value: object) -> str:
 
 def notification_text(
     row: Mapping[str, str], extras: Mapping[str, Any] | None = None, *, muted: bool = False,
-) -> Text:
+) -> Content:
     """App and time, the pin and removal marks, then summary and body.
 
     A row removed on the iPhone or from a muted app is dimmed.
     """
     extras = extras or {}
     dim = extras.get("removed") is True or muted
-    text = Text(style="dim" if dim else "")
+    parts: list[str | tuple[str, str]] = []
     if extras.get("pinned_text"):
-        text.append(f"{_plain(extras['pinned_text'])}  ·  ", style="bold #fde68a")
-    text.append(_plain(row["app"]), style="bold #7dd3fc")
+        parts.append((f"{_plain(extras['pinned_text'])}  ·  ", "bold $text-warning"))
+    parts.append((_plain(row["app"]), "bold $text-accent"))
     if row["time"]:
-        text.append(f"  ·  {_plain(row['time'])}", style="dim")
+        parts.append((f"  ·  {_plain(row['time'])}", "dim"))
     if extras.get("removed_text"):
-        text.append(f"  ·  {_plain(extras['removed_text'])}", style="italic")
+        parts.append((f"  ·  {_plain(extras['removed_text'])}", "italic"))
     if row["summary"]:
-        text.append("\n" + terminal_text(row["summary"]), style="bold")
+        parts.append(("\n" + terminal_text(row["summary"]), "bold"))
     if row["body"]:
-        text.append("\n" + terminal_text(row["body"]), style="#cbd5e1")
-    return text
+        parts.append("\n" + terminal_text(row["body"]))
+    content = Content.assemble(*parts)
+    return content.stylize("dim") if dim else content
 
 
-def notifications_text(rows: list[dict[str, str]]) -> Text:
+def notifications_text(rows: list[dict[str, str]]) -> Content:
     """Every row of :func:`notification_text`, a blank line apart."""
-    text = Text()
-    for index, row in enumerate(rows):
-        if index:
-            text.append("\n\n")
-        text.append_text(notification_text(row))
-    return text
+    return Content("\n\n").join(notification_text(row) for row in rows)
 
 
 class NotificationItem(ListItem):
@@ -279,11 +276,12 @@ class NotificationsScreen(ModalScreen[str | None]):
         if not filters.display:
             self._pinned_only = False
         pinned = _("Pinned ({count})").format(count=sum(bool(row["pinned"]) for row in rows))
-        label = Text()
-        label.append(_("All"), style="dim" if self._pinned_only else "bold #7dd3fc")
-        label.append("   ")
-        label.append(pinned, style="bold #7dd3fc" if self._pinned_only else "dim")
-        label.append("   ·   " + _("f to switch"), style="dim")
+        label = Content.assemble(
+            (_("All"), "dim" if self._pinned_only else "bold $text-accent"),
+            "   ",
+            (pinned, "bold $text-accent" if self._pinned_only else "dim"),
+            ("   ·   " + _("f to switch"), "dim"),
+        )
         filters.update(label)
         if self._pinned_only:
             records = [record for row, record in zip(rows, records, strict=True) if row["pinned"]]

@@ -329,6 +329,131 @@ def test_systemd_pairing_failure_names_the_failed_command(monkeypatch):
     )
 
 
+@pytest.mark.parametrize(
+    ("result", "expected"),
+    [
+        (SimpleNamespace(returncode=0, stdout="not-found\n", stderr=""), True),
+        (SimpleNamespace(returncode=0, stdout="loaded\n", stderr=""), False),
+        (SimpleNamespace(returncode=0, stdout="masked\n", stderr=""), False),
+        (SimpleNamespace(returncode=1, stdout="not-found\n", stderr=""), False),
+        (None, False),
+    ],
+)
+def test_systemd_unit_not_found_checks_load_state(result, expected):
+    calls = []
+
+    def run(argv, **kwargs):
+        calls.append((list(argv), kwargs))
+        return result
+
+    assert service_manager.systemd_unit_not_found(
+        run, "blueferry.service", user=True,
+    ) is expected
+    assert calls == [
+        (
+            [
+                "/usr/bin/systemctl",
+                "--user",
+                "show",
+                "--property=LoadState",
+                "--value",
+                "blueferry.service",
+            ],
+            {"timeout": 10, "check": False},
+        ),
+    ]
+
+
+def test_systemd_unit_not_found_returns_false_on_command_error():
+    def fail(argv, **_kwargs):
+        raise CommandError(tuple(argv), "systemctl timed out")
+
+    assert service_manager.systemd_unit_not_found(
+        fail, "blueferry-btmgmt-set-class@0.service",
+    ) is False
+
+
+def test_systemd_pairing_restart_skips_when_unit_is_not_installed(monkeypatch):
+    calls = []
+
+    def run(argv, **_kwargs):
+        calls.append(list(argv))
+        if argv == ["/usr/bin/systemctl", "--user", "restart", "blueferry.service"]:
+            raise CommandError(
+                tuple(argv),
+                "Failed to restart blueferry.service: Unit blueferry.service not found.",
+                returncode=5,
+            )
+        if argv[:3] == ["/usr/bin/systemctl", "--user", "show"]:
+            return SimpleNamespace(returncode=0, stdout="not-found\n", stderr="")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(pair_setup, "run_command", run)
+
+    assert pair_setup._restart_user_service() is False
+    assert calls == [
+        ["/usr/bin/systemctl", "--user", "daemon-reload"],
+        ["/usr/bin/systemctl", "--user", "restart", "blueferry.service"],
+        [
+            "/usr/bin/systemctl",
+            "--user",
+            "show",
+            "--property=LoadState",
+            "--value",
+            "blueferry.service",
+        ],
+    ]
+
+
+@pytest.mark.parametrize("load_state", ["loaded", "masked"])
+def test_systemd_pairing_restart_still_fails_when_unit_exists(monkeypatch, load_state):
+    def run(argv, **_kwargs):
+        if argv == ["/usr/bin/systemctl", "--user", "restart", "blueferry.service"]:
+            raise CommandError(tuple(argv), "Job for blueferry.service failed.")
+        if argv[:3] == ["/usr/bin/systemctl", "--user", "show"]:
+            return SimpleNamespace(returncode=0, stdout=f"{load_state}\n", stderr="")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(pair_setup, "run_command", run)
+
+    with pytest.raises(
+        PairingError,
+        match=r"Could not run /usr/bin/systemctl --user restart blueferry\.service",
+    ):
+        pair_setup._restart_user_service()
+
+
+def test_systemd_pairing_stop_skips_when_unit_is_not_installed(monkeypatch):
+    def run(argv, **_kwargs):
+        if argv == ["/usr/bin/systemctl", "--user", "stop", "blueferry.service"]:
+            raise CommandError(
+                tuple(argv),
+                "Failed to stop blueferry.service: Unit blueferry.service not loaded.",
+                returncode=5,
+            )
+        if argv[:3] == ["/usr/bin/systemctl", "--user", "show"]:
+            return SimpleNamespace(returncode=0, stdout="not-found\n", stderr="")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(pair_setup, "run_command", run)
+
+    pair_setup._stop_user_service()
+
+
+def test_systemd_pairing_stop_still_fails_when_unit_is_loaded(monkeypatch):
+    def run(argv, **_kwargs):
+        if argv == ["/usr/bin/systemctl", "--user", "stop", "blueferry.service"]:
+            raise CommandError(tuple(argv), "Timed out")
+        if argv[:3] == ["/usr/bin/systemctl", "--user", "show"]:
+            return SimpleNamespace(returncode=0, stdout="loaded\n", stderr="")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(pair_setup, "run_command", run)
+
+    with pytest.raises(PairingError, match="Could not stop BlueFerry: Timed out"):
+        pair_setup._stop_user_service()
+
+
 # ---- D-Bus activation lifecycle -------------------------------------------
 
 

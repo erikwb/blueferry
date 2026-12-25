@@ -445,7 +445,15 @@ _REASON_TITLES = {
 }
 
 
-def _outcome_title(outcome: Any) -> str:
+def _ancs_disabled(policy: Any, options: Any) -> bool:
+    if isinstance(policy, Mapping) and "ancs_enabled" in policy:
+        return policy.get("ancs_enabled") is False
+    if isinstance(options, Mapping):
+        return options.get("compatibility_mode") is True
+    return False
+
+
+def _outcome_title(outcome: Any, *, ancs_disabled: bool = False) -> str:
     if not isinstance(outcome, dict):
         return "status unknown"
     reason_title = _REASON_TITLES.get(str(outcome.get("reason") or ""))
@@ -453,7 +461,12 @@ def _outcome_title(outcome: Any) -> str:
         return reason_title
     map_state = _profile_word(outcome.get("map"))
     pbap_state = _profile_word(outcome.get("pbap"))
-    ancs_state = _profile_word(outcome.get("ancs"))
+    ancs_value = outcome.get("ancs")
+    ancs_state = (
+        "disabled"
+        if ancs_value is False and ancs_disabled
+        else _profile_word(ancs_value)
+    )
     parts: list[str] = []
     if map_state and map_state == pbap_state:
         parts.append(f"MAP/PBAP {map_state}")
@@ -477,9 +490,13 @@ def _outcome_title(outcome: Any) -> str:
 
 def issue_title(report: dict[str, Any] | Path | str | None = None) -> str:
     payload = report if isinstance(report, dict) else _read_report(report)
+    ancs_disabled = _ancs_disabled(
+        payload.get("pairing_policy"),
+        payload.get("pairing_options"),
+    )
     title = (
         f"Pairing issue: {_adapter_title(payload.get('controller'))} — "
-        f"{_outcome_title(payload.get('outcome'))}"
+        f"{_outcome_title(payload.get('outcome'), ancs_disabled=ancs_disabled)}"
     )
     return title[:256]
 

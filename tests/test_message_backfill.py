@@ -820,3 +820,227 @@ def test_recovery_waits_for_a_running_listing():
     [(_delay, callback)] = list(harness.timers.values())
     assert callback() is True
     assert harness.worker.jobs == []
+
+
+# -- full bMessage body fetch -----------------------------------------------
+
+class FetchHarness(Harness):
+    def __init__(self, listing=(), stored=(), bodies=None, *, clock_step=0.0):
+        self.bodies = dict(bodies or {})
+        self.fetched_handles: list[str] = []
+        self.clock_now = [0.0]
+        self.clock_step = clock_step
+        super().__init__(listing=listing, stored=stored)
+        self.coordinator = backfill.MessageBackfill(
+            enabled=lambda: self.enabled,
+            session_path=lambda: self.session,
+            submit=self.worker.submit,
+            list_inbox=self.list_inbox,
+            fetch_body=self.fetch_body,
+            collect=self.collect,
+            store=self.store,
+            resolve_contact=lambda raw: "Alice" if raw == ALICE else None,
+            on_changed=self.on_changed,
+            schedule=self.schedule,
+            cancel=self.timers.pop,
+            clock=lambda: self.clock_now[0],
+            now=lambda: NOW,
+            retention_days=lambda: 30,
+        )
+
+    def fetch_body(self, session, handle):
+        assert session == self.session
+        self.fetched_handles.append(handle)
+        self.clock_now[0] += self.clock_step
+        result = self.bodies.get(handle)
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+
+def test_backfill_fetches_full_body_for_127_byte_truncated_message_and_deduplicates_later():
+    # Exact shape reported in #481: 157 UTF-8 bytes (two curly apostrophes),
+    # cut mid-word at 127 UTF-8 bytes with no ellipsis in the MAP listing.
+    full = (
+        "I\u2019ll meet you at the corner cafe after work, and don\u2019t forget "
+        "to bring the spare charger and the adapter cable we talked about yesterday"
+    )
+    assert len(full.encode("utf-8")) > 127
+    truncated = full.encode("utf-8")[:127].decode("utf-8", errors="ignore")
+    assert len(truncated.encode("utf-8")) <= 127
+    assert truncated != full
+
+    harness = FetchHarness(
+        listing=[_entry("message1", body=truncated, minutes_ago=30)],
+        bodies={"message1": full},
+    )
+    harness.coordinator.request("MAP connected")
+    harness.fire()
+    # Job 1: collect + list_inbox; Job 2: fetch_body(message1); Job 3: store.
+    assert len(harness.worker.jobs) == 1
+    harness.worker.run_next()
+    assert len(harness.worker.jobs) == 1
+    assert harness.writes == []
+    harness.worker.run_next()
+    assert harness.fetched_handles == ["message1"]
+    assert len(harness.worker.jobs) == 1
+    harness.worker.run_next()
+    [(payloads, _handles)] = harness.writes
+    assert [payload["body"] for payload in payloads] == [full]
+
+    # On a later reconnect, the phone lists the same 127-byte Subject again:
+    # it matches the stored full body, so nothing is re-fetched or duplicated.
+    harness.stored = list(payloads)
+    harness.fetched_handles.clear()
+    harness.writes.clear()
+    harness.coordinator.request("MAP connected")
+    harness.fire()
+    while harness.worker.jobs:
+        harness.worker.run_next()
+    assert harness.fetched_handles == []
+    assert harness.writes == []
+
+
+def test_backfill_fetches_only_missing_messages_not_already_stored_ones():
+    harness = FetchHarness(
+        listing=[
+            _entry("message1", body="already here", minutes_ago=20),
+            _entry("message2", body="missed one", minutes_ago=10),
+        ],
+        stored=[_stored("old1", body="already here", minutes_ago=20)],
+        bodies={"message2": "missed one\nwith a second line"},
+    )
+    harness.coordinator.request("MAP connected")
+    harness.fire()
+    while harness.worker.jobs:
+        harness.worker.run_next()
+    assert harness.fetched_handles == ["message2"]
+    [(payloads, _handles)] = harness.writes
+    assert [payload["body"] for payload in payloads] == ["missed one\nwith a second line"]
+
+
+def test_backfill_prioritizes_truncated_subjects_and_respects_fetch_budget():
+    short_old = "short old"
+    long_old = "a" * 127
+    short_new = "short new"
+    long_new = "b" * 127
+    harness = FetchHarness(
+        listing=[
+            _entry("m1", body=short_old, minutes_ago=40),
+            _entry("m2", body=long_old, minutes_ago=30),
+            _entry("m3", body=short_new, minutes_ago=20),
+            _entry("m4", body=long_new, minutes_ago=10),
+        ],
+        bodies={
+            "m1": "full m1",
+            "m2": "full m2 " + "a" * 200,
+            "m3": "full m3",
+            "m4": "full m4 " + "b" * 200,
+        },
+        # Budget is 45 s; two fetches advance clock to 50 s and stop before short ones.
+        clock_step=25.0,
+    )
+    harness.coordinator.request("MAP connected")
+    harness.fire()
+    while harness.worker.jobs:
+        harness.worker.run_next()
+    # Likely-truncated entries fetched first, newest first; short ones kept listing Subject.
+    assert harness.fetched_handles == ["m4", "m2"]
+    [(payloads, _handles)] = harness.writes
+    # Stored in chronological (oldest-first) order.
+    assert [payload["handle"] for payload in payloads] == ["m1", "m2", "m3", "m4"]
+    assert [payload["body"] for payload in payloads] == [
+        short_old,
+        "full m2 " + "a" * 200,
+        short_new,
+        "full m4 " + "b" * 200,
+    ]
+
+
+def test_backfill_falls_back_to_listing_body_on_fetch_error_or_empty_result(caplog):
+    harness = FetchHarness(
+        listing=[
+            _entry("m1", body="listing one", minutes_ago=30),
+            _entry("m2", body="listing two", minutes_ago=20),
+            _entry("m3", body="listing three", minutes_ago=10),
+        ],
+        bodies={
+            "m1": RuntimeError(f"{ALICE} secret failure"),
+            "m2": "   ",
+            "m3": "full three",
+        },
+    )
+    harness.coordinator.request("MAP connected")
+    harness.fire()
+    with caplog.at_level(logging.DEBUG, logger="blueferry.message_backfill"):
+        while harness.worker.jobs:
+            harness.worker.run_next()
+    [(payloads, _handles)] = harness.writes
+    assert [payload["body"] for payload in payloads] == [
+        "listing one",
+        "listing two",
+        "full three",
+    ]
+    assert "RuntimeError" in caplog.text
+    assert "1 full, 2 listing-only" in caplog.text
+    assert ALICE not in caplog.text and "secret" not in caplog.text
+
+
+def test_backfill_skips_fetch_and_store_for_live_copy_arriving_mid_fetch():
+    harness = FetchHarness(
+        listing=[
+            _entry("m1", body="a" * 127, minutes_ago=2),
+            _entry("m2", body="b" * 127, minutes_ago=1),
+        ],
+        bodies={"m1": "full m1", "m2": "full m2"},
+    )
+    harness.coordinator.request("MAP connected")
+    harness.fire()
+    harness.worker.run_next()  # listing; queues fetch for m2 (newest)
+    # Live copy of m1 arrives while m2's fetch is in flight.
+    live = SmsEvent(
+        kind="sms_received", handle="m1", sender_address=ALICE,
+        sender_phone_norm="15551230001", contact_name="Alice", body="full m1",
+        timestamp=None, is_read=False, seen_at=NOW,
+    )
+    assert harness.coordinator.live_message(live) is True
+    while harness.worker.jobs:
+        harness.worker.run_next()
+    assert harness.fetched_handles == ["m2"]
+    [(payloads, _handles)] = harness.writes
+    assert [payload["handle"] for payload in payloads] == ["m2"]
+
+
+def test_backfill_stops_fetching_when_stopped_or_session_changes_mid_fetch():
+    harness = FetchHarness(
+        listing=[
+            _entry("m1", body="a" * 127, minutes_ago=2),
+            _entry("m2", body="b" * 127, minutes_ago=1),
+        ],
+        bodies={"m1": "full m1", "m2": "full m2"},
+    )
+    harness.coordinator.request("MAP connected")
+    harness.fire()
+    harness.worker.run_next()  # listing; queues fetch for m2
+    harness.coordinator.stop()
+    harness.worker.run_next()  # stale fetch completes after stop
+    assert harness.worker.jobs == []
+    assert harness.writes == []
+
+
+def test_multibyte_127_byte_subject_and_trailing_replacement_char_deduplicate():
+    # 40 four-byte emojis; 127-byte UTF-8 truncation keeps 31 chars (< 32 chars).
+    full = "\U0001f600" * 40
+    truncated = "\U0001f600" * 31
+    assert len(truncated) < backfill.MIN_PREFIX_CHARS
+    assert len(truncated.encode("utf-8")) == 124
+    listed = _listed(_entry("m1", body=truncated + "\ufffd"))
+    plan = backfill.plan_backfill(
+        listed, [_stored("m5", body=full)], since=NOW - timedelta(hours=3),
+    )
+    assert plan.missing == ()
+
+
+def test_daemon_wires_full_body_fetch_into_backfill(make_daemon):
+    instance = make_daemon()
+    assert instance.backfill._fetch_body is map_query.fetch_message_body

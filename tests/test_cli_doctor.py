@@ -651,3 +651,57 @@ def test_doctor_reports_sdp_separately_from_the_adapter_uuid(monkeypatch, caplog
     assert cli._doctor_mns(logging.getLogger("doctor")) is healthy
     assert state in caplog.text
     assert ("RFCOMM channel 17" in caplog.text) == (state == "verified")
+
+
+@pytest.mark.parametrize(("version", "affected"), [
+    ("5.72", True),
+    ("5.82", True),
+    ("5.83", True),
+    ("5.84", False),
+    ("5.87", False),
+    ("5.88", False),
+    ("", False),
+    ("unknown", False),
+])
+def test_bluez_obex_mtu_swapped_version_boundary(version: str, affected: bool) -> None:
+    from blueferry import bluetooth_capabilities
+
+    assert bluetooth_capabilities.bluez_obex_mtu_swapped(version) is affected
+
+
+@pytest.mark.parametrize(("version", "warns"), [
+    ("5.72", True),
+    ("5.83", True),
+    ("5.84", False),
+    ("5.88", False),
+])
+def test_doctor_warns_on_bluez_before_5_84_obex_mtu_bug(
+    monkeypatch, caplog, version: str, warns: bool,
+) -> None:
+    import subprocess
+
+    _matching_cod(monkeypatch)
+
+    def fake_run(argv, **_kwargs):
+        if argv == ["bluetoothctl", "--version"]:
+            return subprocess.CompletedProcess(argv, 0, f"bluetoothctl: {version}\n", "")
+        from blueferry.errors import CommandError
+
+        raise CommandError(tuple(argv), "unavailable in test")
+
+    monkeypatch.setattr(commands, "run_command", fake_run)
+    caplog.set_level("INFO", logger="doctor")
+
+    result = CliRunner().invoke(cli.app, ["doctor"])
+
+    assert result.exit_code == 0
+    if warns:
+        assert "Checks completed with warnings." in result.output
+        assert f"BlueZ {version}" in caplog.text
+        assert "5.84" in caplog.text
+        assert "Message too long" in caplog.text
+        assert "#long-messages-fail-to-send" in caplog.text
+    else:
+        assert "All checks passed." in result.output
+        assert f"BlueZ version: {version}  OK" in caplog.text
+        assert "Message too long" not in caplog.text
