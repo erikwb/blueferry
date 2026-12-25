@@ -1530,7 +1530,7 @@ ShellRoot {
                 onAccepted: {
                   if (threadList.count === 0) return
                   root.pendingMessageHandle = ""
-                  root.selectedThreadKey = threadList.model[0].key
+                  root.selectedThreadKey = threadList.rows[0].key
                   composer.forceActiveFocus()
                 }
                 FerryButton {
@@ -1555,29 +1555,35 @@ ShellRoot {
                 Layout.fillHeight: true
                 clip: true
                 spacing: theme.scaled(5)
-                model: conversationLogic.filterThreads(root.threads, threadSearch.text)
+                // Replacing an array model resets ListView to the first row
+                // even when a refresh only clears the selected unread badge.
+                readonly property var rows: conversationLogic.filterThreads(root.threads, threadSearch.text)
+                model: rows.length
                 activeFocusOnTab: true
                 Component.onCompleted: forceActiveFocus()
                 // Selection is keyed so a refresh/reorder cannot open another
                 // conversation just because ListView resets its current index.
-                currentIndex: threadList.model.findIndex(thread => thread.key === root.selectedThreadKey)
+                currentIndex: threadList.rows.findIndex(thread => thread.key === root.selectedThreadKey)
                 keyNavigationEnabled: false
                 Keys.onUpPressed: moveSelection(-1)
                 Keys.onDownPressed: moveSelection(1)
 
                 function moveSelection(step) {
-                  if (threadList.model.length === 0) return
-                  const selected = threadList.model.findIndex(thread => thread.key === root.selectedThreadKey)
-                  const next = selected < 0 ? (step > 0 ? 0 : threadList.model.length - 1)
-                    : Math.max(0, Math.min(threadList.model.length - 1, selected + step))
+                  if (threadList.rows.length === 0) return
+                  const selected = threadList.rows.findIndex(thread => thread.key === root.selectedThreadKey)
+                  const next = selected < 0 ? (step > 0 ? 0 : threadList.rows.length - 1)
+                    : Math.max(0, Math.min(threadList.rows.length - 1, selected + step))
                   root.pendingMessageHandle = ""
-                  root.selectedThreadKey = threadList.model[next].key
+                  root.selectedThreadKey = threadList.rows[next].key
                   positionViewAtIndex(next, ListView.Contain)
                 }
 
                 delegate: ItemDelegate {
                   id: threadDelegate
-                  required property var modelData
+                  required property int index
+                  // Filtered-out delegates can briefly outlive their rows.
+                  readonly property var modelData: threadList.rows[index]
+                    || {key: "", name: "", messages: []}
                   width: threadList.width
                   implicitHeight: Math.max(theme.scaled(60), threadContent.implicitHeight + theme.scaled(14))
                   highlighted: modelData.key === root.selectedThreadKey
@@ -1831,29 +1837,32 @@ ShellRoot {
                   ? conversationPane.thread.key : ""
 
                 function scrollToBottom() {
-                  // ListView estimates contentHeight while incubating delegates.
-                  // Settle the inset after layout to avoid a binding loop.
-                  topMargin = Math.max(0, height - contentHeight)
-                  if (stickToBottom && count > 0) positionViewAtEnd()
+                  if (stickToBottom && count > 0) positionViewAtBeginning()
                 }
 
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 clip: true
                 spacing: theme.scaled(8)
-                model: conversationPane.thread ? conversationPane.thread.messages : []
+                // Start layout at the newest bubble, even before ListView knows
+                // the heights of earlier rows. Keep the backend order intact.
+                verticalLayoutDirection: ListView.BottomToTop
+                readonly property var messages: conversationPane.thread
+                  ? conversationPane.thread.messages : []
+                model: messages.length
                 onThreadKeyChanged: {
                   stickToBottom = true
-                  Qt.callLater(scrollToBottom)
+                  scrollToBottom()
                 }
-                onCountChanged: Qt.callLater(scrollToBottom)
-                onContentHeightChanged: Qt.callLater(scrollToBottom)
-                onHeightChanged: Qt.callLater(scrollToBottom)
+                onCountChanged: scrollToBottom()
                 onMovementStarted: stickToBottom = false
                 onMovementEnded: stickToBottom = atYEnd
                 delegate: Item {
                   id: messageRow
-                  required property var modelData
+                  required property int index
+                  // A shorter snapshot can arrive before old rows are removed.
+                  readonly property var modelData: messageList.messages[
+                    messageList.messages.length - 1 - index] || {body: "", outgoing: false}
                   width: messageList.width
                   height: dayLabel.height + bubble.height
 

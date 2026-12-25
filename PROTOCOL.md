@@ -160,7 +160,47 @@ same defaults;
 `--no-explicit-pairing` selects Connect-first instead. This does not change the
 ANCS compatibility mode or require explicit pairing on other Realtek adapters.
 
-Both modes activate obexd's local Message Notification Server before pairing.
+Both modes activate obexd before pairing (`obex_activated`). BlueFerry then
+waits up to three seconds for the local Message Notification Server UUID
+(0x1133) in Adapter1.UUIDs. The report records `obex_mns_ready`,
+`obex_mns_missing` or `obex_mns_unknown`. This check is advisory. Only the
+phone's return connection to obexd establishes `mns_connected`. Setup checks
+that connection alongside MAP and PBAP without waiting for a message or a
+contact download. In compatibility mode the pairing report allows up to
+two seconds for the return connection after MAP and PBAP open. This
+observation window is independent of the daemon's recovery timers.
+
+When BlueZ exposes its local SDP socket, pairing and `blueferry doctor` also
+issue a read-only ServiceSearchAttribute request for MNS (0x1133) over
+`/var/run/sdp`. The pairing report's `mns_sdp` field records the result.
+The check follows the [BlueZ MNS record](https://github.com/bluez/bluez/blob/master/src/profile.c).
+A verified record contains the MNS class, L2CAP → RFCOMM → OBEX descriptors,
+a usable RFCOMM channel and a MAP (0x1134) profile version. The report
+includes the GOEP L2CAP PSM and supported feature mask when present.
+This database is host-wide. Only the adapter UUID check is specific to
+the selected controller. Neither check establishes what the phone saw.
+
+The SDP read has a 500 ms deadline and a 2 KiB response limit.
+[BlueZ's SDP server](https://github.com/bluez/bluez/blob/master/src/sdpd-server.c)
+may omit the compatibility socket or restrict access. Those cases leave the
+record unverified and do not block pairing. BlueFerry never changes the
+Bluetooth service configuration to enable this check.
+
+The pairing helper reads a bounded startup trace from the restarted daemon
+through GetStatus. It records MAP and PBAP opens and results, profile
+retries, MNS connections and losses, ANCS characteristic discovery,
+subscription attempts, and authorization probe writes, responses, failures
+and retries. The worker and GLib loop timestamp events at their source.
+The helper merges overlapping snapshots by monotonic timestamp and saves
+elapsed seconds in the pairing timeline. An ANCS write acknowledgement is
+separate from a matching response. A refusal alone cannot distinguish an
+open iOS prompt from a declined one.
+
+The daemon exposes up to 128 entries for the first two minutes after
+startup and marks overflow with `pairing_trace_truncated`. Entries use
+fixed event names only. The saved timeline ends when the helper stops
+observing the daemon. Older daemons retain the poll-based milestones.
+
 BlueFerry no longer restricts the adapter's audio roles: removing the A2DP
 sink made `Device1.Connect()` fail before authentication with
 `br-connection-unknown` on BlueZ 5.87. Old BlueFerry WirePlumber fragments
@@ -208,11 +248,17 @@ only that the GATT subscriptions exist. It does not prove that iOS authorized
 notification contents. During setup BlueFerry therefore sends a minimal
 Control Point request for the Messages app's display name and reports ANCS
 ready only after the corresponding Data Source response arrives. This probe
-contains no notification identifier or notification content. A rejected or
+contains no notification identifier or notification content. While the
+prompt is open, iOS can return the same error as when access is denied.
+Keep the phone unlocked in Settings and allow system notifications, or
+check Share System Notifications if access was declined. A rejected or
 interrupted probe is retried while MAP/PBAP remains available. The same
 applies after access was granted: an explicit `NotAuthorized`/`NotPermitted`
 rejection, as when notification sharing is turned off on the iPhone, ends
 ANCS readiness and resumes the probe retry without resetting LE.
+When access was verified before, a lost LE link shows notification
+reconnection progress. If the subscription returns and authorization is
+still missing, the client points to Share System Notifications.
 
 Without the relevant permission, MAP or PBAP can be visible at the SDP level
 but reject an OBEX connection with `Forbidden`/`0x43`; that state resolves
@@ -273,6 +319,20 @@ the `PeriodBegin` filter, the order in which it returns entries when
 `MaxCount` truncates the listing, how long the listing's `Subject` may be
 before iOS shortens it, and whether MAP handles stay stable across sessions.
 The backfill filters by time itself and does not rely on stable handles.
+
+Later observations on 2026-12-21 (BlueZ capture of the MAP responses) show
+that this is not dependable. In several runs, with the daemon stopped or
+Bluetooth off while a reply arrived, the iPhone returned an empty inbox
+listing after MAP reconnected. A message delivered during a MAP session was
+listed, still `read="no"`, on that session and absent from the next one. In
+another run the same day the listing returned ten messages, including one
+from the gap; what decides this is unknown. Absence from a listing is
+therefore no proof that a message was read.
+
+After the same Bluetooth gap, ANCS re-announced the Notification Center
+with the PreExisting flag, including Social notifications. BlueFerry reads
+those that belong to Messages (sender title, text and date) and stores the
+ones history lacks.
 
 The backfill passes BlueZ's `MaxCount` and `PeriodBegin` filter keys (listed
 above); `PeriodBegin` is a string in BlueZ's `YYYYMMDDTHHMMSS` format, which
@@ -514,7 +574,10 @@ stops the daemon's connection attempts.
   or unfinished session. Route session, message, and transfer calls through
   the corresponding owner. Do not infer ownership from `Session1.Target`
   (which is a UUID), restart obexd, or use its crash-prone `RemoveSession` path.
-- On `Forbidden`, retry once with a fresh owner for that profile.
+- Try each missing profile once per cycle. Even after a MAP `Forbidden`,
+  give PBAP its first attempt before retrying MAP with a fresh owner on
+  the next cycle. The pairing report records the first observed failure
+  per profile and category, such as `map_open_forbidden` or `pbap_open_failed`.
 - Treat disappearance of a session object or the `org.bluez.obex` bus owner as
   connection loss. Poll MAP/PBAP every 5 seconds until the first successful
   connection, then every 15 seconds for later reconnects. Preserve an iPhone
@@ -622,6 +685,14 @@ write keeps solicitation on. A previously authorized Control Point failure or
 timeout escalates to one serialized `Bearer.LE1.Disconnect`; MAP/PBAP stay
 available and LE rebuilds behind the profile-ordering gate.
 
+BlueZ rewrites a retained CCC by itself after LE returns, and the iPhone then
+replays its notifications whether BlueFerry is ready or not. Measured on
+2026-12-21 (BlueZ 5.88, iOS 27): the replay began 2.2 to 2.7 s after LE
+returned, and the two-second settle delay ended after 1.8 to 2.7 s. BlueFerry
+therefore keeps watching the Notification Source after an LE drop, holds what
+the new link delivers, and handles it once subscribed. Values that arrive while
+LE is down are dropped.
+
 `Notifying=true` does not prove that iOS has the CCC on the current link.
 Observed with btmon on 2026-10-15 (Intel AX200, BlueZ 5.87, iOS 27, LE drop
 forced with `Bearer.LE1.Disconnect`): while LE was down, bluetoothd restored
@@ -713,9 +784,10 @@ through. That record is cleared when the UID session ends, because a reused
 UID with the same text is then a new notification. Recovery can also
 re-deliver the Notification Center without the PreExisting flag, under new
 UIDs (observed after an LE reconnect on 2026-12-02). During the five minutes
-after a UID session ends, BlueFerry treats matching app and text
-as a replay if delivered more than five minutes before reset.
-A genuine repeat can also match. The in-memory record holds at most 10,000
+after a UID session ends, BlueFerry treats an event as a replay if its app,
+text and iPhone time (the Date attribute) were already delivered. Matching app
+and text alone count if delivered more than five minutes before reset; a
+genuine repeat can match that too. The in-memory record holds at most 10,000
 fingerprints for up to seven days. Restarting the daemon clears it.
 
 Apple Messages also appears through ANCS. BlueFerry retains that copy for group

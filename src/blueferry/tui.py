@@ -52,6 +52,7 @@ from blueferry.conversation_state import (
     ReplyDisposition,
     ReplyDrafts,
     fetch_conversation_snapshot,
+    read_status_updates,
     thread_preview,
 )
 from blueferry.doctor_report import DoctorReport
@@ -466,24 +467,15 @@ class ConversationItem(ListItem):
     def __init__(self, thread: Thread) -> None:
         self.thread_key = thread.key
         preview = _one_line(thread_preview(thread))
-        unread = thread.unread_count
-        self.detail = f"{unread} unread" if unread else ("Group" if thread.is_group else "")
-        self.detail_label = Static(classes="thread-detail unread" if unread else "thread-detail")
-        self.set_draft(False)
+        self.detail_label = Static(classes="thread-detail")
+        self.title_label = Static(classes="thread-name")
+        self.update_read_status(thread, False)
         avatar = Static(Text(_initials(thread.name), justify="center"), classes="avatar")
-        star = "★ " if thread.starred else ""
-        title = Static(
-            Text(
-                star + _one_line(thread.name),
-                style="bold" if unread or thread.starred else "",
-            ),
-            classes="thread-name",
-        )
         timestamp = Static(
             Text(inbox_timestamp(thread.last_ts), justify="right"),
             classes="thread-time",
         )
-        heading = Horizontal(title, timestamp, classes="thread-heading")
+        heading = Horizontal(self.title_label, timestamp, classes="thread-heading")
         copy = Vertical(
             heading,
             Static(Text(preview), classes="thread-preview"),
@@ -491,6 +483,16 @@ class ConversationItem(ListItem):
             classes="thread-copy",
         )
         super().__init__(Horizontal(avatar, copy), classes="conversation-item")
+
+    def update_read_status(self, thread: Thread, saved: bool) -> None:
+        unread = thread.unread_count
+        self.detail = f"{unread} unread" if unread else ("Group" if thread.is_group else "")
+        self.detail_label.set_class(bool(unread), "unread")
+        self.set_draft(saved)
+        star = "★ " if thread.starred else ""
+        self.title_label.update(Text(
+            star + _one_line(thread.name), style="bold" if unread or thread.starred else "",
+        ))
 
     def set_draft(self, saved: bool) -> None:
         detail = Text(self.detail)
@@ -1381,7 +1383,20 @@ class BlueFerryApp(App[None]):
             self.query_one("#workspace").add_class("chat-open")
         threads_changed = tuple(self.state.threads) != previous_threads
         selection_changed = self.state.selected_key != previous_selection
-        if threads_changed or selection_changed:
+        updates = (
+            read_status_updates(previous_threads, self.state.threads) if threads_changed else None
+        )
+        if updates is not None and not selection_changed:
+            for thread in updates.values():
+                item = self._thread_items.get(thread.key)
+                if item is not None:
+                    item.update_read_status(thread, self._drafts.has(thread.key))
+            if self.state.selected is not None:
+                unread = self.state.selected.unread_count
+                badge = self.query_one("#conversation-badge", Static)
+                badge.display = bool(unread)
+                badge.update(Text(f"{unread} unread"))
+        elif threads_changed or selection_changed:
             await self._populate_threads()
             await self._render_conversation()
         if self.state.status != previous_status:
@@ -1568,7 +1583,9 @@ class BlueFerryApp(App[None]):
         if not self.is_running:
             return
         status = self.state.status
-        if status.map:
+        if status.map and status.extra.get("mns_connected") is False:
+            summary, summary_class = "Ready to send  ·  Waiting for incoming messages", "warn"
+        elif status.map:
             summary, summary_class = "iPhone connected", "ok"
         elif status.initializing:
             summary, summary_class = "Connecting to iPhone…", "warn"
@@ -1662,6 +1679,7 @@ class BlueFerryApp(App[None]):
             limited = self.state.status.ancs_limited_controller
             notice.update(Text(_one_line(
                 ancs_unavailable_detail(
+                    status=values,
                     limited=limited,
                     vendor=self.state.status.controller_vendor,
                 )

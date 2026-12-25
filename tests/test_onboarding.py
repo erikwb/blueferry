@@ -19,9 +19,9 @@ COMPATIBLE = {
 
 
 def test_ancs_copy_is_a_success_when_the_adapter_cannot_pair_notifications() -> None:
-    repair = ancs_unavailable_detail()
+    repair = ancs_unavailable_detail(status={"bluez_unresponsive": True})
     expected = ancs_unavailable_detail(limited=True, vendor="Realtek")
-    assert "ANCS remains unavailable" in repair
+    assert "Bluetooth is unresponsive" in repair
     assert "sudo systemctl restart bluetooth.service" in repair
     assert "This Realtek adapter does not support iPhone system notifications" in expected
     assert "sudo systemctl restart" not in expected
@@ -171,7 +171,7 @@ def test_typed_backend_status_is_accepted_by_native_clients() -> None:
     )
 
 
-def test_connected_profiles_still_request_unverified_iphone_steps() -> None:
+def test_live_profiles_need_no_first_incoming_sms() -> None:
     assert (
         derive_stage(
             setup_loaded=True,
@@ -185,7 +185,7 @@ def test_connected_profiles_still_request_unverified_iphone_steps() -> None:
                 "verified_iphone_setup": ["contacts", "notification-access"],
             },
         )
-        is OnboardingStage.IPHONE_SETTINGS
+        is OnboardingStage.READY
     )
 
 
@@ -226,6 +226,17 @@ def test_onboarding_state_reports_only_transitions_into_ready() -> None:
     assert first.became_ready is True
     assert second.became_ready is False
 
+    dropped = BackendStatus(
+        daemon=True, map=True, pbap=True, verified_iphone_setup=status.verified_iphone_setup,
+        extra={"le": False, "mns_connected": True},
+    )
+    args = dict(setup_loaded=True, compatibility=COMPATIBLE, configuration=configuration)
+    transition = state.update(**args, status=dropped)
+    assert transition.current is OnboardingStage.RECONNECTING_NOTIFICATIONS
+    assert not transition.became_ready
+    assert "Reconnecting iPhone notifications" in ancs_unavailable_detail(status=dropped.to_dict())
+    assert not state.update(**args, status=status).became_ready
+
 
 def test_saved_ancs_opt_out_derives_ready_without_notifications() -> None:
     state = OnboardingState()
@@ -264,3 +275,48 @@ def test_le_switched_off_asks_to_turn_it_on_before_activation() -> None:
     assert derive_stage(
         setup_loaded=True, configured=False, compatibility=le_on, status={},
     ) is OnboardingStage.SELECT_DEVICE
+
+
+def test_previous_notification_access_does_not_mask_current_loss() -> None:
+    status = {
+        "daemon": True, "map": True, "pbap": True, "ancs": False,
+        "ancs_subscribed": True, "ancs_authorized": False,
+        "verified_iphone_setup": ["message-notifications", "contacts", "notification-access"],
+    }
+    assert derive_stage(
+        setup_loaded=True, configured=True, compatibility=COMPATIBLE, status=status,
+    ) is OnboardingStage.RECONNECTING_NOTIFICATIONS
+    hint = ancs_unavailable_detail(status=status)
+    assert "Share System Notifications" in hint
+    assert "working before" in hint
+    assert "restart" not in hint
+
+
+def test_ancs_guidance_distinguishes_transport_discovery_and_consent() -> None:
+    assert "Bluetooth LE" in ancs_unavailable_detail(status={"le": False})
+    assert "notification service" in ancs_unavailable_detail(status={"le": True})
+    pending = ancs_unavailable_detail(status={"ancs_subscribed": True, "ancs_authorized": False})
+    assert "tap Allow" in pending and "Share System Notifications" in pending
+    assert "restart" not in pending
+    assert "doctor" in ancs_unavailable_detail(status={"le_bond_suspect": True})
+    assert "restart" in ancs_unavailable_detail(status={"bluez_unresponsive": True})
+
+
+def test_fresh_sessions_do_not_require_incoming_sms_or_cached_contacts() -> None:
+    status = {"daemon": True, "map": True, "pbap": True, "ancs": True}
+    assert derive_stage(
+        setup_loaded=True, configured=True, compatibility=COMPATIBLE, status=status,
+    ) is OnboardingStage.READY
+    status["ancs"] = False
+    assert derive_stage(
+        setup_loaded=True, configured=True,
+        compatibility={"notifications_supported": False}, status=status,
+    ) is OnboardingStage.READY_WITHOUT_ANCS
+
+
+def test_map_sending_alone_does_not_verify_incoming_delivery() -> None:
+    base = dict(setup_loaded=True, configured=True, compatibility=COMPATIBLE)
+    status = {"daemon": True, "map": True, "pbap": True, "ancs": True, "mns_connected": False}
+    assert derive_stage(**base, status=status) is OnboardingStage.IPHONE_SETTINGS
+    status["mns_connected"] = True
+    assert derive_stage(**base, status=status) is OnboardingStage.READY

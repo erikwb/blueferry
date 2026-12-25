@@ -14,7 +14,7 @@ from typing import Any, Protocol
 from gi.repository import GLib
 
 from blueferry.connectivity import Connectivity, is_map_connection_refused
-from blueferry.obex.sessions import ObexSession, SessionError
+from blueferry.obex.sessions import ObexSession, is_forbidden
 
 log = logging.getLogger(__name__)
 
@@ -56,6 +56,7 @@ class ProfileSupervisor:
         worker: ProfileWorker,
         connectivity: Connectivity,
         *,
+        trace: Callable[[str], None] = lambda _event: None,
         on_ready: Callable[[], None],
         on_lost: Callable[[str], None],
         on_status: Callable[[], None],
@@ -66,6 +67,7 @@ class ProfileSupervisor:
         schedule: Schedule = GLib.timeout_add_seconds,
         cancel: Cancel = GLib.source_remove,
     ) -> None:
+        self._trace = trace
         self.sessions = sessions
         self.worker = worker
         self.connectivity = connectivity
@@ -260,12 +262,9 @@ class ProfileSupervisor:
             )
             self._consumers_active = True
             self._on_partial_ready()
-        authorization_required = isinstance(error, SessionError) and (
-            "Forbidden" in message or "0x43" in message
-        )
+        authorization_required = is_forbidden(error)
         if authorization_required:
-            log.warning("  → Check Show Message Notifications and Sync Contacts")
-            log.warning("    under the iPhone's Bluetooth entry for this computer.")
+            log.warning("iPhone permission may still be pending for the refused profile")
         map_connection_refused = is_map_connection_refused(error)
         if map_connection_refused:
             log.warning(
@@ -313,6 +312,7 @@ class ProfileSupervisor:
     def _schedule_retry(self, delay: int) -> None:
         if self._stopping or self._retry_id is not None:
             return
+        self._trace("profiles_retry_scheduled")
         self._retry_id = self._schedule(delay, self._retry)
         log.warning("daemon stays available; retrying profiles in %ds", delay)
 
@@ -325,6 +325,7 @@ class ProfileSupervisor:
     def _retry(self) -> bool:
         self._retry_id = None
         if not self._stopping:
+            self._trace("profiles_retry")
             log.info("retrying MAP/PBAP session open ...")
             self.open()
         return False

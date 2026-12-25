@@ -222,6 +222,32 @@ def test_repeated_content_moments_after_session_reset_is_delivered(monkeypatch):
     assert sink.events == [first, second]
 
 
+def test_replay_moments_after_delivery_is_known_by_its_time(monkeypatch):
+    # The iPhone announces a notification younger than 30 seconds as new again
+    # when LE drops and returns. Its time tells it from a new one.
+    clock = [1000.0]
+    monkeypatch.setattr(event_dispatcher.time, "monotonic", lambda: clock[0])
+    dispatcher = EventDispatcher(object(), defer_mark_read=lambda _path: None)
+    sink = _Sink()
+    dispatcher.sinks = [sink]
+
+    def announce(uid, date):
+        event = _event("Lunch?")
+        event.notification_id, event.date = uid, date
+        dispatcher.ancs(event)
+        return event
+
+    first = announce(1, "20261222T093000")
+    second = announce(2, "20261222T093004")
+    clock[0] += 5
+    dispatcher.ancs_session_reset()
+    announce(1, "20261222T093000")
+    announce(2, "20261222T093004")
+    repeated = announce(3, "20261222T093009")
+
+    assert sink.events == [first, second, repeated]
+
+
 def test_replay_window_expires(monkeypatch):
     clock = [1000.0]
     monkeypatch.setattr(event_dispatcher.time, "monotonic", lambda: clock[0])

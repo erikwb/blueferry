@@ -21,6 +21,7 @@ class _Harness:
         self.timers: dict[int, tuple[int, object]] = {}
         self.missing: list[str] = []
         self.present: list[bool] = []
+        self.losses: list[bool] = []
         ids = itertools.count(1)
 
         def subscribe(handler, *, signal_name, **_kwargs):
@@ -46,6 +47,7 @@ class _Harness:
             PHONE.lower(),
             on_missing=self.missing.append,
             on_present=lambda: self.present.append(True),
+            on_lost=lambda: self.losses.append(self.watch.connected),
             schedule=schedule,
             cancel=lambda timer: self.timers.pop(timer, None),
         )
@@ -113,6 +115,8 @@ def test_losing_mns_is_reported_after_the_loss_grace(monkeypatch):
 
     harness.removed(MNS_PATH)
 
+    assert harness.losses == [False]
+    assert not harness.missing
     assert harness.delays() == [mns_watch.LOSS_GRACE_SECONDS]
     harness.fire()
     assert harness.missing == ["the iPhone closed MAP notifications"]

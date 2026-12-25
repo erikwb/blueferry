@@ -11,6 +11,7 @@ from typing import Any
 from blueferry import quirks_report
 from blueferry.ancs.constants import ANCS_CHAR_UUIDS, ANCS_SERVICE_UUID
 from blueferry.bluetooth_devices import PairedDevice
+from blueferry.pairing_trace import merge_trace
 from blueferry.pairing_types import PairingAttempt, PairingTransports
 
 BLUEZ_SNAPSHOT_TIMEOUT_SECONDS = 5.0
@@ -225,6 +226,7 @@ def remember_daemon_status(attempt: PairingAttempt | None, status: object) -> No
     extra = getattr(status, "extra", {}) or {}
     if not isinstance(extra, dict):
         extra = {}
+    merge_trace(attempt, extra.get("pairing_trace"))
     subscribed = bool(extra.get("ancs_subscribed"))
     authorized = bool(extra.get("ancs_authorized"))
     last_le_error = str(extra.get("last_le_error") or "")[:256]
@@ -244,6 +246,8 @@ def remember_daemon_status(attempt: PairingAttempt | None, status: object) -> No
         "bredr": extra.get("bredr"),
         "le": extra.get("le"),
     }
+    if isinstance(extra.get("mns_connected"), bool):
+        daemon["mns_connected"] = extra["mns_connected"]
     le_bond = le_bond_findings(extra)
     if le_bond["le_bond_suspect"] or le_bond["le_flap_count"]:
         daemon.update(le_bond)
@@ -267,6 +271,18 @@ def remember_daemon_status(attempt: PairingAttempt | None, status: object) -> No
         for item in attempt.get("timeline", ())
         if isinstance(item, dict)
     }
+    # Older daemons expose only the last failure per profile. With a trace
+    # we already have each result, including the more specific MAP refusal.
+    failures = extra.get("obex_open_failures")
+    if isinstance(failures, dict) and not extra.get("pairing_trace"):
+        for profile in ("map", "pbap"):
+            category = failures.get(profile)
+            if category in ("forbidden", "failed"):
+                event = f"{profile}_open_{category}"
+                if event not in seen:
+                    quirks_report.mark(attempt, event)
+    if daemon.get("mns_connected") and "mns_connected" not in seen:
+        quirks_report.mark(attempt, "mns_connected")
     if subscribed and "ancs_subscribed" not in seen:
         quirks_report.mark(attempt, "ancs_subscribed")
     if authorized and "ancs_authorized" not in seen:
@@ -338,6 +354,8 @@ def pairing_outcome(
     }
     daemon = attempt.get("daemon")
     if isinstance(daemon, dict):
+        if "mns_connected" in daemon:
+            outcome["mns_connected"] = daemon["mns_connected"]
         if "ancs_subscribed" in daemon:
             outcome["ancs_subscribed"] = daemon["ancs_subscribed"]
         if "ancs_authorized" in daemon:

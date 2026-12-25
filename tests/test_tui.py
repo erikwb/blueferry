@@ -675,13 +675,33 @@ def test_textual_explains_a_suspect_le_bond(monkeypatch) -> None:
     _run_headless(scenario())
 
 
-def test_textual_warns_about_bluez_restart_when_only_ancs_is_missing(
+def test_textual_shows_when_only_outbound_messages_are_connected() -> None:
+    class SendOnlyBackend(_Backend):
+        @staticmethod
+        def status() -> BackendStatus:
+            return BackendStatus(
+                daemon=True, map=True, pbap=True, ancs=True, extra={"mns_connected": False},
+            )
+
+    async def scenario() -> None:
+        app = BlueFerryApp(TuiState(SendOnlyBackend()), monitor_factory=lambda: None)
+        async with app.run_test(size=(120, 36)) as pilot:
+            summary = await _wait_for_static_text_containing(
+                app, pilot, "#connection-summary", "Waiting for incoming messages",
+            )
+            assert summary.has_class("warn")
+
+    _run_headless(scenario())
+
+
+def test_textual_waits_for_access_when_subscribed(
     monkeypatch,
 ) -> None:
     class MissingAncsBackend(_Backend):
         @staticmethod
         def status() -> BackendStatus:
-            return BackendStatus(daemon=True, map=True, pbap=True, ancs=False)
+            return BackendStatus(daemon=True, map=True, pbap=True, ancs=False,
+                                 extra={"ancs_subscribed": True})
 
     async def scenario() -> None:
         app = BlueFerryApp(TuiState(MissingAncsBackend()), monitor_factory=lambda: None)
@@ -691,9 +711,10 @@ def test_textual_warns_about_bluez_restart_when_only_ancs_is_missing(
                 app,
                 pilot,
                 "#notice-bar",
-                "sudo systemctl restart bluetooth.service",
+                "Waiting for notification access",
             )
             assert notice.has_class("warn")
+            assert "restart" not in notice.render().plain
             for _attempt in range(30):
                 if notice.region.height >= 3:
                     break
@@ -1435,5 +1456,30 @@ def test_textual_saved_members_never_send_the_draft_to_another_conversation() ->
             await app._roster_finished("group:participants:son|wife", True, "on my way")
             await pilot.pause(0.1)
             assert backend.sent == []
+
+    _run_headless(scenario())
+
+
+def test_read_refresh_keeps_scrolled_inbox_and_visible_messages() -> None:
+    async def scenario() -> None:
+        backend = _Backend()
+        backend.loaded = [_thread(str(i), f"Person {i}", "hello") for i in range(30)]
+        app = BlueFerryApp(TuiState(backend), monitor_factory=lambda: None)
+        async with app.run_test(size=(105, 32)) as pilot:
+            await _wait_for_threads(app, pilot, 30)
+            inbox = app.query_one("#thread-list", ListView)
+            inbox.index = 15
+            await pilot.pause(0.3)
+            inbox.scroll_relative(y=3, animate=False, immediate=True)
+            position = inbox.scroll_y
+            assert position > 0
+            bubble = app.query_one(".message-body")
+            selected = backend.loaded[15]
+            backend.loaded[15] = replace(selected, messages=(replace(selected.messages[0], read=True),))
+            await app._apply_snapshot(app.state.fetch_snapshot())
+            await pilot.pause(0.3)
+            assert inbox.scroll_y == position
+            assert app.query_one(".message-body") is bubble
+            assert app._thread_items["15"].detail == ""
 
     _run_headless(scenario())

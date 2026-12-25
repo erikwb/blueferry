@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import time
 import uuid
 from collections.abc import Callable, Iterator
@@ -17,7 +18,7 @@ import dbus.exceptions
 from gi.repository import GLib
 
 from blueferry import bluetooth_capabilities as capabilities
-from blueferry import config, pairing_diagnostics, quirks_report
+from blueferry import config, mns_sdp, pairing_diagnostics, quirks_report
 from blueferry.audio_activity import audio_activity
 from blueferry.bearer_supervisor import preferred_bearer_unavailable
 from blueferry.bluetooth_devices import PairedDevice
@@ -33,12 +34,15 @@ from blueferry.pairing_policy import (
 from blueferry.pairing_types import PairingAttempt, PairingOutcome, PairingTransports
 from blueferry.private_files import atomic_write_private_text, private_file_lock, read_private_text
 from blueferry.service_manager import backend_service_manager
+from blueferry.settings_store import SettingsStore
 from blueferry.setup_verification import clear_setup_verification
 from blueferry.wireplumber_policy import LegacyPhoneAudioPolicy, PhoneAudioAutoConnectPolicy
 
 log = logging.getLogger(__name__)
 
 LOCAL_ENV_PATH = config.LOCAL_ENV_PATH
+# settings.json: the pairing report whose notification setting was corrected.
+NOTIFICATIONS_RESTORED_KEY = "notifications_restored"
 _SESSION_BLUETOOTH_NAMES = (
     "org.blueman.Applet",
     "org.kde.BlueDevil.Client",
@@ -50,6 +54,37 @@ _SESSION_BLUETOOTH_NAMES = (
 CLASSIC_SETTLE_SECONDS = 3.0
 # Device1.Connect can refuse a profile while iOS still completes pairing.
 CONNECT_REFUSED_GRACE_SECONDS = 5.0
+# BlueZ drops a Connect request without answering when pairing fails before it
+# knows the phone's services. Stop waiting once the link has been gone this long.
+CONNECT_LINK_LOST_SECONDS = 5.0
+_PAIRING_NOT_ACCEPTED = (
+    "The iPhone did not accept the pairing. Keep it unlocked in Settings → "
+    "Bluetooth, try again and tap Pair when the code appears. If this computer "
+    "is already listed there, tap ⓘ and choose Forget This Device first."
+)
+_CONNECTION_LOST = (
+    "The connection to the iPhone was lost. Keep it unlocked and close to this "
+    "computer with Settings → Bluetooth open, then try again."
+)
+_CODE_NOT_CONFIRMED = (
+    "Pairing was canceled because the code was not confirmed on this computer."
+)
+_SAVED_PAIRING_FAILED = (
+    "The iPhone did not connect with the saved pairing. Keep it close with "
+    "Bluetooth on and try again. If it no longer lists this computer in "
+    "Settings → Bluetooth, unpair the iPhone here and pair it again."
+)
+_CONNECT_PROBLEMS = {
+    "br-connection-key-missing": _PAIRING_NOT_ACCEPTED,
+    "br-connection-canceled": _CONNECTION_LOST,
+    "br-connection-page-timeout": _CONNECTION_LOST,
+    "br-connection-timeout": _CONNECTION_LOST,
+    "br-connection-aborted-by-remote": _CONNECTION_LOST,
+}
+# RemoveDevice normally answers within about three seconds. BlueZ forgets to
+# drop LE when the Classic link closes by itself just before; asking again
+# makes it finish.
+REMOVE_DEVICE_TIMEOUTS_SECONDS = (10.0, 20.0)
 _CONNECT_PROFILE_REFUSALS = frozenset({
     "org.bluez.Error.Failed",
     "org.bluez.Error.NotReady",
@@ -599,14 +634,44 @@ def _dispatching_wait(deadline: float, done: Callable[[], bool]) -> bool:
         time.sleep(0.1)
 
 
+def _reconnect_classic(
+    device_path: str, attempt: PairingAttempt | None, refused: Callable[[], None],
+) -> None:
+    """Ask for the link again after the iPhone closed it; the wait goes on.
+
+    ``refused`` is called when no service here can hold a link to the iPhone.
+    """
+    def failed(error: dbus.exceptions.DBusException) -> None:
+        log.info("could not reconnect: %s", error)
+        if error.get_dbus_message() == "br-connection-profile-unavailable":
+            refused()
+
+    log.info("the iPhone closed the Classic connection; connecting again")
+    quirks_report.mark(attempt, "classic_reconnect_sent")
+    dbus.Interface(
+        get_system_bus().get_object("org.bluez", device_path),
+        "org.bluez.Device1",
+    ).Connect(
+        reply_handler=lambda: None,
+        error_handler=failed,
+        timeout=30.0,
+    )
+
+
 def _wait_for_classic_settled(
     device_path: str,
     *,
     timeout: float = 45.0,
     settle_seconds: float = CLASSIC_SETTLE_SECONDS,
     attempt: PairingAttempt | None = None,
+    new_bond: bool = False,
 ) -> None:
-    """Require an observably stable Classic connection before starting LE."""
+    """Require an observably stable Classic connection before starting LE.
+
+    A ``new_bond`` is also settled when the iPhone hangs up and nothing on this
+    computer keeps a link open. With an older bond that can mean the iPhone has
+    forgotten this computer.
+    """
     props = dbus.Interface(
         get_system_bus().get_object("org.bluez", device_path),
         "org.freedesktop.DBus.Properties",
@@ -615,6 +680,8 @@ def _wait_for_classic_settled(
     deadline = time.monotonic() + timeout
     connected_since: float | None = None
     previous_connected: bool | None = None
+    reconnected = False
+    unused: list[bool] = []  # nothing here keeps a link open
     log.debug(
         "probing Classic connection state for up to %.0fs (%.1fs stable required)",
         timeout,
@@ -646,13 +713,73 @@ def _wait_for_classic_settled(
                 quirks_report.mark(attempt, "classic_settled")
                 return
         else:
+            # An iPhone hangs up about a second after the last service closes,
+            # and pairing alone (Device1.Pair) opens none.
+            if connected_since is not None:
+                if reconnected:
+                    unused.append(True)
+                else:
+                    reconnected = True
+                    _reconnect_classic(
+                        device_path, attempt, lambda: unused.append(True),
+                    )
             connected_since = None
+            if new_bond and unused:
+                log.info("Classic connection is closed and not in use")
+                quirks_report.mark(attempt, "classic_idle")
+                return
         if now >= deadline:
             raise PairingError(
                 "The iPhone's Classic Bluetooth connection did not settle "
                 "before notification setup."
             )
         time.sleep(0.1)
+
+
+def _connect_problem(name: str, message: str) -> str:
+    """Say what a failed Device1.Connect means; reports keep BlueZ's own words."""
+    if name == "org.freedesktop.DBus.Error.NoReply":
+        return _PAIRING_NOT_ACCEPTED
+    if message in _CONNECT_PROBLEMS:
+        return _CONNECT_PROBLEMS[message]
+    if message.startswith("br-connection-"):
+        return (
+            f"Bluetooth could not connect to the iPhone ({message}). Keep it "
+            "unlocked with Settings → Bluetooth open, then try again."
+        )
+    return message or name
+
+
+def _link_lost_watch(device_path: str) -> Callable[[], bool]:
+    """Return a check for a link that came up and then stayed down."""
+    props = dbus.Interface(
+        get_system_bus().get_object("org.bluez", device_path),
+        "org.freedesktop.DBus.Properties",
+    )
+    was_up = False
+    lost_at: float | None = None
+    next_check = 0.0
+
+    def lost() -> bool:
+        nonlocal was_up, lost_at, next_check
+        now = time.monotonic()
+        if now < next_check:
+            return False
+        next_check = now + 0.5
+        try:
+            up = bool(props.Get("org.bluez.Device1", "Connected", timeout=1.0))
+        except dbus.exceptions.DBusException as error:
+            # BlueZ removes the unpaired device soon after the link is gone.
+            if error.get_dbus_name() != "org.freedesktop.DBus.Error.UnknownObject":
+                return False
+            up = False
+        if up:
+            was_up, lost_at = True, None
+        elif was_up and lost_at is None:
+            lost_at = now
+        return lost_at is not None and now - lost_at >= CONNECT_LINK_LOST_SECONDS
+
+    return lost
 
 
 def _connect_classic(
@@ -675,7 +802,13 @@ def _connect_classic(
         error_handler=results.append,
         timeout=timeout,
     )
-    _dispatching_wait(time.monotonic() + timeout + 5.0, lambda: bool(results))
+    link_lost = _link_lost_watch(device_path)
+    _dispatching_wait(
+        time.monotonic() + timeout + 5.0, lambda: bool(results) or link_lost(),
+    )
+    if not results and not _device_is_paired(device_path):
+        quirks_report.mark(attempt, "classic_connect_unanswered")
+        raise PairingError(_PAIRING_NOT_ACCEPTED)
     error = results[0] if results else None
     error_name = error.get_dbus_name() if error is not None else ""
     error_message = (
@@ -711,7 +844,7 @@ def _connect_classic(
             )
         else:
             raise PairingError(
-                error_message or error_name or str(error)
+                _connect_problem(error_name, error_message or str(error))
             ) from error
     if error is None:
         log.debug("Device1.Connect completed successfully")
@@ -782,24 +915,30 @@ def _remove_legacy_phone_audio_policy(attempt: PairingAttempt) -> bool:
     return changed
 
 
-def _wait_for_pairing_audio_profiles(adapter: str) -> None:
-    """Observe a usable profile, including cleanup racing daemon startup."""
+def _wait_for_local_service(adapter: str, services: set[str], timeout: float) -> bool:
+    """Wait for BlueZ to publish any of the requested local service UUIDs."""
     props = dbus.Interface(
         get_system_bus().get_object("org.bluez", f"/org/bluez/{adapter}"),
         "org.freedesktop.DBus.Properties",
     )
+
+    def ready() -> bool:
+        return bool(services.intersection({
+            str(uuid).lower() for uuid in props.Get("org.bluez.Adapter1", "UUIDs", timeout=1)
+        }))
+
+    return _dispatching_wait(time.monotonic() + timeout, ready)
+
+
+def _wait_for_pairing_audio_profiles(adapter: str) -> None:
+    """Observe a usable profile, including cleanup racing daemon startup."""
     sink_roles = {
         "0000110b-0000-1000-8000-00805f9b34fb",  # A2DP sink
         "0000111e-0000-1000-8000-00805f9b34fb",  # HFP hands-free
         "00001108-0000-1000-8000-00805f9b34fb",  # HSP headset
     }
 
-    def ready() -> bool:
-        return bool(sink_roles.intersection({
-            str(uuid).lower() for uuid in props.Get("org.bluez.Adapter1", "UUIDs", timeout=1)
-        }))
-
-    if not _dispatching_wait(time.monotonic() + 10, ready):
+    if not _wait_for_local_service(adapter, sink_roles, 10):
         raise PairingError(
             "Bluetooth audio profiles are unavailable. Start or restart the desktop "
             "audio service, then retry pairing."
@@ -826,7 +965,28 @@ def _activate_obex_mns() -> None:
         raise PairingError(
             f"Could not activate BlueZ's MAP notification service: {detail}"
         ) from error
-    log.info("BlueZ OBEX/MNS service is available during pairing")
+    log.info("BlueZ OBEX process is responding")
+
+
+def _check_mns_registration(adapter: str, attempt: PairingAttempt) -> None:
+    # Ping activates obexd. The adapter's local service list can lag behind
+    # or be unavailable, and cannot prove what the phone actually saw.
+    try:
+        registered = _wait_for_local_service(adapter, {_bluetooth_uuid(0x1133)}, 3)
+    except dbus.exceptions.DBusException:
+        log.warning("Could not query local MAP notification service on %s", adapter)
+        quirks_report.mark(attempt, "obex_mns_unknown")
+        registered = None
+    if registered:
+        quirks_report.mark(attempt, "obex_mns_ready")
+    elif registered is False:
+        log.warning("BlueZ has not reported the MAP notification service on %s", adapter)
+        quirks_report.mark(attempt, "obex_mns_missing")
+    record = mns_sdp.inspect_mns()
+    attempt["mns_sdp"] = record
+    quirks_report.mark(attempt, "mns_sdp_checked", state=record["state"])
+    if record["state"] in ("invalid", "missing", "ambiguous"):
+        log.warning("Local MAP notification SDP record: %s", record["state"])
 
 
 def _wait_for_daemon_transports(
@@ -848,6 +1008,7 @@ def _wait_for_daemon_transports(
         reader = status_reader
     deadline = time.monotonic() + timeout
     next_bluez_snapshot = 0.0
+    mns_deadline: float | None = None
     previous: PairingTransports | None = None
     quirks_report.mark(attempt, "waiting_for_transports")
     while time.monotonic() < deadline:
@@ -878,10 +1039,17 @@ def _wait_for_daemon_transports(
             previous = current
             if transports_changed is not None:
                 transports_changed(current)
-        if current.ancs or (
-            not notifications_supported and current.map and current.pbap
-        ):
+        if current.ancs:
             return current
+        if not notifications_supported and current.map and current.pbap:
+            # Without an ANCS wait the return connection can lag MAP by a
+            # second. Give it a short window to appear in the pairing report.
+            if getattr(status, "extra", {}).get("mns_connected") is not False:
+                return current
+            if mns_deadline is None:
+                mns_deadline = now + 2.0
+            if now >= mns_deadline:
+                return current
         time.sleep(0.5)
     return previous or PairingTransports()
 
@@ -1324,7 +1492,8 @@ def _prepare_classic_transport(adapter: str, attempt: PairingAttempt) -> None:
         )
     quirks_report.mark(attempt, "prepare_classic_done")
     _activate_obex_mns()
-    quirks_report.mark(attempt, "obex_mns_ready")
+    quirks_report.mark(attempt, "obex_activated")
+    _check_mns_registration(adapter, attempt)
 
 
 @contextmanager
@@ -1409,6 +1578,7 @@ def _complete_pairing_transaction(
     attempt: PairingAttempt,
     resources: _PairingResources,
 ) -> PairedDevice:
+    declined_here = False
     try:
         if confirmation is None:
             # complete_pairing permits this only with explicit _allow_headless.
@@ -1423,12 +1593,14 @@ def _complete_pairing_transaction(
             from blueferry.pairing_agent import RegisteredPairingAgent
 
             def timed_confirmation(passkey: int | None) -> bool:
+                nonlocal declined_here
                 quirks_report.mark(
                     attempt,
                     "pairing_confirmation_requested",
                     has_passkey=passkey is not None,
                 )
                 accepted = confirmation(passkey)
+                declined_here = not accepted
                 quirks_report.mark(
                     attempt,
                     "pairing_confirmation_answered",
@@ -1481,6 +1653,10 @@ def _complete_pairing_transaction(
                 registered.pair(timeout=120.0)
                 quirks_report.mark(attempt, "pair_replied")
                 attempt["pairing_transaction"] = "explicit-device-pair"
+    except PairingError as error:
+        if declined_here:
+            raise PairingError(_CODE_NOT_CONFIRMED) from error
+        raise
     except dbus.exceptions.DBusException as error:
         name = error.get_dbus_name() or ""
         if name in {
@@ -1489,6 +1665,8 @@ def _complete_pairing_transaction(
         }:
             quirks_report.mark(attempt, "peer_pairing_in_progress")
         else:
+            if declined_here:
+                raise PairingError(_CODE_NOT_CONFIRMED) from error
             detail = error.get_dbus_message() or name or str(error)
             if name in {
                 "org.bluez.Error.AuthenticationCanceled",
@@ -1504,13 +1682,22 @@ def _complete_pairing_transaction(
     return paired
 
 
-def _trust_and_settle(device: PairedDevice, attempt: PairingAttempt) -> None:
+def _trust_and_settle(
+    device: PairedDevice, attempt: PairingAttempt, *, already_paired: bool = False,
+) -> None:
     log.debug("setting Device1.Trusted=true for %s", device.device_path)
     trust_device(device.mac, device.adapter_path)
     quirks_report.mark(attempt, "trusted")
     _prefer_bearer(device.device_path, "bredr")
     quirks_report.mark(attempt, "preferred_bearer_bredr")
-    _wait_for_classic_settled(device.device_path, attempt=attempt)
+    try:
+        _wait_for_classic_settled(
+            device.device_path, attempt=attempt, new_bond=not already_paired,
+        )
+    except PairingError as error:
+        if already_paired:
+            raise PairingError(_SAVED_PAIRING_FAILED) from error
+        raise
     # A bond left on bredr does not accept the phone's inbound LE link.
     _prefer_bearer(device.device_path, "le")
     quirks_report.mark(attempt, "preferred_bearer_le")
@@ -1541,7 +1728,7 @@ def _register_solicitation(
     quirks_report.mark(attempt, "advert_register_sent")
     if not bluez_setup.register_advert(adapter, settle_for_pairing=True):
         quirks_report.mark(attempt, "advert_unavailable")
-        # Solicitation helps ANCS discovery, but MAP/PBAP do not depend on it.
+        # Solicitation can help surface the switches on some iOS versions.
         # Keep the selected policy so the daemon can still retry ANCS setup.
         log.warning(
             "ANCS solicitation is unavailable; continuing with MAP/PBAP"
@@ -1550,6 +1737,23 @@ def _register_solicitation(
     resources.advert_registered = True
     quirks_report.mark(attempt, "advert_ready")
     _record_bluez_state(attempt, device.device_path, "advert_ready", force=True)
+
+
+def _iphone_steps(transports: PairingTransports, ancs_enabled: bool) -> tuple[str, ...]:
+    steps = []
+    if ancs_enabled and not transports.ancs:
+        steps.append("Keep the iPhone unlocked in Settings and tap Allow for system notifications")
+    if not transports.map:
+        steps.append("Check Show Message Notifications")
+    if not transports.pbap:
+        steps.append("Check Sync Contacts")
+    if not steps:
+        return ()
+    return (
+        "Open Settings → Bluetooth and tap ⓘ next to this computer",
+        *steps,
+        "If a switch is missing, reopen the entry and check both entries if listed twice",
+    )
 
 
 def _handoff_to_daemon(
@@ -1565,7 +1769,7 @@ def _handoff_to_daemon(
     else:
         write_local_env(device.mac, adapter, False)
     log.debug("saved paired target %s; restarting user service", device.mac)
-    quirks_report.mark(attempt, "daemon_restart_sent")
+    quirks_report.mark(attempt, quirks_report.PAIRING_SAVED_EVENT)
     _restart_user_service()
     quirks_report.mark(attempt, "daemon_restarted")
     _record_bluez_state(
@@ -1653,7 +1857,9 @@ def _execute_pairing(
             attempt=attempt,
             resources=resources,
         )
-        _trust_and_settle(device, attempt)
+        _trust_and_settle(
+            device, attempt, already_paired=preparation.device.paired,
+        )
         _register_solicitation(
             device,
             selected_adapter,
@@ -1692,14 +1898,30 @@ def _execute_pairing(
         ),
         ancs_enabled=policy.ancs_enabled,
         transports=transports,
-        iphone_steps=(
-            "Open Settings → Bluetooth and tap ⓘ next to this computer",
-            "If this computer is listed twice, check both entries",
-            "Toggle on Show Message Notifications and Sync Contacts",
-            "You may need to back out and tap ⓘ again to make these toggles appear",
-        ),
+        iphone_steps=_iphone_steps(transports, policy.ancs_enabled),
     )
     return outcome
+
+
+def _remove_device(device: PairedDevice, teardown: dict[str, object]) -> None:
+    """Remove the bond, asking once more when BlueZ does not answer."""
+    adapter = dbus.Interface(
+        get_system_bus().get_object("org.bluez", device.adapter_path),
+        "org.bluez.Adapter1",
+    )
+    for number, timeout in enumerate(REMOVE_DEVICE_TIMEOUTS_SECONDS, 1):
+        log.info("sending Adapter1.RemoveDevice for %s", device.device_path)
+        teardown["remove_attempts"] = number
+        try:
+            adapter.RemoveDevice(dbus.ObjectPath(device.device_path), timeout=timeout)
+            return
+        except dbus.exceptions.DBusException as error:
+            if (
+                error.get_dbus_name() != "org.freedesktop.DBus.Error.NoReply"
+                or number == len(REMOVE_DEVICE_TIMEOUTS_SECONDS)
+            ):
+                raise
+            log.warning("BlueZ did not answer RemoveDevice; asking again")
 
 
 @audio_activity()
@@ -1729,11 +1951,7 @@ def forget_device(mac: str, *, adapter: str | None = None) -> None:
     _stop_user_service()
     if device is not None:
         try:
-            log.info("sending Adapter1.RemoveDevice for %s", device.device_path)
-            dbus.Interface(
-                get_system_bus().get_object("org.bluez", device.adapter_path),
-                "org.bluez.Adapter1",
-            ).RemoveDevice(dbus.ObjectPath(device.device_path), timeout=30.0)
+            _remove_device(device, teardown)
             teardown["remove_result"] = "replied"
         except dbus.exceptions.DBusException as error:
             if error.get_dbus_name() != "org.bluez.Error.DoesNotExist":
@@ -1823,6 +2041,45 @@ def clear_local_target() -> Path:
     except (OSError, ValueError) as error:
         raise PairingError(f"could not clear setup verification: {error}") from error
     return LOCAL_ENV_PATH
+
+
+def restore_notifications() -> bool:
+    """Turn notifications on that pairing left off because Bluetooth lacked support.
+
+    Pairing saves the same setting when the user chooses to go without them.
+    Its report tells the two apart: it says whether this computer could offer
+    notifications at the time. Without that evidence the setting stays. Each
+    pairing is corrected once, so a later choice in local.env stands.
+    """
+    key = "BLUEFERRY_ANCS_ENABLED"
+    saved = config.read_local_env(LOCAL_ENV_PATH)
+    if (
+        config.ANCS_ENABLED or key in config.EXPLICIT_ENV_KEYS
+        or not config.is_valid_mac(saved.get("BLUEFERRY_MAC", "").strip().upper())
+    ):
+        return False
+    pairing = quirks_report.saved_pairing()
+    if pairing is None:
+        return False
+    name, report = pairing
+    controller = report.get("controller")
+    if not isinstance(controller, dict) or controller.get("notifications_supported") is not False:
+        return False
+    settings = SettingsStore()
+    try:
+        if settings.load().get(NOTIFICATIONS_RESTORED_KEY) == name:
+            return False
+        if not notifications_active(bluetooth_compatibility(config.ADAPTER)):
+            return False
+        settings.update(**{NOTIFICATIONS_RESTORED_KEY: name})
+        write_local_env(saved["BLUEFERRY_MAC"], saved.get("BLUEFERRY_ADAPTER") or None)
+    except (PairingError, OSError, ValueError, dbus.exceptions.DBusException) as error:
+        log.info("could not check whether notifications work now: %s", error)
+        return False
+    os.environ[key] = "true"
+    config.ANCS_ENABLED = True
+    log.info("this computer supports iPhone notifications now; turned them on")
+    return True
 
 
 def write_local_env(

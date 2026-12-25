@@ -11,7 +11,9 @@ _MNS_UUID = "00001133-0000-1000-8000-00805f9b34fb"
 def _mns_probe(monkeypatch, *, running=True, powered=True, uuids=(_MNS_UUID,)):
     import dbus
 
-    from blueferry import bus
+    from blueferry import bus, mns_sdp
+
+    monkeypatch.setattr(mns_sdp, "inspect_mns", lambda: {"state": "unavailable"})
 
     probes = []
 
@@ -630,3 +632,22 @@ def test_doctor_names_the_plugin_that_reports_the_battery(monkeypatch, caplog) -
     )
     CliRunner().invoke(cli.app, ["doctor"])
     assert "battery plugin" not in caplog.text
+
+
+@pytest.mark.parametrize(("state", "healthy"), [
+    ("verified", True), ("invalid", False), ("missing", False), ("unavailable", True),
+])
+def test_doctor_reports_sdp_separately_from_the_adapter_uuid(monkeypatch, caplog, state, healthy):
+    import logging
+
+    from blueferry import mns_sdp
+
+    _mns_probe(monkeypatch)
+    monkeypatch.setattr(config, "ADAPTER", "hci2")
+    monkeypatch.setattr(mns_sdp, "inspect_mns", lambda: {
+        "state": state, "rfcomm_channel": 17, "map_version": 0x0104,
+    })
+    caplog.set_level("INFO", logger="doctor")
+    assert cli._doctor_mns(logging.getLogger("doctor")) is healthy
+    assert state in caplog.text
+    assert ("RFCOMM channel 17" in caplog.text) == (state == "verified")

@@ -50,7 +50,7 @@ All paths are relative to `src/blueferry/` unless noted.
 | `settings_store.py` | Small atomic store shared by daemon-owned preferences. |
 | `glib_timers.py` | `schedule_periodic`: a repeating GLib timer whose owner forgets the source id once GLib destroys the source (false return or exception). |
 | `read_receipts.py` | Delays MAP read acknowledgements so ANCS can still deliver group metadata. |
-| `message_backfill.py` | After each MAP/MNS (re)connect, lists the inbox on the OBEX worker and stores missed incoming messages straight to history (no sinks), deduplicated against history and live MNS messages; inert unless message history is kept and unlocked. |
+| `message_backfill.py` | After each MAP/MNS (re)connect, lists the inbox on the OBEX worker and stores missed incoming messages straight to history (no sinks), deduplicated against history and live MNS messages; inert unless message history is kept and unlocked. Also stores texts recovered from replayed iPhone notifications. |
 | `recipients.py` | Recipient validation, group confirmation and sender-only reply tokens (shared by backend and Python clients). |
 | `connectivity.py` | MAP/PBAP connectivity state machine and retry policy, independent of GLib and BlueZ. |
 | `profile_supervisor.py` | Owns MAP/PBAP open, close, retry, loss, and resume transitions. |

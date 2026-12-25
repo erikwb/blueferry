@@ -106,6 +106,7 @@ from blueferry.obex.worker import ObexWorker
 from blueferry.otp_context import OtpMetadata
 from blueferry.otp_settings import OtpSettings
 from blueferry.pair_setup import bond_status
+from blueferry.pairing_trace import PairingTrace
 from blueferry.phone_audio_preference import PhoneAudioPreference
 from blueferry.phone_audio_route import PhoneAudioRoute, ResumePlayback
 from blueferry.phone_audio_settings import PhoneAudioSettings
@@ -189,7 +190,8 @@ def _in_background(target: Callable[[], None], name: str) -> None:
 
 class Daemon:
     def __init__(self) -> None:
-        self.sessions = SessionManager()
+        self.pairing_trace = PairingTrace()
+        self.sessions = SessionManager(trace=self.pairing_trace.mark)
         self.obex_worker = ObexWorker()
         self.read_receipts = ReadReceiptQueue(
             self.sessions,
@@ -284,6 +286,7 @@ class Daemon:
                 self.storage, payloads, handles, floor,
             ),
             resolve_contact=lambda raw: self.contacts.resolve(raw),
+            contact_addresses=self._contact_addresses,
             on_changed=self._backfill_changed,
             schedule=lambda delay, callback: GLib.timeout_add_seconds(delay, callback),
             cancel=lambda source: GLib.source_remove(source),
@@ -566,6 +569,7 @@ class Daemon:
             self.sessions,
             self.obex_worker,
             self.connectivity,
+            trace=self.pairing_trace.mark,
             on_ready=self._post_sessions_setup,
             on_lost=self._profiles_lost,
             on_status=self._emit_status,
@@ -1605,6 +1609,7 @@ class Daemon:
         if config.ANCS_ENABLED and self.ancs is None:
             candidate = AncsClient(
                 device_path,
+                trace=self.pairing_trace.mark,
                 on_event=self.events.ancs,
                 on_status=self._on_ancs_status,
                 on_transport_failure=self.bearers.recover_le_transport,
@@ -1623,6 +1628,8 @@ class Daemon:
                 on_actions_reset=self._ancs_actions_reset,
                 on_removed=self._ancs_removed_on_iphone,
                 on_session_reset=self._ancs_session_reset,
+                on_missed_message=self.backfill.recover,
+                recover_missed_messages=lambda: history_enabled(self.storage),
             )
             # Publish before start(): its initial D-Bus sweep can dispatch
             # an owner change that must invalidate the in-progress scan.
@@ -1963,6 +1970,7 @@ class Daemon:
                 config.IPHONE_MAC,
                 on_missing=self._mns_missing,
                 on_present=self._mns_present,
+                on_lost=self._mns_disconnected,
             )
             self.mns_watch.start()
             self.backfill.request("MAP connected")
@@ -1971,17 +1979,33 @@ class Daemon:
         """A live MNS message; a copy the backfill already stored only notifies."""
         self.events.message(event, persist=self.backfill.live_message(event))
 
+    def _contact_addresses(self, name: str) -> list[str]:
+        """Numbers and mail addresses of the contacts with exactly this name."""
+        wanted = name.casefold()
+        return [
+            address for found, address in self.contacts.find_by_name(name)
+            if found.casefold() == wanted
+        ]
+
     def _backfill_changed(self) -> None:
         if self._dbus_service is not None:
             self._dbus_service.emit_history_changed()
 
+    def _mns_disconnected(self) -> None:
+        self.pairing_trace.mark("mns_disconnected")
+        self._emit_status_soon()
+
     def _mns_present(self) -> None:
+        self.pairing_trace.mark("mns_connected")
         self._mns_reconnect_spent = False
         self.backfill.request("MAP notifications connected")
+        self._emit_status()
 
     def _mns_missing(self, reason: str) -> None:
         """Recreate MAP, whose registration is what makes the iPhone open MNS."""
         if self._mns_reconnect_spent:
+            # A replacement session that never opened has no loss signal.
+            self._emit_status()
             log.warning(
                 "%s again after reconnecting MAP; new messages will not arrive "
                 "until the iPhone reconnects",
@@ -2193,6 +2217,9 @@ class Daemon:
             "phone_profile_id": config.current_profile_id(config.IPHONE_MAC),
             "initializing": self._initializing,
             "ancs": bool(ancs and ancs.connected),
+            "obex_open_failures": self.sessions.open_failures(),
+            "pairing_trace": self.pairing_trace.snapshot(),
+            "mns_connected": bool(self.mns_watch and self.mns_watch.connected),
             "ancs_subscribed": bool(ancs and ancs.subscribed),
             "ancs_authorized": bool(ancs and ancs.authorized),
             "ancs_actions": self._ancs_actions_active(),

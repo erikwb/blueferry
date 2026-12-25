@@ -247,6 +247,9 @@ def test_status_exposes_split_ancs_and_last_le_error(make_daemon, monkeypatch):
     status = instance._status()
 
     assert status["ancs"] is False
+    assert status["mns_connected"] is False
+    instance.mns_watch = SimpleNamespace(connected=True)
+    assert instance._status()["mns_connected"] is True
     assert status["ancs_subscribed"] is True
     assert status["ancs_authorized"] is False
     assert status["contacts_only_notifications"] is False
@@ -852,9 +855,12 @@ def test_mns_loss_reconnects_map_once_per_outage():
     reconnects = []
     backfills = []
     instance = daemon.Daemon.__new__(daemon.Daemon)
+    instance.pairing_trace = daemon.PairingTrace()
     instance.profiles = SimpleNamespace(reconnect=reconnects.append)
     instance.backfill = SimpleNamespace(request=backfills.append)
     instance._mns_reconnect_spent = False
+    updates = []
+    instance._emit_status = lambda: updates.append(True)
 
     instance._mns_missing("the iPhone closed MAP notifications")
     # The fresh MAP session did not bring MNS back either.
@@ -864,6 +870,7 @@ def test_mns_loss_reconnects_map_once_per_outage():
     instance._mns_present()
     # Each MNS connection also lists the inbox for messages missed meanwhile.
     assert backfills == ["MAP notifications connected"]
+    assert updates == [True, True]
     instance._mns_missing("the iPhone closed MAP notifications")
     assert reconnects == ["the iPhone closed MAP notifications"] * 2
 
