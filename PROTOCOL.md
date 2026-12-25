@@ -314,10 +314,15 @@ reconnected, and it was missing from local history. `ListMessages` on
 `telecom/msg/INBOX` afterwards listed it with its sender, text, timestamp and
 read flag, together with older inbox messages BlueFerry had also never seen.
 BlueFerry therefore lists the inbox once after each MAP or MNS reconnect and
-stores what history lacks. Still unverified on hardware: whether iOS honours
-the `PeriodBegin` filter, the order in which it returns entries when
-`MaxCount` truncates the listing, how long the listing's `Subject` may be
-before iOS shortens it, and whether MAP handles stay stable across sessions.
+stores what history lacks. Observed on hardware (#481): iOS truncates
+`ListMessages` `Subject` at 127 UTF-8 bytes mid-word without an ellipsis
+(leaving room for a NUL byte in a 128-byte buffer), so after deduplicating
+against history, the backfill downloads each missing message's full bMessage
+via `Message1.Get` (`GetMessage`) — one OBEX worker job per message within a
+time budget, falling back to the listing `Subject` on error or expiry. Still
+unverified on hardware: whether iOS honours the `PeriodBegin` filter, the
+order in which it returns entries when `MaxCount` truncates the listing, and
+whether MAP handles stay stable across sessions.
 The backfill filters by time itself and does not rely on stable handles.
 
 Later observations on 2026-12-21 (BlueZ capture of the MAP responses) show
@@ -388,7 +393,14 @@ Messages ANCS notification supplies the missing display information:
   parser decodes as U+FFFD; correlation allows for both.
 - For the observed unnamed group, the title is the sender and the subtitle is
   shaped like `To you & participant` (with further names separated by commas
-  or ampersands).
+  or ampersands). iOS writes it in the iPhone's language from
+  `UserNotifications.framework` strings (`COMMUNICATION_CONTEXT_CONTACT_SUMMARY_*`):
+  in French it reads `À vous et participant` (fr) or
+  `Pour vous, participant et participant` (fr_CA). Other languages are not
+  recognised yet and are read as a group name. iOS also has strings for a
+  trailing count (`2 others`, `many others`; `2 autres`, `beaucoup d’autres`).
+  If a subtitle ends with one, BlueFerry keeps it as an unresolved member, so
+  replies stay disabled until the user confirms the roster.
 - For the observed named group, the title is the sender and the subtitle is the
   group name. This is display metadata, not a unique conversation identifier,
   and contains no member roster.
@@ -579,10 +591,17 @@ stops the daemon's connection attempts.
   the next cycle. The pairing report records the first observed failure
   per profile and category, such as `map_open_forbidden` or `pbap_open_failed`.
 - Treat disappearance of a session object or the `org.bluez.obex` bus owner as
-  connection loss. Poll MAP/PBAP every 5 seconds until the first successful
-  connection, then every 15 seconds for later reconnects. Preserve an iPhone
-  `Connection refused (111)` response as a distinct MAP refusal state because
-  another computer may currently own the phone's single MAP connection.
+  connection loss. Also release the private MAP owner and trigger reconnect
+  after an explicit transfer error (`TransferFailed`) or transfer timeout:
+  BlueZ `gobex` builds before commit `71d4724db3` leave `obex->pending_req`
+  dangling after a failed write (such as `EMSGSIZE` on BlueZ < 5.84, where
+  `obexd/client/session.c` passed `tx_mtu` and `rx_mtu` swapped to
+  `g_obex_new()`, fixed in BlueZ 5.84 commit `99abc8a9e1`), which permanently
+  wedges subsequent requests on that session until its owner disconnects. Poll
+  MAP/PBAP every 5 seconds until the first successful connection, then every 15
+  seconds for later reconnects. Preserve an iPhone `Connection refused (111)`
+  response as a distinct MAP refusal state because another computer may
+  currently own the phone's single MAP connection.
 - A transfer object can disappear after successful completion, but disappearance
   alone does not prove that completion occurred. Sends require an observed
   `complete` status, captured by a signal listener registered before
@@ -636,7 +655,19 @@ primed.
 BlueZ before 5.84 has no `org.bluez.Bearer` interfaces. `Device1.Connected` is
 true while either bearer is up, there is no LE-only `Connect` or `Disconnect`,
 and `Device1.PreferredBearer` does not exist. This section follows BlueZ's
-`src/device.c` and `src/gatt-client.c`; it has not been validated on hardware.
+`src/device.c` and `src/gatt-client.c`. Hardware results on this path are
+mixed: on Debian 13 (BlueZ 5.82) ANCS worked on both an Intel 8265
+(`8087:0a2b`, [#449](https://github.com/erikwb/blueferry/issues/449), using the
+compact advertisement fallback from
+[#431](https://github.com/erikwb/blueferry/issues/431)) and a TP-Link UB500 /
+RTL8761BU (`2357:0604`, iOS 27.0.1,
+[#272](https://github.com/erikwb/blueferry/pull/272), where LE did not return
+overnight after leaving range until Bluetooth was toggled on the iPhone). On
+Pop!_OS 24.04 (BlueZ 5.72) with an Intel Wireless-AC 9560 (`8087:0aaa`,
+iPhone 16, iOS 26, [#432](https://github.com/erikwb/blueferry/issues/432)),
+the iPhone never opened LE despite cross-transport-derived LE keys and an
+active compact advertisement; that case awaits a `btmon` capture to isolate
+the cause.
 
 The supervisor distinguishes a missing bearer interface (`InvalidArgs`, "No
 such interface") from a failed read. An aggregate `Connected=false` rules LE
@@ -897,6 +928,43 @@ recovery of protocol sessions without re-pairing or another radio power cycle.
 The user then confirmed sending and receiving a test message, followed by a
 second successful exchange after switching Bluetooth off and on in the
 iPhone's Settings app. BlueFerry reconnected without another backend restart.
+
+### Outbound LE connect stuck while Classic stays up
+
+Observed on 2026-12-16 with an iPhone 15 on iOS 27.3 and BlueZ on Gentoo
+(BlueFerry main plus local branches): the last ANCS event arrived at 11:17,
+from 11:23 the LE bearer flapped and the ANCS transport reset ran several
+times, and from about 11:55 until 14:54 every outbound `Bearer.LE1.Connect`
+ended after about 40 s with `org.bluez.Error.Failed:
+le-connection-abort-by-local`. The iPhone did not come back over the
+solicitation advertisement either. The Classic link stayed connected the whole
+time; calls, MAP and PBAP worked. Because the supervisor spends one outbound
+LE dial and then leaves LE to solicitation (a deliberate LE reset or a Classic
+return grants one more), only one or two failures were logged per backend
+run, with hours of silence in between. Three backend restarts did not help.
+`bluetoothctl disconnect <address>` cleared it at once: BlueFerry reconnected
+Classic, LE came back within seconds and ANCS was authorized again.
+
+BlueFerry now does the same by itself (`le_connect_reset`): with BR/EDR
+connected throughout, LE never connected in between and at least two failed
+outbound LE connects (a BlueZ error or an `InProgress` timeout), the first at
+least 10 min old, it asks for one whole-device reconnect (`Device1.Disconnect`,
+3 s, `Device1.Connect`). The reconnect drops LE like any host-initiated LE
+recovery, so it is one attempt from the LE recovery budget and waits out the
+budget's escalated rest when a phone keeps filling it. Hardware observations
+of the automatic path on the same iPhone 15 / iOS 27.3 setup are limited to
+two episodes: on 2026-12-18 it postponed once for the LE recovery budget,
+then reconnected and restored LE and ANCS without manual intervention; on
+2026-12-16 it triggered after two failures in 10 min (the iPhone reconnected
+BR/EDR by itself before BlueFerry dialed), did not bring LE back, and did
+not loop. The Bluetooth tethering deferral guard is still tested against
+fakes only.
+
+The same log showed `iPhone BR/EDR connected; allowing 3s to settle before LE`
+every five seconds in long runs. The settle timer was not starving the dial:
+each poll re-armed it while an LE dial was in flight or while the dial backoff
+or the LE recovery budget would refuse the attempt anyway, so it fired, did
+nothing and was armed again. It is now armed only when a dial can follow.
 
 ## Apple Media Service (mostly unverified on hardware)
 

@@ -39,8 +39,11 @@ BlueZ 5.72 minimum. ANCS notifications depend on the installed BlueZ:
 - **Before 5.84:** available without `-E`. These releases have no bearer API,
   so BlueFerry waits for the iPhone's solicited LE connection and verifies
   ANCS with a content-free GATT request and reply. It cannot reset LE alone
-  and never disconnects Classic to recover notifications. This path follows
-  BlueZ's source and has not yet been validated on hardware.
+  and never disconnects Classic to recover notifications. Hardware results on
+  this path are mixed: it has worked on Debian 13 (BlueZ 5.82, though
+  reconnection after leaving range may require toggling Bluetooth on the
+  iPhone), while a tested Pop!_OS 24.04 (BlueZ 5.72) setup did not open LE
+  (#432).
 - **5.84 and 5.85:** unavailable. They report bearer state but cannot
   disconnect a bearer.
 

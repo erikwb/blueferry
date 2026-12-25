@@ -26,6 +26,7 @@ from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Horizontal, Vertical
+from textual.content import Content
 from textual.css.query import NoMatches
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, ListItem, ListView, Static
@@ -51,27 +52,27 @@ def _plain(value: object) -> str:
     return terminal_text(value)
 
 
-def contact_row_text(row: Mapping[str, Any]) -> Text:
+def contact_row_text(row: Mapping[str, Any]) -> Content:
     """One ``list_rows`` row: name and, dimmed, organization and first number."""
-    text = Text()
-    text.append(_plain(row.get("title")), style="bold #f1f5f9")
+    parts: list[str | tuple[str, str]] = [(_plain(row.get("title")), "bold")]
     subtitle = _plain(row.get("subtitle"))
     if subtitle:
-        text.append(f"\n{subtitle}", style="#94a3b8")
-    return text
+        parts.append((f"\n{subtitle}", "dim"))
+    return Content.assemble(*parts)
 
 
-def detail_row_text(row: Mapping[str, Any]) -> Text:
+def detail_row_text(row: Mapping[str, Any]) -> Content:
     """One ``detail_sections`` row: label, then the value (addresses span lines)."""
     label = _plain(row.get("label"))
     lines = _plain(row.get("value")).split("\n")
-    text = Text()
-    text.append(f"{label}  ", style="#94a3b8")
-    text.append(lines[0], style="#f1f5f9")
+    parts: list[str | tuple[str, str]] = [
+        (f"{label}  ", "dim"),
+        lines[0],
+    ]
     indent = " " * (len(label) + 2)
     for line in lines[1:]:
-        text.append(f"\n{indent}{line}")
-    return text
+        parts.append(f"\n{indent}{line}")
+    return Content.assemble(*parts)
 
 
 class ContactItem(ListItem):

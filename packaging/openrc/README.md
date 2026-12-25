@@ -97,7 +97,9 @@ The init script keeps `umask 077` and `no_new_privs`.
 
 ## BlueZ experimental mode
 
-iPhone system notifications need BlueZ 5.86 or newer running `bluetoothd -E`.
+On BlueZ 5.86 or newer, iPhone system notifications need `bluetoothd -E`
+(BlueZ before 5.84 has no bearer API and needs no `-E`, though without it
+BlueFerry cannot dial or recover LE itself).
 Arch and Fedora packages install a systemd drop-in for this. On OpenRC an
 administrator enables it once in `/etc/conf.d/bluetooth`:
 

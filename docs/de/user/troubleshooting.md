@@ -110,6 +110,15 @@ Tippe bei der Abfrage auf **Erlauben**. Falls du abgelehnt hast, tippe
 neben dem Rechner auf **ⓘ** und aktiviere **Systemmitteilungen teilen**.
 BlueFerry versucht es automatisch erneut. Prüfe bei zwei Einträgen beide.
 
+Bei BlueZ vor 5.84 (etwa BlueZ 5.82 unter Debian 13 oder BlueZ 5.72 unter
+Ubuntu 24.04) fehlt die LE-Bearer-Schnittstelle. BlueFerry kann LE dort nicht
+selbst anwählen oder zurücksetzen und wartet darauf, dass das iPhone sich mit
+dem Advertisement verbindet. Bluetooth im Kontrollzentrum des iPhones kurz
+aus- und wieder einzuschalten kann ANCS nach dem Verlassen der Reichweite
+zurückbringen. Auf manchen Systemen mit BlueZ 5.72 öffnet das iPhone darüber
+keine LE-Verbindung; für vollständige LE-Überwachung wird BlueZ 5.86 oder
+neuer benötigt.
+
 Falls die Bluetooth-LE-Verbindung wiederholt abbricht, führe
 `blueferry doctor` aus. Die LE-Kopplung für Mitteilungen kann veraltet sein,
 obwohl Bluetooth Classic noch funktioniert, besonders wenn du die Kopplung
@@ -200,6 +209,34 @@ Adapter gekoppelt oder verbunden ist, eine Gerätesuche oder eine Übertragung
 läuft, und wartet zwischen zwei Versuchen mindestens eine Stunde. Die
 Entscheidungen stehen im Journal des Backends. Einzelheiten im
 [README](https://github.com/erikwb/blueferry#troubleshooting) (Englisch).
+
+## Mitteilungen und genauer Akkustand fehlen, Anrufe und Nachrichten gehen
+
+Mitteilungen und der genaue Akkustand brauchen die Bluetooth-LE-Verbindung;
+Anrufe, Nachrichten und Kontakte laufen über die klassische Verbindung.
+Manchmal bricht bluetoothd die LE-Verbindung immer wieder ab (im Log des
+Backends steht `could not connect iPhone LE bearer: org.bluez.Error.Failed:
+le-connection-abort-by-local`), während die klassische Verbindung steht, und
+ein Neustart von BlueFerry hilft nicht.
+
+Einmal das iPhone trennen behebt es:
+
+```sh
+bluetoothctl disconnect <Adresse des iPhones>
+```
+
+Bluetooth auf dem iPhone aus- und wieder einschalten geht ebenso. BlueFerry
+verbindet das Telefon neu, die LE-Verbindung folgt nach wenigen Sekunden.
+
+BlueFerry trennt jetzt selbst: Ist eine LE-Verbindung über zehn Minuten
+mindestens zweimal gescheitert, während die klassische Verbindung stand,
+verbindet es das Telefon einmal neu, aber nie während eines Anrufs, einer
+Übertragung, während eine Nachricht gesendet wird oder solange
+Bluetooth-Tethering die Internetverbindung trägt. Hilft das nicht, wartet
+es 30 Minuten bis zum nächsten Versuch, dann eine Stunde, danach höchstens
+alle zwei Stunden. Wer in den Einstellungen **Reset a Stuck iPhone
+Connection Automatically** ausschaltet oder
+`blueferry reconnect --no-auto-reset` aufruft, schaltet auch das aus.
 
 ## Gespeicherter Verlauf lässt sich nach einem Neustart nicht öffnen
 

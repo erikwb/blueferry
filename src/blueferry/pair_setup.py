@@ -33,7 +33,11 @@ from blueferry.pairing_policy import (
 )
 from blueferry.pairing_types import PairingAttempt, PairingOutcome, PairingTransports
 from blueferry.private_files import atomic_write_private_text, private_file_lock, read_private_text
-from blueferry.service_manager import backend_service_manager
+from blueferry.service_manager import (
+    SYSTEMD,
+    backend_service_manager,
+    systemd_unit_not_found,
+)
 from blueferry.settings_store import SettingsStore
 from blueferry.setup_verification import clear_setup_verification
 from blueferry.wireplumber_policy import LegacyPhoneAudioPolicy, PhoneAudioAutoConnectPolicy
@@ -41,6 +45,7 @@ from blueferry.wireplumber_policy import LegacyPhoneAudioPolicy, PhoneAudioAutoC
 log = logging.getLogger(__name__)
 
 LOCAL_ENV_PATH = config.LOCAL_ENV_PATH
+SERVICE_NOT_INSTALLED = "not-installed"
 # settings.json: the pairing report whose notification setting was corrected.
 NOTIFICATIONS_RESTORED_KEY = "notifications_restored"
 _SESSION_BLUETOOTH_NAMES = (
@@ -163,11 +168,17 @@ _LE_REPROBE_DELAYS_SECONDS = (1.0, 2.0)
 _sleep = time.sleep
 
 
+def _saved_target_mac(values: dict[str, str] | None = None) -> str:
+    loaded = config.read_local_env(LOCAL_ENV_PATH) if values is None else values
+    mac = loaded.get("BLUEFERRY_MAC", "").strip().upper()
+    return mac if config.is_valid_mac(mac) and mac != "AA:BB:CC:DD:EE:FF" else ""
+
+
 def configuration_status(*, check_bond: bool = True) -> dict:
     """Return first-run state without activating the user daemon."""
     values = config.read_local_env(LOCAL_ENV_PATH)
-    mac = values.get("BLUEFERRY_MAC", "").upper()
-    saved = bool(config.is_valid_mac(mac) and mac != "AA:BB:CC:DD:EE:FF")
+    mac = _saved_target_mac(values)
+    saved = bool(mac)
     configured_adapter = values.get("BLUEFERRY_ADAPTER", "")
     adapter = configured_adapter if config.is_valid_adapter(configured_adapter) else config.ADAPTER
     # History can be displayed from the saved target while Bluetooth is slow
@@ -467,7 +478,9 @@ def discover_devices(
         while True:
             discovered = list_devices()
             if any(
-                device.likely_iphone and _on_adapter(device, selected)
+                device.likely_iphone
+                and not device.paired
+                and _on_adapter(device, selected)
                 for device in discovered
             ):
                 break
@@ -1104,21 +1117,41 @@ def _wait_for_daemon_transports(
     return previous or PairingTransports()
 
 
-def _restart_user_service() -> None:
+def _restart_user_service() -> bool:
     services = backend_service_manager(run_command)
     try:
         services.reload(timeout=30)
-        services.control("restart", "blueferry", timeout=30)
     except CommandError as error:
         if not error.argv:
             raise PairingError(f"Could not restart BlueFerry: {error}") from error
         raise PairingError(f"Could not run {' '.join(error.argv)}: {error}") from error
+    try:
+        services.control("restart", "blueferry", timeout=30)
+    except CommandError as error:
+        if services.name == SYSTEMD and systemd_unit_not_found(
+            run_command, "blueferry.service", user=True,
+        ):
+            log.info(
+                "blueferry.service is not installed; "
+                "skipping automatic daemon restart"
+            )
+            return False
+        if not error.argv:
+            raise PairingError(f"Could not restart BlueFerry: {error}") from error
+        raise PairingError(f"Could not run {' '.join(error.argv)}: {error}") from error
+    return True
 
 
 def _stop_user_service() -> None:
+    services = backend_service_manager(run_command)
     try:
-        backend_service_manager(run_command).control("stop", "blueferry", timeout=30)
+        services.control("stop", "blueferry", timeout=30)
     except CommandError as error:
+        if services.name == SYSTEMD and systemd_unit_not_found(
+            run_command, "blueferry.service", user=True,
+        ):
+            log.info("blueferry.service is not installed; skipping systemd stop")
+            return
         raise PairingError(f"Could not stop BlueFerry: {error}") from error
 
 
@@ -1820,7 +1853,9 @@ def _handoff_to_daemon(
         write_local_env(device.mac, adapter, False)
     log.debug("saved paired target %s; restarting user service", device.mac)
     quirks_report.mark(attempt, quirks_report.PAIRING_SAVED_EVENT)
-    _restart_user_service()
+    if _restart_user_service() is False:
+        quirks_report.mark(attempt, "daemon_service_not_installed")
+        return PairingTransports()
     quirks_report.mark(attempt, "daemon_restarted")
     _record_bluez_state(
         attempt,
@@ -1935,15 +1970,25 @@ def _execute_pairing(
     device = _device(mac, adapter=selected_adapter)
     _snapshot_phone(attempt, device)
     _record_bluez_state(attempt, device.device_path, "finished", force=True)
+    service_not_installed = any(
+        item.get("event") == "daemon_service_not_installed"
+        for item in attempt.get("timeline", ())
+    )
     outcome = PairingOutcome(
         device=device,
         config=str(LOCAL_ENV_PATH),
-        service="package-enabled and restarted",
+        service=(
+            SERVICE_NOT_INSTALLED
+            if service_not_installed
+            else "package-enabled and restarted"
+        ),
         ancs=(
             "disabled"
             if not policy.ancs_enabled
             else "connected"
             if transports.ancs
+            else "daemon not started"
+            if service_not_installed
             else "daemon connecting"
         ),
         ancs_enabled=policy.ancs_enabled,
@@ -1960,7 +2005,7 @@ def _remove_device(device: PairedDevice, teardown: dict[str, object]) -> None:
         "org.bluez.Adapter1",
     )
     for number, timeout in enumerate(REMOVE_DEVICE_TIMEOUTS_SECONDS, 1):
-        log.info("sending Adapter1.RemoveDevice for %s", device.device_path)
+        log.warning("sending Adapter1.RemoveDevice for %s", device.device_path)
         teardown["remove_attempts"] = number
         try:
             adapter.RemoveDevice(dbus.ObjectPath(device.device_path), timeout=timeout)
@@ -1980,6 +2025,17 @@ def forget_device(mac: str, *, adapter: str | None = None) -> None:
     normalized = mac.strip().upper()
     if not config.is_valid_mac(normalized):
         raise PairingError("invalid Bluetooth device address")
+    saved_mac = _saved_target_mac()
+    if saved_mac != normalized:
+        log.warning(
+            "refusing to unpair %s because it is not this account's saved BlueFerry target",
+            normalized,
+        )
+        raise PairingError(
+            f"{normalized} is not configured in this account's BlueFerry "
+            "settings; remove it in the system Bluetooth settings if you "
+            "want to unpair it from this computer."
+        )
     device = _find_device(normalized, adapter=adapter)
     adapter_name = (
         device.adapter_path.rsplit("/", 1)[-1]

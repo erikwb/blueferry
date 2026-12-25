@@ -26,6 +26,7 @@ def _pairing_reports_in_tmp(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "STATE_DIR", state)
     monkeypatch.setattr(config, "EVENTS_DB", state / "events.sqlite")
     monkeypatch.setattr(config, "CONTACTS_DB", state / "contacts.sqlite")
+    monkeypatch.setattr(pair_setup, "LOCAL_ENV_PATH", tmp_path / "local.env")
     monkeypatch.setattr(pair_setup, "_adapter_identity", lambda adapter, *_args, **_kwargs: {"name": adapter})
     monkeypatch.setattr(
         pair_setup,
@@ -99,6 +100,101 @@ def test_discovery_stops_as_soon_as_an_iphone_appears(monkeypatch):
     assert pair_setup.discover_devices(8) == [phone]
     assert sleeps == [0.25, 0.25]
     assert elapsed < 8
+
+
+def test_discover_devices_keeps_scanning_past_already_paired_iphone(monkeypatch):
+    paired_phone = _device(paired=True)
+    unpaired_phone = pair_setup.PairedDevice(
+        mac="02:00:00:00:00:02",
+        name="Second iPhone",
+        icon="phone",
+        trusted=False,
+        connected=False,
+        paired=False,
+        adapter_path="/org/bluez/hci0",
+        device_path="/org/bluez/hci0/dev_02_00_00_00_00_02",
+        uuids=frozenset(),
+        services_resolved=False,
+    )
+    scans = [[paired_phone], [paired_phone], [paired_phone, unpaired_phone]]
+    sleeps = []
+    elapsed = 0.0
+
+    class Adapter:
+        def Set(self, *_args):
+            pass
+
+        def StartDiscovery(self):
+            pass
+
+        def StopDiscovery(self):
+            pass
+
+    class ObjectManager:
+        def GetManagedObjects(self):
+            return {"/org/bluez/hci0": {"org.bluez.Adapter1": {}}}
+
+    class Bus:
+        def get_object(self, *_args):
+            return Adapter()
+
+    def sleep(seconds):
+        nonlocal elapsed
+        sleeps.append(seconds)
+        elapsed += seconds
+
+    monkeypatch.setattr(pair_setup, "_object_manager", ObjectManager)
+    monkeypatch.setattr(pair_setup, "get_system_bus", Bus)
+    monkeypatch.setattr(pair_setup.dbus, "Interface", lambda value, _iface: value)
+    monkeypatch.setattr(pair_setup, "list_devices", lambda: scans.pop(0))
+    monkeypatch.setattr(pair_setup.time, "monotonic", lambda: elapsed)
+    monkeypatch.setattr(pair_setup.time, "sleep", sleep)
+
+    assert pair_setup.discover_devices(8) == [paired_phone, unpaired_phone]
+    assert sleeps == [0.25, 0.25]
+    assert elapsed < 8
+
+
+def test_discover_devices_scans_until_deadline_when_only_paired_iphone_exists(
+    monkeypatch,
+):
+    paired_phone = _device(paired=True)
+    sleeps = []
+    elapsed = 0.0
+
+    class Adapter:
+        def Set(self, *_args):
+            pass
+
+        def StartDiscovery(self):
+            pass
+
+        def StopDiscovery(self):
+            pass
+
+    class ObjectManager:
+        def GetManagedObjects(self):
+            return {"/org/bluez/hci0": {"org.bluez.Adapter1": {}}}
+
+    class Bus:
+        def get_object(self, *_args):
+            return Adapter()
+
+    def sleep(seconds):
+        nonlocal elapsed
+        sleeps.append(seconds)
+        elapsed += seconds
+
+    monkeypatch.setattr(pair_setup, "_object_manager", ObjectManager)
+    monkeypatch.setattr(pair_setup, "get_system_bus", Bus)
+    monkeypatch.setattr(pair_setup.dbus, "Interface", lambda value, _iface: value)
+    monkeypatch.setattr(pair_setup, "list_devices", lambda: [paired_phone])
+    monkeypatch.setattr(pair_setup.time, "monotonic", lambda: elapsed)
+    monkeypatch.setattr(pair_setup.time, "sleep", sleep)
+
+    assert pair_setup.discover_devices(1) == [paired_phone]
+    assert elapsed == pytest.approx(1.0)
+    assert len(sleeps) == 4
 
 
 def test_discover_devices_starts_on_the_requested_adapter(monkeypatch):
@@ -506,6 +602,7 @@ def test_forget_records_bluez_state_before_and_after_remove(monkeypatch):
         def RemoveDevice(_path, *, timeout):
             assert timeout == pair_setup.REMOVE_DEVICE_TIMEOUTS_SECONDS[0]
 
+    pair_setup.LOCAL_ENV_PATH.write_text(f"BLUEFERRY_MAC={device.mac}\n")
     monkeypatch.setattr(pair_setup, "_find_device", lambda _mac, **_kwargs: device)
     monkeypatch.setattr(pair_setup, "_stop_user_service", lambda: None)
     monkeypatch.setattr(pair_setup, "clear_local_target", lambda: None)
@@ -644,7 +741,7 @@ def test_teardown_trace_survives_quickshell_helper_processes(monkeypatch):
     assert not pair_setup._teardown_trace_path().exists()
 
 
-def test_forget_stops_backend_removes_bond_and_clears_target(monkeypatch):
+def test_forget_stops_backend_removes_bond_and_clears_target(monkeypatch, caplog):
     device = _device(paired=True)
     calls = []
 
@@ -656,19 +753,58 @@ def test_forget_stops_backend_removes_bond_and_clears_target(monkeypatch):
         def RemoveDevice(self, path, *, timeout):
             calls.append(("remove", str(path), timeout))
 
+    pair_setup.LOCAL_ENV_PATH.write_text(f"BLUEFERRY_MAC={device.mac}\n")
     monkeypatch.setattr(pair_setup, "_find_device", lambda _mac, **_kwargs: device)
     monkeypatch.setattr(pair_setup, "_stop_user_service", lambda: calls.append("stop"))
     monkeypatch.setattr(pair_setup, "clear_local_target", lambda: calls.append("clear"))
     monkeypatch.setattr(pair_setup, "get_system_bus", Bus)
     monkeypatch.setattr(pair_setup.dbus, "Interface", lambda *_args: Adapter())
 
-    pair_setup.forget_device(device.mac, adapter="hci0")
+    with caplog.at_level("WARNING", logger="blueferry.pair_setup"):
+        pair_setup.forget_device(device.mac, adapter="hci0")
 
     assert calls == [
         "stop",
         ("remove", device.device_path, pair_setup.REMOVE_DEVICE_TIMEOUTS_SECONDS[0]),
         "clear",
     ]
+    assert f"sending Adapter1.RemoveDevice for {device.device_path}" in caplog.text
+
+
+@pytest.mark.parametrize("saved_mac", ["", "02:00:00:00:00:99"])
+def test_forget_refuses_device_not_saved_for_this_account(
+    monkeypatch, caplog, saved_mac,
+):
+    device = _device(paired=True)
+    calls = []
+    if saved_mac:
+        pair_setup.LOCAL_ENV_PATH.write_text(f"BLUEFERRY_MAC={saved_mac}\n")
+
+    class Adapter:
+        def RemoveDevice(self, path, *, timeout):
+            calls.append(("remove", str(path), timeout))
+
+    monkeypatch.setattr(pair_setup, "_find_device", lambda _mac, **_kwargs: device)
+    monkeypatch.setattr(pair_setup, "_stop_user_service", lambda: calls.append("stop"))
+    monkeypatch.setattr(pair_setup, "clear_local_target", lambda: calls.append("clear"))
+    monkeypatch.setattr(
+        pair_setup, "get_system_bus",
+        lambda: SimpleNamespace(get_object=lambda *_args: object()),
+    )
+    monkeypatch.setattr(pair_setup.dbus, "Interface", lambda *_args: Adapter())
+
+    with (
+        caplog.at_level("WARNING", logger="blueferry.pair_setup"),
+        pytest.raises(pair_setup.PairingError, match="not configured in this account"),
+    ):
+        pair_setup.forget_device(device.mac, adapter="hci0")
+
+    assert calls == []
+    assert f"refusing to unpair {device.mac}" in caplog.text
+    if saved_mac:
+        assert pair_setup.LOCAL_ENV_PATH.read_text() == f"BLUEFERRY_MAC={saved_mac}\n"
+    else:
+        assert not pair_setup.LOCAL_ENV_PATH.exists()
 
 
 def test_forget_removes_the_bond_on_the_saved_adapter(monkeypatch):
@@ -696,6 +832,7 @@ def test_forget_removes_the_bond_on_the_saved_adapter(monkeypatch):
         def RemoveDevice(self, path, *, timeout):
             calls.append(("remove", str(path), timeout))
 
+    pair_setup.LOCAL_ENV_PATH.write_text(f"BLUEFERRY_MAC={leftover.mac}\n")
     monkeypatch.setattr(pair_setup, "list_devices", lambda: [leftover, phone])
     monkeypatch.setattr(pair_setup, "_stop_user_service", lambda: calls.append("stop"))
     monkeypatch.setattr(pair_setup, "clear_local_target", lambda: calls.append("clear"))
@@ -714,6 +851,7 @@ def test_forget_removes_the_bond_on_the_saved_adapter(monkeypatch):
 
 def test_forget_clears_target_when_another_bluetooth_ui_removed_bond(monkeypatch):
     calls = []
+    pair_setup.LOCAL_ENV_PATH.write_text("BLUEFERRY_MAC=02:00:00:00:00:01\n")
     monkeypatch.setattr(pair_setup, "_find_device", lambda _mac, **_kwargs: None)
     monkeypatch.setattr(pair_setup, "_stop_user_service", lambda: calls.append("stop"))
     monkeypatch.setattr(pair_setup, "clear_local_target", lambda: calls.append("clear"))
@@ -738,6 +876,7 @@ def test_forget_treats_bluez_race_as_already_removed(monkeypatch):
                 name="org.bluez.Error.DoesNotExist",
             )
 
+    pair_setup.LOCAL_ENV_PATH.write_text(f"BLUEFERRY_MAC={device.mac}\n")
     monkeypatch.setattr(pair_setup, "_find_device", lambda _mac, **_kwargs: device)
     monkeypatch.setattr(pair_setup, "_stop_user_service", lambda: calls.append("stop"))
     monkeypatch.setattr(pair_setup, "clear_local_target", lambda: calls.append("clear"))
@@ -764,6 +903,7 @@ def test_forget_asks_again_when_bluez_does_not_answer(monkeypatch, answers):
                     "Did not receive a reply", name="org.freedesktop.DBus.Error.NoReply",
                 )
 
+    pair_setup.LOCAL_ENV_PATH.write_text(f"BLUEFERRY_MAC={device.mac}\n")
     monkeypatch.setattr(pair_setup, "_find_device", lambda _mac, **_kwargs: device)
     monkeypatch.setattr(pair_setup, "_stop_user_service", lambda: None)
     monkeypatch.setattr(pair_setup, "clear_local_target", lambda: calls.append("clear"))
@@ -3224,6 +3364,47 @@ def test_pairing_without_bearer_api_continues_with_map_and_pbap(monkeypatch):
     assert result.ancs == "disabled"
     assert result.ancs_enabled is False
     assert result.ancs_ready is False
+
+
+def test_pairing_succeeds_without_waiting_when_user_service_is_not_installed(
+    monkeypatch,
+):
+    device = _device(paired=True)
+    monkeypatch.setattr(pair_setup, "_device", lambda _mac, **_kwargs: device)
+    _compatible(monkeypatch, notifications=False)
+    monkeypatch.setattr(bluez_setup, "prepare_classic", lambda **_kwargs: True)
+    monkeypatch.setattr(bluez_setup, "register_advert", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(bluez_setup, "unregister_advert", lambda *_args: None)
+    monkeypatch.setattr(pair_setup, "trust_device", lambda *_args: None)
+    monkeypatch.setattr(pair_setup, "_prefer_bredr", lambda *_args: None)
+    saved = []
+    monkeypatch.setattr(
+        pair_setup, "write_local_env", lambda *args: saved.append(args),
+    )
+    monkeypatch.setattr(pair_setup, "_restart_user_service", lambda: False)
+    monkeypatch.setattr(
+        pair_setup,
+        "_wait_for_daemon_transports",
+        lambda **_kwargs: (_ for _ in ()).throw(
+            AssertionError("waited for an uninstalled daemon"),
+        ),
+    )
+    recorded: list[dict] = []
+    monkeypatch.setattr(
+        pair_setup,
+        "_record_pairing_report",
+        lambda attempt, **_kwargs: recorded.append(dict(attempt)) or None,
+    )
+
+    result = pair_setup.complete_pairing(device.mac, _allow_headless=True)
+
+    assert saved == [(device.mac, "hci0", False)]
+    assert result.service == pair_setup.SERVICE_NOT_INSTALLED
+    assert result.ancs == "disabled"
+    assert result.transports == pair_setup.PairingTransports()
+    events = [item["event"] for item in recorded[0]["timeline"]]
+    assert "daemon_service_not_installed" in events
+    assert "daemon_restarted" not in events
 
 
 @pytest.mark.parametrize("result", ["ready", "missing", "unknown"])

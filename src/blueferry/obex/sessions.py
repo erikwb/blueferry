@@ -24,6 +24,7 @@ from blueferry.bus import (
 )
 from blueferry.connectivity import is_map_connection_refused
 from blueferry.errors import ObexError
+from blueferry.obex.transfer import TransferFailed
 
 log = logging.getLogger(__name__)
 
@@ -191,14 +192,19 @@ class SessionManager:
             self._on_lost(reason)
 
     def report_error(self, error: Exception) -> None:
-        """Promote object/service disappearance errors into reconnects."""
+        """Promote transport, disappearance, and wedged-transfer errors into reconnects."""
         text = str(error)
-        if any(marker in text for marker in (
-            "UnknownObject", "ServiceUnknown", "NameHasNoOwner", "NoReply",
-        )):
-            self.map = None
-            self.pbap = None
-            self._notify_lost(text[:160])
+        if isinstance(error, (TransferFailed, TimeoutError)) or any(
+            marker in text for marker in (
+                "UnknownObject", "ServiceUnknown", "NameHasNoOwner", "NoReply",
+            )
+        ):
+            with self._publish_lock:
+                lost = self.map is not None or self.pbap is not None
+                self.map = None
+                self.pbap = None
+            if lost and not self._closing:
+                self._notify_lost(text[:160])
 
     def open_failures(self) -> dict[str, str]:
         """Only stable categories may leave the daemon, never an OBEX error string."""

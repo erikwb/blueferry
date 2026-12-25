@@ -63,6 +63,7 @@ _CHIPSETS = {
     "0bda:c85a": "RTL8852CE",
     "0e8d:7922": "MT7922",
     "0e8d:7961": "MT7921",
+    "0e8d:e616": "MT7922",
     "10ec:8852": "RTL8852AE",
     "10ec:b852": "RTL8852BE",
     "10ec:c852": "RTL8852CE",
@@ -603,6 +604,9 @@ _MIN_BLUEZ_BEARER_API = (5, 86)
 # The bearer interfaces first appeared here, without working methods.
 _MIN_BLUEZ_BEARER_INTERFACES = (5, 84)
 _MIN_BLUEZ_HFP_PLUGIN = (5, 87)
+# BlueZ obexd/client/session.c passed (tx_mtu, rx_mtu) swapped to g_obex_new()
+# until commit 99abc8a9e1 ("obexd: client: Fix connect RX MTU", BlueZ 5.84).
+_MIN_BLUEZ_OBEX_MTU_FIX = (5, 84)
 
 
 def _bluez_version_tuple(version: object) -> tuple[int, ...] | None:
@@ -639,6 +643,18 @@ def bluez_lacks_bearer_interfaces(version: object) -> bool:
     """
     parsed = _bluez_version_tuple(version)
     return parsed is not None and parsed < _MIN_BLUEZ_BEARER_INTERFACES
+
+
+def bluez_obex_mtu_swapped(version: object) -> bool:
+    """Return whether this BlueZ predates the obexd RX/TX MTU swap fix (5.84).
+
+    Before BlueZ 5.84 (commit 99abc8a9e1), ``obexd/client/session.c`` passed
+    ``tx_mtu`` and ``rx_mtu`` in reversed order to ``g_obex_new()``. Against an
+    iPhone's 672-byte L2CAP output MTU, gobex tries to send larger unfragmented
+    OBEX PUT packets and fails with ``EMSGSIZE`` ("Message too long").
+    """
+    parsed = _bluez_version_tuple(version)
+    return parsed is not None and parsed < _MIN_BLUEZ_OBEX_MTU_FIX
 
 
 def bluez_stack(

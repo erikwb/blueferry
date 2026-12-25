@@ -220,6 +220,33 @@ def test_controller_hardware_replaces_a_generic_usb_product(tmp_path) -> None:
     assert "MT7921" in str(identity["summary"])
 
 
+def test_controller_hardware_maps_mediatek_rz616_usb_id(tmp_path) -> None:
+    usb = tmp_path / "bus" / "usb" / "1-4"
+    iface = usb / "1-4:1.0"
+    iface.mkdir(parents=True)
+    usb.joinpath("idVendor").write_text("0e8d\n")
+    usb.joinpath("idProduct").write_text("e616\n")
+    usb.joinpath("manufacturer").write_text("MediaTek Inc.\n")
+    usb.joinpath("product").write_text("Wireless_Device\n")
+    drivers = tmp_path / "bus" / "usb" / "drivers" / "btusb"
+    drivers.mkdir(parents=True)
+    iface.joinpath("driver").symlink_to(drivers)
+    hci = tmp_path / "class" / "bluetooth" / "hci0"
+    hci.mkdir(parents=True)
+    hci.joinpath("device").symlink_to(iface)
+
+    identity = controller_hardware(
+        "hci0",
+        run_command=lambda *_args, **_kwargs: _btmgmt(""),
+        sys_root=tmp_path,
+    )
+
+    assert identity["vendor"] == "MediaTek"
+    assert identity["product"] == "MT7922"
+    assert identity["usb_id"] == "0e8d:e616"
+    assert "MT7922" in str(identity["summary"])
+
+
 def test_controller_hardware_ignores_invalid_adapter_names(tmp_path) -> None:
     identity = controller_hardware(
         "../etc",

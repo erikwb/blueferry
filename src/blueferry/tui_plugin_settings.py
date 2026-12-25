@@ -33,6 +33,7 @@ from textual import events, on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.content import Content
 from textual.screen import ModalScreen
 from textual.widget import Widget
 from textual.widgets import Button, Checkbox, Input, OptionList, Select, Static
@@ -49,8 +50,8 @@ from blueferry.tui_tasks import SerialTaskRunner, TextualTaskRunner, timer_facto
 # (on_change, opener) -> model; tests pass fakes.
 ModelFactory = Callable[[Callable[[], None], Callable[[str], None]], PluginSettingsModel]
 LogReader = Callable[[str], tuple[Any, str]]
-_OK = "#86efac"
-_ERROR = "#fca5a5"
+_OK = "$text-success"
+_ERROR = "$text-error"
 
 
 def _plain(value: object) -> str:
@@ -71,29 +72,35 @@ def default_model(node: Widget) -> ModelFactory:
     return make
 
 
-def plugin_line(plugin: Mapping[str, Any]) -> Text:
+def plugin_line(plugin: Mapping[str, Any]) -> Content:
     """One installed plugin: on/off, name and version, state, capabilities."""
     mark = "●" if plugin.get("enabled") else "○"
-    text = Text(f"{mark} ", style=_OK if plugin.get("enabled") else "dim")
-    text.append(_plain(present.plugin_title(plugin)), style="bold")
+    parts: list[str | tuple[str, str]] = [
+        (f"{mark} ", _OK if plugin.get("enabled") else "dim"),
+        (_plain(present.plugin_title(plugin)), "bold"),
+    ]
     subtitle = present.plugin_subtitle(plugin)
     if subtitle:
-        text.append(f"  {_plain(subtitle)}", style="dim")
+        parts.append((f"  {_plain(subtitle)}", "dim"))
     if plugin.get("detail"):
-        text.append(f"\n    {_plain(plugin['detail'])}", style="dim")
-    return text
+        parts.append((f"\n    {_plain(plugin['detail'])}", "dim"))
+    return Content.assemble(*parts)
 
 
-def store_line(card: Mapping[str, Any]) -> Text:
+def store_line(card: Mapping[str, Any]) -> Content:
     """One plugin of a plugin list with what Enter would do."""
     emoji = _plain(card.get("emoji"))
-    text = Text(f"{emoji} " if emoji else "")
-    text.append(_plain(card.get("name")), style="bold")
-    text.append(f"  [{_plain(card.get('stateText'))}]",
-                style="#7dd3fc" if card.get("installable") else "dim")
+    parts: list[str | tuple[str, str]] = []
+    if emoji:
+        parts.append(f"{emoji} ")
+    parts.append((_plain(card.get("name")), "bold"))
+    parts.append((
+        f"  [{_plain(card.get('stateText'))}]",
+        "$text-accent" if card.get("installable") else "dim",
+    ))
     for line in present.store_subtitle(card).splitlines():
-        text.append(f"\n    {_plain(line)}", style="dim")
-    return text
+        parts.append((f"\n    {_plain(line)}", "dim"))
+    return Content.assemble(*parts)
 
 
 class PluginsPane(Vertical):
@@ -207,9 +214,11 @@ class PluginsPane(Vertical):
         message = _plain(state["message"])
         line = self.query_one("#plugins-message", Static)
         if busy:
-            line.update(Text(_("Working…"), style="dim"))
+            line.update(Content.assemble((_("Working…"), "dim")))
         else:
-            line.update(Text(message, style=_OK if state["messageOk"] is not False else _ERROR))
+            line.update(Content.assemble((
+                message, _OK if state["messageOk"] is not False else _ERROR,
+            )))
         line.display = busy or bool(message)
         self._render_plugins(state)
         self._render_store(state)
@@ -269,9 +278,9 @@ class PluginsPane(Vertical):
         if not store.get("loaded"):
             listing.add_option(Option(Text(_("Loading…"), style="dim"), disabled=True))
         for problem in store.get("problems") or []:
-            listing.add_option(Option(Text(
-                f"{_plain(problem['index'])}: {_plain(problem['problem'])}", style=_ERROR),
-                disabled=True))
+            listing.add_option(Option(Content.assemble((
+                f"{_plain(problem['index'])}: {_plain(problem['problem'])}", _ERROR,
+            )), disabled=True))
         if self.store_ids:
             listing.highlighted = (highlighted if highlighted is not None
                                    and highlighted < len(self.store_ids) else 0)
@@ -451,8 +460,9 @@ class PluginsPane(Vertical):
         event.stop()
         url = self.query_one("#plugins-url", Input).value.strip()
         if not present.is_https(url):
-            self.query_one("#plugins-message", Static).update(Text(
-                _("Type an https:// Git URL first."), style=_ERROR))
+            self.query_one("#plugins-message", Static).update(Content.assemble((
+                _("Type an https:// Git URL first."), _ERROR,
+            )))
             self.query_one("#plugins-message", Static).display = True
             return
         if self.model is not None and not self._busy():
@@ -491,12 +501,13 @@ class InstallConfirmScreen(ModalScreen[bool]):
 
     def compose(self) -> ComposeResult:
         heading, confirm = present.install_texts(self.pending)
-        text = Text()
+        parts: list[str | tuple[str, str]] = []
         for row in self.pending.get("rows") or []:
-            if text:
-                text.append("\n")
-            text.append(f"{_plain(row['label'])}: ", style="bold #7dd3fc")
-            text.append(_lines(row["value"]))
+            if parts:
+                parts.append("\n")
+            parts.append((f"{_plain(row['label'])}: ", "bold $text-accent"))
+            parts.append(_lines(row["value"]))
+        text = Content.assemble(*parts)
         with Vertical(id="plugin-install-dialog", classes="dialog"):
             yield Static(heading, classes="dialog-title")
             with VerticalScroll(id="plugin-install-rows"):
@@ -598,7 +609,9 @@ class PluginLogScreen(ModalScreen[None]):
         self.query_one("#plugin-log-scroll", VerticalScroll).scroll_end(animate=False)
 
     def _failed(self, message: str) -> None:
-        self.query_one("#plugin-log-text", Static).update(Text(_plain(message), style=_ERROR))
+        self.query_one("#plugin-log-text", Static).update(
+            Content.assemble((_plain(message), _ERROR))
+        )
 
     @on(Button.Pressed, "#plugin-log-reload")
     def _reload_button(self) -> None:
@@ -854,7 +867,7 @@ class PluginConfigScreen(ModalScreen[None]):
             form_error = _plain(
                 _("Could not load the plugin's settings: {error}").format(error=load_error))
         error_line = self.query_one("#plugin-config-form-error", Static)
-        error_line.update(Text(form_error, style=_ERROR))
+        error_line.update(Content.assemble((form_error, _ERROR)))
         error_line.display = bool(form_error)
         for button in self.custom_buttons.values():
             button.disabled = not controls.custom
@@ -867,14 +880,15 @@ class PluginConfigScreen(ModalScreen[None]):
         ):
             widget = self.query_one(ident, Static)
             style = {"success": _OK, "error": _ERROR}.get(line.style, "dim")
-            widget.update(Text(f"{'… ' if line.spinning else ''}{_plain(line.text)}",
-                               style=style))
+            widget.update(Content.assemble((
+                f"{'… ' if line.spinning else ''}{_plain(line.text)}", style,
+            )))
             widget.display = line.visible
         visible = set(check.get("visible") or [])
         for key, item in self.fields.items():
             reason = self.error_of(key)
             item.box.display = key in visible
-            item.error.update(Text(_plain(reason), style=_ERROR))
+            item.error.update(Content.assemble((_plain(reason), _ERROR)))
             item.error.display = bool(reason)
         for group, body, help_text, toggle in self.sections:
             is_open = self._open(group)

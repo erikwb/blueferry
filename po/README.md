@@ -32,6 +32,11 @@ grep '\.py$' po/POTFILES.in | xgettext --files-from=- --language=Python \
 lupdate $(grep '\.qml$' po/POTFILES.in) -ts po/blueferry_<locale>.ts
 ```
 
+`lupdate` has to be the Qt 6 one. Where a plain `lupdate` is Qt 5's (Arch with
+`qt5-tools` installed), call `lupdate6`, `lupdate-qt6` or
+`/usr/lib/qt6/bin/lupdate` instead; Qt 5's reads these QML files and extracts
+nothing.
+
 There are no placeholder catalogs. When a real translation is added, compile
 gettext catalogs to `usr/share/locale/<language>/LC_MESSAGES/blueferry.mo` and
 Qt catalogs to `usr/share/blueferry/translations/blueferry_<locale>.qm`, then

@@ -47,6 +47,37 @@ def test_unknown_object_send_error_triggers_reconnect() -> None:
     assert reasons
 
 
+@pytest.mark.parametrize("error", [
+    sessions_mod.TransferFailed("OBEX transfer reported error: /session1/transfer1"),
+    TimeoutError("OBEX transfer /session1/transfer1 timed out after 30s (last status: queued)"),
+])
+def test_transfer_error_or_timeout_triggers_reconnect_once(error: Exception) -> None:
+    reasons = []
+    manager = SessionManager(on_lost=reasons.append)
+    manager.map = ObexSession("MAP", "/session1")
+    manager.pbap = ObexSession("PBAP", "/session2")
+
+    manager.report_error(error)
+    # A late second error after sessions were already cleared does not re-trigger loss.
+    manager.report_error(error)
+
+    assert manager.map is None
+    assert manager.pbap is None
+    assert len(reasons) == 1
+    assert str(error)[:80] in reasons[0]
+
+
+def test_unrelated_error_does_not_invalidate_sessions() -> None:
+    reasons = []
+    manager = SessionManager(on_lost=reasons.append)
+    manager.map = ObexSession("MAP", "/session1")
+
+    manager.report_error(ValueError("invalid local input"))
+
+    assert manager.map is not None
+    assert reasons == []
+
+
 def test_failed_pbap_open_keeps_map_and_retries_only_pbap(monkeypatch) -> None:
     manager = SessionManager()
     attempts = []

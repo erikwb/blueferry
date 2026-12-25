@@ -96,6 +96,73 @@ def test_issue_url_labels_a_pairing_issue_with_adapter_and_outcome() -> None:
     ) == "Pairing issue: MediaTek MT7921 — MAP/PBAP success, ANCS fail"
 
 
+def test_issue_title_marks_compatibility_mode_ancs_as_disabled() -> None:
+    controller = {
+        "name": "hci0",
+        "vendor": "MediaTek",
+        "product": "Wireless_Device",
+        "usb_id": "0e8d:e616",
+    }
+    assert quirks_report.issue_title(
+        {
+            "controller": controller,
+            "pairing_options": {"compatibility_mode": True, "explicit_pairing": False},
+            "pairing_policy": {
+                "ancs_capable": True,
+                "ancs_enabled": False,
+                "mode": "compatibility",
+                "reason": "user-override",
+            },
+            "outcome": {"map": True, "pbap": True, "ancs": False},
+        }
+    ) == "Pairing issue: MediaTek MT7922 — MAP/PBAP success, ANCS disabled"
+    assert quirks_report.issue_title(
+        {
+            "controller": controller,
+            "pairing_policy": {
+                "ancs_capable": False,
+                "ancs_enabled": False,
+                "mode": "compatibility",
+                "reason": "ancs-unavailable",
+            },
+            "outcome": {"map": True, "pbap": True, "ancs": False},
+        }
+    ) == "Pairing issue: MediaTek MT7922 — MAP/PBAP success, ANCS disabled"
+    assert quirks_report.issue_title(
+        {
+            "controller": controller,
+            "pairing_options": {"compatibility_mode": True},
+            "outcome": {"map": True, "pbap": True, "ancs": False},
+        }
+    ) == "Pairing issue: MediaTek MT7922 — MAP/PBAP success, ANCS disabled"
+    assert quirks_report.issue_title(
+        {
+            "controller": controller,
+            "pairing_policy": {
+                "ancs_capable": True,
+                "ancs_enabled": True,
+                "mode": "full",
+                "reason": "ancs-available",
+            },
+            "outcome": {"map": True, "pbap": True, "ancs": False},
+        }
+    ) == "Pairing issue: MediaTek MT7922 — MAP/PBAP success, ANCS fail"
+    assert quirks_report.issue_title(
+        {
+            "controller": controller,
+            "pairing_policy": {"ancs_enabled": False},
+            "outcome": {"bonded": True, "setup_complete": False, "ancs": None},
+        }
+    ) == "Pairing issue: MediaTek MT7922 — bonded, setup failed"
+    assert quirks_report.issue_title(
+        {
+            "controller": controller,
+            "pairing_policy": {"ancs_enabled": False},
+            "outcome": {"map": True, "pbap": True, "ancs": True},
+        }
+    ) == "Pairing issue: MediaTek MT7922 — MAP/PBAP success, ANCS success"
+
+
 def test_save_report_delta_compacts_repeated_bluez_snapshots(tmp_path) -> None:
     initial = {
         "device": {"paired": False, "trusted": False},

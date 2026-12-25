@@ -63,4 +63,5 @@ class AncsEvent:
             "subtitle": self.subtitle,
             "body": self.body,
             "seen_at": self.seen_at.isoformat(),
+            "date": self.date,
         }

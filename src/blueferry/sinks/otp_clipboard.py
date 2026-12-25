@@ -25,7 +25,7 @@ from blueferry.events import SmsEvent
 from blueferry.notification_policy import NO_NOTIFICATIONS
 from blueferry.otp import extract_otp
 from blueferry.otp_clipboard import ClipboardTicket, ClipboardWriter
-from blueferry.otp_context import OtpContext, OtpMetadata
+from blueferry.otp_context import MAX_CODE_AGE, OtpContext, OtpMetadata
 from blueferry.text_safety import terminal_text
 
 log = logging.getLogger(__name__)
@@ -33,9 +33,6 @@ log = logging.getLogger(__name__)
 _APP_NAME = "BlueFerry"
 _NOTIFICATIONS_NAME = "org.freedesktop.Notifications"
 _NOTIFICATIONS_PATH = "/org/freedesktop/Notifications"
-# A code this old has probably expired or been used; copying it would
-# surprise the user by replacing whatever they copied since.
-MAX_CODE_AGE = timedelta(minutes=5)
 MetadataResolver = Callable[[SmsEvent, Callable[[OtpMetadata | None], None]], None]
 # At most this many codes per window; a burst is far more likely spam or a
 # bug than a series of logins.
@@ -227,6 +224,7 @@ class OtpClipboardSink:
         self._seen: OrderedDict[str, None] = OrderedDict()
         self._pending_confirms: set[int] = set()
         self._pending_checks: set[int] = set()
+        self._candidate_checks: dict[int, int] = {}
         self._pending_candidates: dict[int, tuple[SmsEvent, datetime]] = {}
         self._warned_fallback = False
         self._writer.start_probe()
@@ -241,6 +239,7 @@ class OtpClipboardSink:
                 log.debug("could not cancel a clipboard confirmation", exc_info=True)
         self._pending_confirms.clear()
         self._pending_checks.clear()
+        self._candidate_checks.clear()
         self._pending_candidates.clear()
         self._context.clear()
         self._writer.close()
@@ -333,21 +332,51 @@ class OtpClipboardSink:
         self._request_sequence += 1
         sequence = self._request_sequence
         self._pending_candidates[sequence] = (event, now + MAX_CODE_AGE)
+        # ANCS may already have arrived before MAP.
+        if self._context.is_direct(event):
+            self._check_metadata(event, code, sequence)
+            return
         source: int | None = None
 
         def check() -> bool:
             if source is not None:
                 self._pending_checks.discard(source)
-            self._check_metadata(event, code, sequence)
+            if self._candidate_checks.pop(sequence, None) is not None:
+                self._check_metadata(event, code, sequence)
             return False
 
         source = self._schedule_ms(_GROUP_GRACE_MS, check)
         self._pending_checks.add(source)
+        self._candidate_checks[sequence] = source
 
     def handle_ancs(self, event: AncsEvent) -> None:
         if not self._closed:
             self._context.ancs(event)
             self._invalidate_candidates()
+            self._check_confirmed_direct()
+
+    def _check_confirmed_direct(self) -> None:
+        """End the group grace early once ANCS shows a one-to-one message.
+
+        The grace period waits for group evidence. When the Messages
+        notification for a candidate has arrived and unambiguously shows a
+        one-to-one conversation, there is nothing left to wait for.
+        """
+        for sequence, source in list(self._candidate_checks.items()):
+            pending = self._pending_candidates.get(sequence)
+            if pending is None or not self._context.is_direct(pending[0]):
+                continue
+            if self._candidate_checks.pop(sequence, None) is None:
+                continue
+            self._pending_checks.discard(source)
+            try:
+                self._cancel(source)
+            except Exception:
+                log.debug("could not cancel a group grace timer", exc_info=True)
+            event = pending[0]
+            code = extract_otp(getattr(event, "body", None))
+            if code is not None:
+                self._check_metadata(event, code, sequence)
 
     def message_read(self, handle: str) -> None:
         self._context.read(handle)

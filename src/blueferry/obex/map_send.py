@@ -21,9 +21,9 @@ from collections.abc import Sequence
 import dbus
 import dbus.exceptions
 
-from blueferry.bus import obex
+from blueferry.bus import close_obex_profile_bus, obex
 from blueferry.limits import MAX_OUTGOING_BODY_BYTES
-from blueferry.obex.transfer import TransferStatusWatch, wait_for_transfer
+from blueferry.obex.transfer import TransferFailed, TransferStatusWatch, wait_for_transfer
 from blueferry.private_files import create_runtime_private_file
 from blueferry.recipients import InvalidRecipient, validate_recipient
 
@@ -163,12 +163,25 @@ def _push_bmessage(
         log.info("transfer: %s", transfer_path)
 
         initial = dict(ret[1]) if isinstance(ret, tuple | list) and len(ret) > 1 else {}
-        status = wait_for_transfer(
-            transfer_path,
-            initial_status=str(initial.get("Status", "queued")),
-            timeout_s=poll_timeout_s,
-            terminal_status=lambda timeout: watch.terminal(transfer_path, timeout),
-        )
+        try:
+            status = wait_for_transfer(
+                transfer_path,
+                initial_status=str(initial.get("Status", "queued")),
+                timeout_s=poll_timeout_s,
+                terminal_status=lambda timeout: watch.terminal(transfer_path, timeout),
+            )
+        except (TransferFailed, TimeoutError):
+            # BlueZ gobex (prior to commit 71d4724db3) frees a failed TX
+            # request without clearing obex->pending_req, permanently wedging
+            # the MAP session until its D-Bus owner disconnects. Release the
+            # private MAP owner now (without calling RemoveSession) so obexd
+            # drops the wedged session immediately rather than blocking later
+            # messages or racing with the reconnect attempt.
+            try:
+                close_obex_profile_bus("MAP")
+            except Exception:
+                log.debug("could not close MAP owner after failed send", exc_info=True)
+            raise
         log.info("send result: status=%s", status)
         return transfer_path
     finally:

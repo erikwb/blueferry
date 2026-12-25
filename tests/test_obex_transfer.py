@@ -249,11 +249,26 @@ def test_progress_cannot_extend_overall_timeout(cancel) -> None:
     cancel.assert_called_once_with(timeout=2.0)
 
 
-def test_explicit_transfer_error_fails() -> None:
+def test_explicit_transfer_error_fails(cancel) -> None:
     with pytest.raises(TransferFailed):
         wait_for_transfer(
             "/transfer/3", initial_status="error", timeout_s=1,
         )
+    cancel.assert_not_called()
+
+
+def test_polled_transfer_error_does_not_cancel(cancel) -> None:
+    clock = _Clock()
+    statuses = iter(["queued", "active", "error"])
+    with pytest.raises(TransferFailed):
+        wait_for_transfer(
+            "/transfer/3b",
+            timeout_s=5,
+            get_status=lambda: next(statuses),
+            monotonic=clock,
+            sleep=clock.sleep,
+        )
+    cancel.assert_not_called()
 
 
 @pytest.mark.parametrize("initial_status", ["queued", "active"])
