@@ -71,7 +71,12 @@ from blueferry.contact_sync import ContactSync
 from blueferry.contacts import ContactsResolver
 from blueferry.cover_art import PhoneCoverArt
 from blueferry.dbus_service import MessagesService, claim_bus_name
-from blueferry.errors import BlueFerryError, DeclinedNotSentError, NotReadyError
+from blueferry.errors import (
+    BlueFerryError,
+    DeclinedNotSentError,
+    NotReadyError,
+    SendOutcomeUnknownError,
+)
 from blueferry.event_dispatcher import EventDispatcher
 from blueferry.events import SmsEvent
 from blueferry.features import FeatureSettings
@@ -259,6 +264,7 @@ class Daemon:
             ancs_app_seen=self.notification_apps.observe,
             ancs_app_muted=self.notification_apps.is_muted,
             on_call_action=self._notification_call_action,
+            on_message_reply=self._notification_message_reply,
             quick_replies=self._notification_quick_replies,
             # Always wired, so switching photos on needs no new sink; it
             # returns no icon while photos are off.
@@ -929,6 +935,35 @@ class Daemon:
         except BlueFerryError as error:
             log.info("could not decline with a message (%s)", error.dbus_suffix)
             self.events.call_reply_failed(declined=False)
+
+    def _notification_message_reply(
+        self, recipient: str, text: str, message_path: str | None = None,
+    ) -> None:
+        """Send an inline reply typed directly in a desktop message popup."""
+        operations = getattr(self._dbus_service, "operations", None)
+        if operations is None:
+            log.info("cannot send a notification reply before the D-Bus service is up")
+            self.events.message_reply_failed()
+            return
+
+        def succeeded(_transfer: object) -> None:
+            if message_path:
+                self._defer_message_read_path(message_path)
+
+        def failed(error: Exception) -> None:
+            suffix = getattr(error, "dbus_suffix", type(error).__name__)
+            log.info("message reply from a notification failed (%s)", suffix)
+            self.events.message_reply_failed(
+                unknown_outcome=isinstance(error, SendOutcomeUnknownError),
+            )
+
+        try:
+            operations.send(recipient, text, succeeded, failed)
+        except BlueFerryError as error:
+            log.info("could not queue message reply from notification (%s)", error.dbus_suffix)
+            self.events.message_reply_failed(
+                unknown_outcome=isinstance(error, SendOutcomeUnknownError),
+            )
 
     def _phone_status(self) -> dict[str, object]:
         """GetStatus keys for the phone's battery, signal and network.

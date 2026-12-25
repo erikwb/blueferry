@@ -1,6 +1,8 @@
 [Unit]
 Description=BlueFerry — iPhone↔Linux Bluetooth bridge
 Documentation=https://github.com/erikwb/blueferry
+After=graphical-session.target obex.service wireplumber.service
+Wants=obex.service
 # The package enables this unit for every user in the vendor target. Only
 # users who completed pairing have configuration and should start a daemon.
 ConditionPathExists=%h/.config/blueferry/local.env
