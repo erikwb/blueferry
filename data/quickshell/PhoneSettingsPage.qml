@@ -107,6 +107,7 @@ Rectangle {
     configured: root.setup.configured
     backendStatus: root.connectionStatus
     pairingReady: root.setup.pairingReady
+    ancsLimitedController: root.setup.ancsLimitedController
   }
 
   function ancsLimited() {

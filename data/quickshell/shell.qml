@@ -177,6 +177,7 @@ ShellRoot {
     bluezActive: setupController.bluezActive
     configured: setupController.configured
     backendStatus: root.backendStatus
+    ancsLimitedController: setupController.ancsLimitedController
   }
 
   Connections {

@@ -9985,6 +9985,54 @@ def test_notification_access_is_live_and_independent_of_sms_history(qml_engine, 
         presenter.deleteLater()
 
 
+@pytest.mark.parametrize("shell", [True, False])
+def test_ancs_limited_controller_does_not_wait_for_notification_setup(qml_engine, shell):
+    status = {
+        "daemon": True, "map": True, "pbap": True, "ancs": False,
+        "ancs_limited_controller": True, "controller_vendor": "Realtek",
+    }
+    if shell:
+        component = _component(qml_engine, "data/quickshell/OnboardingState.qml")
+        presenter = component.createWithInitialProperties({
+            "notificationsSupported": True, "bluezActive": True, "configured": True,
+            "ancsLimitedController": True, "backendStatus": status,
+        })
+    else:
+        component = _component(qml_engine, "src/blueferry/qt/qml/OnboardingSummary.qml")
+        presenter = component.createWithInitialProperties({
+            "stage": "ready-without-ancs",
+            "compatibility": {
+                "notifications_supported": True,
+                "ancs_limited_controller": True,
+                "controller_vendor": "Realtek",
+            },
+            "status": status,
+        })
+    assert presenter is not None
+    qml_engine.globalObject().setProperty("limitedSetup", qml_engine.newQObject(presenter))
+    try:
+        if shell:
+            assert presenter.property("stage") == "ready-without-ancs"
+            assert _evaluate(qml_engine, "limitedSetup.pendingIphoneSetupText()") == ""
+            assert presenter.setProperty("backendStatus", {**status, "map": False})
+            assert presenter.property("stage") == "iphone-settings"
+            text = _evaluate(qml_engine, "limitedSetup.pendingIphoneSetupText()")
+            assert "Show Message Notifications" in text
+            assert "Waiting for Bluetooth LE" not in text
+            assert presenter.setProperty("backendStatus", {**status, "ancs": True})
+            assert presenter.property("stage") == "ready"
+        else:
+            assert "Messages Are Connected" in presenter.property("text")
+            assert "This Realtek adapter does not support iPhone system notifications" in presenter.property("text")
+            assert presenter.setProperty("stage", "iphone-settings")
+            assert presenter.setProperty("status", {**status, "map": False})
+            text = presenter.property("text")
+            assert "Show Message Notifications" in text
+            assert "Messages and contacts are connected" not in text
+    finally:
+        presenter.deleteLater()
+
+
 def test_qt_thread_switch_and_read_refresh_keep_both_viewports(qml_engine, settings_window):
     window, bridge = settings_window
     window.resize(1500, 700)

@@ -10,6 +10,7 @@ from blueferry.bluetooth_capabilities import (
     bluez_stack,
     compatibility,
     controller_hardware,
+    controller_vendor_status,
 )
 from blueferry.errors import PairingError
 
@@ -25,6 +26,107 @@ def test_realtek_and_broadcom_are_ancs_limited_vendors() -> None:
     assert ancs_limited_vendor("Intel") is False
     assert ancs_limited_vendor("MediaTek") is False
     assert ancs_limited_vendor("") is False
+
+
+def test_controller_vendor_status_detects_rebranded_realtek_and_broadcom() -> None:
+    # AzureWave 13d3:3601 carries Realtek silicon under AzureWave's USB ID (#429).
+    assert controller_vendor_status({
+        "vendor": "AzureWave",
+        "usb_manufacturer": "Realtek",
+        "manufacturer_id": 93,
+    }) == ("Realtek", True)
+    # Daemon startup only inspects sysfs (no btmgmt), so usb_manufacturer must suffice.
+    assert controller_vendor_status({
+        "vendor": "AzureWave",
+        "usb_manufacturer": "Realtek",
+    }) == ("Realtek", True)
+    assert controller_vendor_status({
+        "vendor": "AzureWave",
+        "usb_manufacturer": "Realtek Semiconductor Corp.",
+    }) == ("Realtek", True)
+    assert controller_vendor_status({
+        "vendor": "AzureWave",
+        "manufacturer_id": 93,
+    }) == ("Realtek", True)
+    assert controller_vendor_status({
+        "vendor": "",
+        "usb_manufacturer": "Broadcom Corp",
+    }) == ("Broadcom", True)
+    assert controller_vendor_status({
+        "vendor": "",
+        "usb_manufacturer": "Cypress Semiconductor",
+    }) == ("Cypress", True)
+    # AzureWave MediaTek modules must not be marked ANCS-limited.
+    assert controller_vendor_status({
+        "vendor": "AzureWave",
+        "usb_manufacturer": "MediaTek Inc.",
+        "manufacturer_id": 70,
+    }) == ("AzureWave", False)
+    assert controller_vendor_status({
+        "vendor": "AzureWave",
+        "usb_manufacturer": "MediaTek Inc.",
+    }) == ("AzureWave", False)
+    assert controller_vendor_status({
+        "vendor": "Intel",
+        "manufacturer_id": 2,
+    }) == ("Intel", False)
+
+
+def test_compatibility_marks_azurewave_13d3_3601_as_ancs_limited(
+    monkeypatch, tmp_path,
+) -> None:
+    usb = tmp_path / "bus" / "usb" / "1-4"
+    iface = usb / "1-4:1.0"
+    iface.mkdir(parents=True)
+    usb.joinpath("idVendor").write_text("13d3\n")
+    usb.joinpath("idProduct").write_text("3601\n")
+    usb.joinpath("manufacturer").write_text("Realtek\n")
+    usb.joinpath("product").write_text("Bluetooth Radio\n")
+    drivers = tmp_path / "bus" / "usb" / "drivers" / "btusb"
+    drivers.mkdir(parents=True)
+    iface.joinpath("driver").symlink_to(drivers)
+    hci = tmp_path / "class" / "bluetooth" / "hci0"
+    hci.mkdir(parents=True)
+    hci.joinpath("device").symlink_to(iface)
+
+    class Manager:
+        @staticmethod
+        def GetManagedObjects():
+            return {"/org/bluez/hci0": {"org.bluez.Adapter1": {}}}
+
+    def run_command(command, **_kwargs):
+        if command[0] == "bluetoothctl" or command[-1] == "--version":
+            return _btmgmt("bluetoothctl: 5.87\n")
+        return _btmgmt(
+            "hci0: Primary controller\n"
+            "\taddr 02:00:AA:BB:CC:DD version 12 manufacturer 93 class 0x7c0408\n"
+            "\tsupported settings: powered ssp br/edr le advertising secure-conn\n"
+            "\tcurrent settings: powered ssp br/edr le secure-conn\n"
+        )
+
+    from blueferry import bluetooth_capabilities
+
+    monkeypatch.setattr(
+        bluetooth_capabilities,
+        "controller_hardware",
+        lambda adapter, **kwargs: controller_hardware(
+            adapter, sys_root=tmp_path, **kwargs,
+        ),
+    )
+
+    result = compatibility(
+        "hci0",
+        adapter_name="hci0",
+        object_manager=Manager,
+        run_command=run_command,
+        support_status=lambda: {"active": True},
+    )
+
+    assert result["controller_vendor"] == "Realtek"
+    assert result["ancs_limited_controller"] is True
+    # Capability-based probe keeps notifications_supported and Connect-first.
+    assert result["notifications_supported"] is True
+    assert result["explicit_pairing_default"] is False
 
 
 def test_bluez_bearer_api_requires_5_86_or_newer() -> None:

@@ -782,3 +782,27 @@ def test_le_bond_detection_applies_only_where_ancs_is_expected(make_daemon, monk
     identity["ancs_limited_controller"] = False
     monkeypatch.setattr(daemon.config, "ANCS_ENABLED", False)
     assert not value._le_bond_detection_applies()
+
+
+def test_daemon_controller_identity_detects_azurewave_realtek_from_sysfs(
+    make_daemon, monkeypatch,
+):
+    value = make_daemon()
+    monkeypatch.setattr(
+        daemon,
+        "controller_hardware",
+        lambda _adapter: {
+            "name": "hci0",
+            "usb_id": "13d3:3601",
+            "vendor": "AzureWave",
+            "usb_manufacturer": "Realtek",
+            "product": "Bluetooth Radio",
+        },
+    )
+    monkeypatch.setattr(daemon.config, "ANCS_ENABLED", True)
+
+    assert value._controller_identity() == {
+        "controller_vendor": "Realtek",
+        "ancs_limited_controller": True,
+    }
+    assert not value._le_bond_detection_applies()

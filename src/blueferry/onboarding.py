@@ -213,6 +213,11 @@ def derive_stage(
             return OnboardingStage.READY
         if NOTIFICATION_ACCESS in status_values.get("verified_iphone_setup", ()):
             return OnboardingStage.RECONNECTING_NOTIFICATIONS
+        if (
+            compatibility.get("ancs_limited_controller")
+            or status_values.get("ancs_limited_controller")
+        ):
+            return OnboardingStage.READY_WITHOUT_ANCS
         return OnboardingStage.IPHONE_SETTINGS
     if status_values.get("daemon"):
         return OnboardingStage.IPHONE_SETTINGS

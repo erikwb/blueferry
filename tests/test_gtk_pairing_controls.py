@@ -59,8 +59,11 @@ def _exercise_gtk_controls():
         from tests.client_fakes import ManualRunner
 
         page = status.SettingsDialog(
-            SimpleNamespace(connect=lambda *_args: None,
-                            task_runner=lambda *_args: ManualRunner()),
+            SimpleNamespace(
+                connect=lambda *_args: None,
+                task_runner=lambda *_args: ManualRunner(),
+                record_status=lambda *_args: None,
+            ),
             lambda *_args: None,
         )
         page._run_setup = lambda operation, _done: operations.append(operation)
@@ -145,6 +148,29 @@ def _exercise_gtk_controls():
         )
         page._update_iphone_setup_tasks()
         assert not page._iphone_setup_group.get_visible()
+        # ANCS-limited controllers (e.g. AzureWave/Realtek 13d3:3601) must not
+        # keep the notification-access setup prompt visible once MAP/PBAP work.
+        page._compatibility = BluetoothCompatibility.from_dict({
+            "pairing_ready": True,
+            "notifications_supported": True,
+            "ancs_limited_controller": True,
+            "controller_vendor": "Realtek",
+        })
+        page._last_status = BackendStatus(
+            daemon=True,
+            map=True,
+            pbap=True,
+            ancs=False,
+            storage_state="ready",
+            controller_vendor="Realtek",
+            ancs_limited_controller=True,
+            extra={"mns_connected": True},
+        )
+        page._apply_status(page._last_status)
+        assert not page._iphone_setup_group.get_visible()
+        assert page._ancs_recovery_label.get_visible()
+        assert "This Realtek adapter does not support iPhone system notifications" in page._ancs_recovery_label.get_label()
+        assert page._ancs_row.get_subtitle() == "Expected on this adapter"
 
 
 def _exercise_error_toasts():

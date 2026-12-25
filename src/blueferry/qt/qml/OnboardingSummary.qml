@@ -29,6 +29,7 @@ Kirigami.InlineMessage {
 
     function needsNotificationSetup() {
         return compatibility.notifications_supported && !status.ancs
+            && !ancsLimitedController()
             && (status.verified_iphone_setup || []).indexOf("notification-access") < 0
     }
 
