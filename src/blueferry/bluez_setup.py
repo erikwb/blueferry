@@ -51,7 +51,9 @@ POLKIT_UNAVAILABLE_MESSAGE = (
 )
 DEVICE_CLASS_SERVICE_MISSING_MESSAGE = (
     "The BlueFerry device-class service is not installed; "
-    "install blueferry-backend before pairing."
+    "install blueferry-backend before pairing, or set the adapter class "
+    f"manually with: sudo btmgmt --index {{index}} class "
+    f"{config.COD_MAJOR} {config.COD_MINOR}"
 )
 _POLKIT_UNAVAILABLE_MARKERS = (
     "interactive authentication required",
@@ -278,7 +280,7 @@ def set_cod(
             log.warning("adapter CoD differs; pairing setup must authorize the change")
             return False
         if service_manager.init_system() == service_manager.SYSTEMD:
-            systemctl = "/usr/bin/systemctl"
+            systemctl = service_manager.SYSTEMCTL
             if not os.path.isfile(systemctl) or not os.access(systemctl, os.X_OK):
                 log.error("systemctl is unavailable; cannot authorize adapter setup")
                 return False
@@ -295,6 +297,14 @@ def set_cod(
     log.info("setting adapter CoD via: %s", " ".join(cmd))
     if dry_run:
         return True
+    canonical_index = index.lstrip("0") or "0"
+    if (
+        cmd[0] == service_manager.SYSTEMCTL
+        and service_manager.systemd_unit_not_found(run_command, cmd[2])
+    ):
+        raise CodAuthorizationRefused(
+            DEVICE_CLASS_SERVICE_MISSING_MESSAGE.format(index=canonical_index)
+        )
     try:
         r = run_command(
             cmd,
@@ -320,7 +330,7 @@ def set_cod(
                 config.COD_MAJOR, config.COD_MINOR,
             )
             raise CodAdapterBusy(COD_ADAPTER_BUSY_MESSAGE)
-        if cmd[0] == "/usr/bin/systemctl":
+        if cmd[0] == service_manager.SYSTEMCTL:
             if _polkit_authentication_unavailable(output):
                 raise PairingError(POLKIT_UNAVAILABLE_MESSAGE)
             normalized = output.casefold()
@@ -328,7 +338,11 @@ def set_cod(
                 "blueferry-btmgmt-set-class@" in normalized
                 and "not found" in normalized
             ):
-                raise PairingError(DEVICE_CLASS_SERVICE_MISSING_MESSAGE)
+                raise CodAuthorizationRefused(
+                    DEVICE_CLASS_SERVICE_MISSING_MESSAGE.format(
+                        index=canonical_index
+                    )
+                )
         elif cmd[0] == SUDO:
             normalized = output.casefold()
             if "no new privileges" in normalized:
