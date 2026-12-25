@@ -39,11 +39,19 @@ def _mkstemp_path(prefix: str, suffix: str) -> Path:
     return path
 
 
-def _fetch_bmessage(message_path: str, target: Path):
+def _fetch_bmessage(
+    message_path: str,
+    target: Path,
+    *,
+    timeout_s: float = FETCH_TIMEOUT_SEC,
+):
     """Download and parse one Message1 object on the OBEX worker."""
     try:
+        budget = max(1.0, float(timeout_s))
+        deadline = time.monotonic() + budget
+        call_timeout = min(30.0, budget)
         ret = obex(message_path, "org.bluez.obex.Message1").Get(
-            str(target), False, timeout=30.0
+            str(target), False, timeout=call_timeout
         )
         if isinstance(ret, tuple | list):
             transfer_path = str(ret[0])
@@ -58,11 +66,12 @@ def _fetch_bmessage(message_path: str, target: Path):
                     f"message transfer exceeds {MAX_BMESSAGE_BYTES} byte safety limit"
                 )
 
+        remaining = max(0.0, deadline - time.monotonic())
         wait_for_transfer(
             transfer_path,
             initial_status=str(initial.get("Status", "queued")),
-            timeout_s=FETCH_TIMEOUT_SEC,
-            property_timeout_s=10.0,
+            timeout_s=remaining,
+            property_timeout_s=min(10.0, max(1.0, remaining)),
             allow_disappearance=True,
             check_progress=check_size,
         )

@@ -314,10 +314,15 @@ reconnected, and it was missing from local history. `ListMessages` on
 `telecom/msg/INBOX` afterwards listed it with its sender, text, timestamp and
 read flag, together with older inbox messages BlueFerry had also never seen.
 BlueFerry therefore lists the inbox once after each MAP or MNS reconnect and
-stores what history lacks. Still unverified on hardware: whether iOS honours
-the `PeriodBegin` filter, the order in which it returns entries when
-`MaxCount` truncates the listing, how long the listing's `Subject` may be
-before iOS shortens it, and whether MAP handles stay stable across sessions.
+stores what history lacks. Observed on hardware (#481): iOS truncates
+`ListMessages` `Subject` at 127 UTF-8 bytes mid-word without an ellipsis
+(leaving room for a NUL byte in a 128-byte buffer), so after deduplicating
+against history, the backfill downloads each missing message's full bMessage
+via `Message1.Get` (`GetMessage`) — one OBEX worker job per message within a
+time budget, falling back to the listing `Subject` on error or expiry. Still
+unverified on hardware: whether iOS honours the `PeriodBegin` filter, the
+order in which it returns entries when `MaxCount` truncates the listing, and
+whether MAP handles stay stable across sessions.
 The backfill filters by time itself and does not rely on stable handles.
 
 Later observations on 2026-12-21 (BlueZ capture of the MAP responses) show

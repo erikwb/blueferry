@@ -99,7 +99,11 @@ from blueferry.notification_policy import (
     NotificationPolicyStore,
 )
 from blueferry.obex.map_events import MapEventListener
-from blueferry.obex.map_query import list_inbox_since, lookup_otp_metadata
+from blueferry.obex.map_query import (
+    fetch_message_body,
+    list_inbox_since,
+    lookup_otp_metadata,
+)
 from blueferry.obex.mns_watch import MnsWatch
 from blueferry.obex.sessions import SessionManager
 from blueferry.obex.worker import ObexWorker
@@ -281,6 +285,7 @@ class Daemon:
             session_path=lambda: getattr(self.sessions.map, "path", None),
             submit=lambda *args, **kwargs: self.obex_worker.submit(*args, **kwargs),
             list_inbox=list_inbox_since,
+            fetch_body=fetch_message_body,
             collect=lambda: collect_history(self.storage),
             store=lambda payloads, handles, floor: store_backfill(
                 self.storage, payloads, handles, floor,

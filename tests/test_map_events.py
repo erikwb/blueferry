@@ -82,6 +82,38 @@ def test_fetch_parses_a_completed_local_fixture(tmp_path, monkeypatch) -> None:
     assert not target.exists()
 
 
+def test_fetch_honors_custom_timeout(tmp_path, monkeypatch) -> None:
+    target = tmp_path / "message.bmsg"
+    payload = (
+        b"BEGIN:BMSG\r\nSTATUS:UNREAD\r\nTYPE:SMS_GSM\r\n"
+        b"BEGIN:VCARD\r\nTEL:+15551234567\r\nEND:VCARD\r\n"
+        b"BEGIN:MSG\r\nhello\r\nEND:MSG\r\nEND:BMSG\r\n"
+    )
+    seen = {}
+
+    class _TimedMessage:
+        def Get(self, destination: str, _attachment: bool, *, timeout: float):
+            seen["get_timeout"] = timeout
+            Path(destination).write_bytes(payload)
+            return "/transfer/test", {"Status": "complete"}
+
+    def fake_wait(_path, **kwargs):
+        seen["wait_timeout"] = kwargs["timeout_s"]
+        seen["prop_timeout"] = kwargs["property_timeout_s"]
+        return "complete"
+
+    monkeypatch.setattr(map_events, "obex", lambda *_args: _TimedMessage())
+    monkeypatch.setattr(map_events, "wait_for_transfer", fake_wait)
+
+    parsed = map_events._fetch_bmessage("/message/test", target, timeout_s=15.0)
+
+    assert parsed.body == "hello"
+    assert seen["get_timeout"] == 15.0
+    assert 0.0 < seen["wait_timeout"] <= 15.0
+    assert 0.0 < seen["prop_timeout"] <= 10.0
+    assert not target.exists()
+
+
 def test_listener_rejects_messages_from_a_session_with_the_same_prefix() -> None:
     class _Sessions:
         map = type("Session", (), {"path": "/org/bluez/obex/client/session1"})()
