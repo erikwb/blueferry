@@ -636,7 +636,19 @@ primed.
 BlueZ before 5.84 has no `org.bluez.Bearer` interfaces. `Device1.Connected` is
 true while either bearer is up, there is no LE-only `Connect` or `Disconnect`,
 and `Device1.PreferredBearer` does not exist. This section follows BlueZ's
-`src/device.c` and `src/gatt-client.c`; it has not been validated on hardware.
+`src/device.c` and `src/gatt-client.c`. Hardware results on this path are
+mixed: on Debian 13 (BlueZ 5.82) ANCS worked on both an Intel 8265
+(`8087:0a2b`, [#449](https://github.com/erikwb/blueferry/issues/449), using the
+compact advertisement fallback from
+[#431](https://github.com/erikwb/blueferry/issues/431)) and a TP-Link UB500 /
+RTL8761BU (`2357:0604`, iOS 27.0.1,
+[#272](https://github.com/erikwb/blueferry/pull/272), where LE did not return
+overnight after leaving range until Bluetooth was toggled on the iPhone). On
+Pop!_OS 24.04 (BlueZ 5.72) with an Intel Wireless-AC 9560 (`8087:0aaa`,
+iPhone 16, iOS 26, [#432](https://github.com/erikwb/blueferry/issues/432)),
+the iPhone never opened LE despite cross-transport-derived LE keys and an
+active compact advertisement; that case awaits a `btmon` capture to isolate
+the cause.
 
 The supervisor distinguishes a missing bearer interface (`InvalidArgs`, "No
 such interface") from a failed read. An aggregate `Connected=false` rules LE

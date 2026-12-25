@@ -128,7 +128,9 @@ def test_deb_does_not_manage_bluetooth_service() -> None:
     assert "never enables `-E` or" in readme
     assert "**5.86 or newer:**" in readme
     assert "**Before 5.84:** available without `-E`" in readme
-    assert "has not yet been validated on hardware" in readme
+    assert "Hardware results on" in readme
+    assert "Debian 13 (BlueZ 5.82" in readme
+    assert "BlueZ 5.72" in readme
 
 
 def test_deb_and_rpm_install_secret_service_client_bindings() -> None:

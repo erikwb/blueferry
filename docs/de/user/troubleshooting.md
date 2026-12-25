@@ -110,6 +110,15 @@ Tippe bei der Abfrage auf **Erlauben**. Falls du abgelehnt hast, tippe
 neben dem Rechner auf **ⓘ** und aktiviere **Systemmitteilungen teilen**.
 BlueFerry versucht es automatisch erneut. Prüfe bei zwei Einträgen beide.
 
+Bei BlueZ vor 5.84 (etwa BlueZ 5.82 unter Debian 13 oder BlueZ 5.72 unter
+Ubuntu 24.04) fehlt die LE-Bearer-Schnittstelle. BlueFerry kann LE dort nicht
+selbst anwählen oder zurücksetzen und wartet darauf, dass das iPhone sich mit
+dem Advertisement verbindet. Bluetooth im Kontrollzentrum des iPhones kurz
+aus- und wieder einzuschalten kann ANCS nach dem Verlassen der Reichweite
+zurückbringen. Auf manchen Systemen mit BlueZ 5.72 öffnet das iPhone darüber
+keine LE-Verbindung; für vollständige LE-Überwachung wird BlueZ 5.86 oder
+neuer benötigt.
+
 Falls die Bluetooth-LE-Verbindung wiederholt abbricht, führe
 `blueferry doctor` aus. Die LE-Kopplung für Mitteilungen kann veraltet sein,
 obwohl Bluetooth Classic noch funktioniert, besonders wenn du die Kopplung
