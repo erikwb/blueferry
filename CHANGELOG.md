@@ -382,6 +382,10 @@
   controller refuses the compact payload too, BlueFerry goes back to the
   full one and keeps retrying it as before
   ([#431](https://github.com/erikwb/blueferry/issues/431)).
+- The NixOS module's default `services.blueferry.package` evaluates again on
+  current nixpkgs, where `pkgs.src` is an alias that throws. The `src` argument
+  of `packaging/nix/package.nix` is now called `source`
+  ([#446](https://github.com/erikwb/blueferry/issues/446)).
 
 ## [0.9.1](https://github.com/erikwb/blueferry/releases/tag/v0.9.1) - 2026-10-30
 
