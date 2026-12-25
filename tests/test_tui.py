@@ -1483,3 +1483,70 @@ def test_read_refresh_keeps_scrolled_inbox_and_visible_messages() -> None:
             assert app._thread_items["15"].detail == ""
 
     _run_headless(scenario())
+
+
+def test_tui_css_uses_theme_variables_instead_of_hex_colors() -> None:
+    import re
+    from pathlib import Path
+
+    css = Path(BlueFerryApp.CSS_PATH).read_text(encoding="utf-8")
+    # Strip selector lines (which contain #widget-id tokens) and check declarations only.
+    declarations = [
+        line for line in css.splitlines()
+        if ":" in line and not line.strip().startswith("/*")
+    ]
+    hex_values = [
+        (line.strip(), match.group(0))
+        for line in declarations
+        for match in re.finditer(r"#[0-9a-fA-F]{3,8}\b", line)
+    ]
+    assert hex_values == []
+
+
+def test_tui_defaults_to_blueferry_theme_and_follows_textual_themes() -> None:
+    from blueferry.tui import BLUEFERRY_THEME, HelpScreen
+
+    async def scenario() -> None:
+        backend = _Backend()
+        thread = _thread("1", "Alice", "hello")
+        outgoing = replace(thread.messages[0], handle="handle-out", body="hi back", outgoing=True)
+        backend.loaded = [replace(thread, messages=(thread.messages[0], outgoing))]
+        app = BlueFerryApp(TuiState(backend), monitor_factory=lambda: None)
+        async with app.run_test(size=(105, 32)) as pilot:
+            await _wait_for_threads(app, pilot, 1)
+            assert app.theme == BLUEFERRY_THEME.name
+            assert app.theme_variables["background"] == "#0A0F1D"
+            assert app.theme_variables["accent"] == "#38BDF8"
+            assert app.query_one(".message-bubble.outgoing").styles.background.hex.lower() == "#194879"
+
+            # Switching to light, dark and ANSI Textual themes updates the
+            # stylesheet variables and renders the main screen and help modal.
+            expected_backgrounds = {
+                "catppuccin-mocha": ("#181825", "#cba6f7"),
+                "textual-light": ("#e0e0e0", "#0178d4"),
+                "ansi-dark": None,
+                "ansi-light": None,
+            }
+            for theme_name, expected in expected_backgrounds.items():
+                app.theme = theme_name
+                await pilot.pause()
+                assert app.theme == theme_name
+                if expected is not None:
+                    screen_hex, bubble_hex = expected
+                    assert app.screen.styles.background.hex.lower() == screen_hex
+                    assert (
+                        app.query_one(".message-bubble.outgoing").styles.background.hex.lower()
+                        == bubble_hex
+                    )
+
+            await pilot.press("question_mark")
+            await pilot.pause()
+            assert isinstance(app.screen, HelpScreen)
+            help_copy = app.screen.query_one(".dialog-copy", Static).render()
+            assert "Move" in help_copy.plain
+            assert any(
+                "$text-accent" in str(span.style)
+                for span in getattr(help_copy, "spans", [])
+            )
+
+    _run_headless(scenario())

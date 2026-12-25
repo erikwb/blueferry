@@ -37,6 +37,7 @@ from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Horizontal, Vertical
+from textual.content import Content
 from textual.message import Message
 from textual.screen import ModalScreen
 from textual.suggester import Suggester
@@ -79,8 +80,10 @@ def card_options(cards: Sequence[Mapping[str, Any]]) -> tuple[list[Option], list
     for card in cards:
         ok = card.get("ok") is True
         if len(cards) > 1 or not ok:
-            options.append(Option(Text(_plain(card.get("name")), style="bold #7dd3fc"),
-                                  disabled=True))
+            options.append(Option(
+                Content.assemble((_plain(card.get("name")), "bold $text-accent")),
+                disabled=True,
+            ))
         if not ok:
             options.append(Option(Text(f"  {_plain(card.get('hint'))}", style="dim"),
                                   disabled=True))
@@ -230,8 +233,10 @@ class PluginCardsPanel(Vertical):
                 listing.highlighted = highlighted
         message = _plain(state["message"])
         line = self.query_one("#plugin-cards-message", Static)
-        line.update(Text(message, style="#86efac" if state["messageOk"] is not False
-                         else "#fca5a5"))
+        line.update(Content.assemble((
+            message,
+            "$text-success" if state["messageOk"] is not False else "$text-error",
+        )))
         line.display = bool(message)
         send = self.query_one("#plugin-cards-send", Button)
         send.display = self.can_share
@@ -446,7 +451,7 @@ class SendToScreen(ModalScreen[None]):
                 if message:
                     self.app.notify(message, markup=False)
                 return
-            status.update(Text(message, style="#fca5a5"))
+            status.update(Content.assemble((message, "$text-error")))
         self.query_one("#send-go", Button).disabled = busy
 
     def _render_targets(self, state: Mapping[str, Any]) -> None:
@@ -479,10 +484,12 @@ class SendToScreen(ModalScreen[None]):
         try:
             paths = split_paths(self.query_one("#send-paths", Input).value)
         except ValueError:
-            status.update(Text(_("A quote is not closed."), style="#fca5a5"))
+            status.update(Content.assemble((_("A quote is not closed."), "$text-error")))
             return
         if not paths:
-            status.update(Text(_("Type the path of at least one file."), style="#fca5a5"))
+            status.update(Content.assemble((
+                _("Type the path of at least one file."), "$text-error",
+            )))
             return
         if self.card_target is not None:
             plugin_id, target, label = self.card_target
@@ -491,7 +498,7 @@ class SendToScreen(ModalScreen[None]):
             return
         index = self.query_one("#send-targets", OptionList).highlighted
         if index is None or not 0 <= index < len(self._keys):
-            status.update(Text(_("Choose a target first."), style="#fca5a5"))
+            status.update(Content.assemble((_("Choose a target first."), "$text-error")))
             return
         self.sending = True
         self.model.send(self._keys[index], paths)

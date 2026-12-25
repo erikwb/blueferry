@@ -1,49 +1,51 @@
 Screen {
-    background: #0a0f1d;
-    color: #dbeafe;
+    background: $background;
+    color: $foreground;
 }
 
 #masthead {
     height: 2;
     padding: 0 2;
     align-vertical: middle;
-    background: #111a2e;
-    border-bottom: solid #1e3a5f;
+    background: $surface;
+    border-bottom: solid $border-blurred;
 }
 
 #brand {
     width: 24;
+    color: $text-accent;
+    text-style: bold;
 }
 
 #connection-summary {
     width: 1fr;
     text-align: center;
-    color: #94a3b8;
+    color: $text-muted;
 }
 
 #connection-summary.ok {
-    color: #86efac;
+    color: $text-success;
 }
 
 #connection-summary.warn {
-    color: #fcd34d;
+    color: $text-warning;
 }
 
 #connection-summary.bad {
-    color: #fca5a5;
+    color: $text-error;
 }
 
 #release {
     width: 24;
     text-align: right;
-    color: #94a3b8;
+    color: $text-muted;
 }
 
 #service-strip {
     height: 2;
     padding: 0 2;
     align-vertical: middle;
-    background: #0d1425;
+    background: $surface-darken-1;
 }
 
 .status-pill {
@@ -51,40 +53,52 @@ Screen {
     height: 1;
     margin-right: 2;
     padding: 0 1;
-    background: #1a2439;
-    color: #94a3b8;
+    background: $panel;
+    color: $text-muted;
     text-style: bold;
 }
 
 .status-pill.ok {
-    background: #123526;
-    color: #86efac;
+    background: $success-muted;
+    color: $text-success;
+}
+
+.status-pill.ok:ansi {
+    background: transparent;
 }
 
 .status-pill.warn {
-    background: #403313;
-    color: #fde68a;
+    background: $warning-muted;
+    color: $text-warning;
+}
+
+.status-pill.warn:ansi {
+    background: transparent;
 }
 
 .status-pill.bad {
-    background: #37202a;
-    color: #fda4af;
+    background: $error-muted;
+    color: $text-error;
+}
+
+.status-pill.bad:ansi {
+    background: transparent;
 }
 
 #workspace {
     height: 1fr;
-    background: #0a0f1d;
+    background: $background;
 }
 
 #sidebar {
     width: 39;
     min-width: 28;
-    background: #0f1729;
-    border-right: solid #243656;
+    background: $surface;
+    border-right: solid $border-blurred;
 }
 
 #sidebar:focus-within {
-    border-right: solid #38bdf8;
+    border-right: solid $accent;
 }
 
 #sidebar-heading {
@@ -97,7 +111,7 @@ Screen {
     height: 3;
     content-align: left middle;
     width: 1fr;
-    color: #f8fafc;
+    color: $foreground;
     text-style: bold;
 }
 
@@ -108,52 +122,52 @@ Screen {
     margin-top: 1;
     min-width: 5;
     border: none;
-    background: #1d4ed8;
-    color: #eff6ff;
+    background: $primary;
+    color: auto;
     text-style: bold;
 }
 
 #new-message:hover,
 #new-message:focus {
-    background: #2563eb;
+    background: $primary-lighten-1;
 }
 
 #thread-search {
     height: 3;
     margin: 0 1 1 1;
     padding: 0 1;
-    background: #151f35;
-    border: tall #263957;
+    background: $panel;
+    border: tall $border-blurred;
 }
 
 #thread-search:focus {
-    border: tall #38bdf8;
+    border: tall $accent;
 }
 
 #thread-list {
     height: 1fr;
-    background: #0f1729;
-    scrollbar-color: #2e4d72;
-    scrollbar-color-hover: #38bdf8;
+    background: $surface;
+    scrollbar-color: $scrollbar;
+    scrollbar-color-hover: $scrollbar-hover;
 }
 
 ConversationItem {
     height: 4;
     padding: 1 1 0 1;
     border-left: solid transparent;
-    background: #0f1729;
-    color: #cbd5e1;
+    background: $surface;
+    color: $text;
 }
 
 ConversationItem.-hovered {
-    background: #15223a;
+    background: $boost;
 }
 
 ConversationItem.-highlight,
 #thread-list:focus > ConversationItem.-highlight {
-    background: #172b49;
-    border-left: heavy #38bdf8;
-    color: #f8fafc;
+    background: $primary-muted;
+    border-left: heavy $accent;
+    color: $foreground;
     text-style: none;
 }
 
@@ -162,14 +176,14 @@ ConversationItem.-highlight,
     height: 3;
     margin-right: 1;
     content-align: center middle;
-    background: #1e3a5f;
-    color: #bae6fd;
+    background: $primary-muted;
+    color: $text;
     text-style: bold;
 }
 
 ConversationItem.-highlight .avatar {
-    background: #075985;
-    color: #e0f2fe;
+    background: $secondary;
+    color: auto;
 }
 
 .thread-copy {
@@ -185,7 +199,7 @@ ConversationItem.-highlight .avatar {
 .thread-name {
     width: 1fr;
     height: 1;
-    color: #f1f5f9;
+    color: $foreground;
     text-overflow: ellipsis;
 }
 
@@ -194,36 +208,36 @@ ConversationItem.-highlight .avatar {
     max-width: 50%;
     margin-left: 1;
     height: 1;
-    color: #94a3b8;
+    color: $text-muted;
 }
 
 .thread-preview {
     height: 1;
-    color: #94a3b8;
+    color: $text-muted;
     text-overflow: ellipsis;
 }
 
 .thread-detail {
     height: 1;
-    color: #94a3b8;
+    color: $text-muted;
     text-style: italic;
 }
 
 .thread-detail.unread {
-    color: #7dd3fc;
+    color: $text-accent;
     text-style: bold;
 }
 
 #conversation {
     width: 1fr;
-    background: #0a0f1d;
+    background: $background;
 }
 
 #conversation-heading {
     height: 4;
     padding: 0 2;
-    background: #10192b;
-    border-bottom: solid #1e2d47;
+    background: $surface;
+    border-bottom: solid $border-blurred;
     align-vertical: middle;
 }
 
@@ -234,8 +248,8 @@ ConversationItem.-highlight .avatar {
     height: 3;
     margin-right: 1;
     border: none;
-    background: #1a2942;
-    color: #bae6fd;
+    background: $panel;
+    color: $text-accent;
 }
 
 #conversation-title-wrap {
@@ -245,13 +259,13 @@ ConversationItem.-highlight .avatar {
 
 #conversation-title {
     height: 1;
-    color: #f8fafc;
+    color: $foreground;
     text-style: bold;
 }
 
 #conversation-subtitle {
     height: 1;
-    color: #94a3b8;
+    color: $text-muted;
     text-overflow: ellipsis;
 }
 
@@ -260,8 +274,12 @@ ConversationItem.-highlight .avatar {
     max-width: 16;
     height: 1;
     padding: 0 1;
-    background: #132b3e;
-    color: #7dd3fc;
+    background: $secondary-muted;
+    color: $text-accent;
+}
+
+#conversation-badge:ansi {
+    background: transparent;
 }
 
 #edit-group-participants {
@@ -276,9 +294,9 @@ ConversationItem.-highlight .avatar {
     height: 1fr;
     scrollbar-gutter: stable;
     padding: 1 2;
-    background: #0a0f1d;
-    scrollbar-color: #263c5b;
-    scrollbar-color-hover: #38bdf8;
+    background: $background;
+    scrollbar-color: $scrollbar;
+    scrollbar-color-hover: $scrollbar-hover;
 }
 
 /* An anchored timeline needs at least a viewport of content to keep
@@ -291,7 +309,7 @@ ConversationItem.-highlight .avatar {
 #thread-list-empty {
     display: none;
     height: auto;
-    color: #94a3b8;
+    color: $text-muted;
     padding: 1 2;
 }
 
@@ -299,14 +317,14 @@ ConversationItem.-highlight .avatar {
     width: 1fr;
     height: 1fr;
     content-align: center middle;
-    color: #94a3b8;
+    color: $text-muted;
 }
 
 .date-separator {
     text-align: center;
     width: 1fr;
     height: 2;
-    color: #94a3b8;
+    color: $text-muted;
     text-style: bold;
 }
 
@@ -333,11 +351,11 @@ ConversationItem.-highlight .avatar {
 }
 
 .message-bubble.incoming {
-    background: #18243a;
+    background: $panel;
 }
 
 .message-bubble.outgoing {
-    background: #194879;
+    background: $secondary;
 }
 
 .message-meta {
@@ -345,19 +363,23 @@ ConversationItem.-highlight .avatar {
     text-overflow: ellipsis;
     width: auto;
     height: 1;
-    color: #7dd3fc;
+    color: $text-accent;
     text-style: bold;
 }
 
 .message-bubble.outgoing .message-meta {
-    color: #bae6fd;
+    color: auto;
 }
 
 .message-body {
     max-width: 100%;
     width: auto;
     height: auto;
-    color: #e5edf8;
+    color: $text;
+}
+
+.message-bubble.outgoing .message-body {
+    color: auto;
 }
 
 #composer-wrap {
@@ -365,25 +387,25 @@ ConversationItem.-highlight .avatar {
     min-height: 6;
     max-height: 12;
     padding: 0 2;
-    background: #10192b;
-    border-top: solid #233551;
+    background: $surface;
+    border-top: solid $border-blurred;
 }
 
 #composer-wrap:focus-within {
-    border-top: heavy #38bdf8;
+    border-top: heavy $accent;
 }
 
 #composer {
     height: auto;
     min-height: 3;
     max-height: 8;
-    background: #151f35;
-    border: tall #2a3d5c;
-    color: #f8fafc;
+    background: $panel;
+    border: tall $border-blurred;
+    color: $foreground;
 }
 
 #composer:focus {
-    border: tall #38bdf8;
+    border: tall $accent;
 }
 
 #composer-meta {
@@ -394,17 +416,17 @@ ConversationItem.-highlight .avatar {
 
 #send-hint {
     width: 1fr;
-    color: #94a3b8;
+    color: $text-muted;
 }
 
 #character-count {
     width: 12;
     text-align: right;
-    color: #94a3b8;
+    color: $text-muted;
 }
 
 #character-count.over-limit {
-    color: #f87171;
+    color: $text-error;
     text-style: bold;
 }
 
@@ -414,19 +436,19 @@ ConversationItem.-highlight .avatar {
     height: 1;
     margin: 0 0 0 2;
     border: none;
-    background: #1d4ed8;
-    color: #eff6ff;
+    background: $primary;
+    color: auto;
     text-style: bold;
 }
 
 #send-reply:hover,
 #send-reply:focus {
-    background: #2563eb;
+    background: $primary-lighten-1;
 }
 
 #send-reply:disabled {
-    background: #1e293b;
-    color: #52627b;
+    background: $panel;
+    color: $text-disabled;
 }
 
 #notice-bar {
@@ -434,38 +456,50 @@ ConversationItem.-highlight .avatar {
     min-height: 2;
     padding: 0 2;
     content-align-vertical: middle;
-    background: #0d1425;
-    color: #64748b;
+    background: $surface-darken-1;
+    color: $text-muted;
 }
 
 #notice-bar.success {
-    color: #86efac;
+    color: $text-success;
 }
 
 #notice-bar.warn {
-    background: #403313;
-    color: #fde68a;
+    background: $warning-muted;
+    color: $text-warning;
+}
+
+#notice-bar.warn:ansi {
+    background: transparent;
 }
 
 #notice-bar.error {
-    background: #321c28;
-    color: #fda4af;
+    background: $error-muted;
+    color: $text-error;
     text-style: bold;
 }
 
+#notice-bar.error:ansi {
+    background: transparent;
+}
+
 Footer {
-    background: #17233a;
-    color: #94a3b8;
+    background: $footer-background;
+    color: $footer-foreground;
 }
 
 Footer .footer--key {
-    background: #1d4ed8;
-    color: #eff6ff;
+    background: $footer-key-background;
+    color: $footer-key-foreground;
 }
 
 ModalScreen {
     align: center middle;
-    background: #030712 75%;
+    background: $background 75%;
+}
+
+ModalScreen:ansi {
+    background: transparent;
 }
 
 .dialog {
@@ -474,13 +508,13 @@ ModalScreen {
     height: auto;
     max-height: 85%;
     padding: 1 2;
-    background: #111a2e;
-    border: heavy #38bdf8;
+    background: $surface;
+    border: heavy $accent;
 }
 
 .dialog-title {
     height: 2;
-    color: #f8fafc;
+    color: $foreground;
     text-style: bold;
 }
 
@@ -488,14 +522,14 @@ ModalScreen {
     height: auto;
     min-height: 4;
     padding: 1;
-    color: #cbd5e1;
-    background: #0d1425;
+    color: $text;
+    background: $surface-darken-1;
 }
 
 .field-label {
     height: 2;
     padding-top: 1;
-    color: #7dd3fc;
+    color: $text-accent;
     text-style: bold;
 }
 
@@ -507,19 +541,19 @@ ModalScreen {
     height: auto;
     min-height: 4;
     max-height: 8;
-    background: #151f35;
+    background: $panel;
 }
 
 #roster-members {
     height: auto;
     max-height: 8;
-    background: #151f35;
+    background: $panel;
 }
 
 #roster-suggestions {
     height: auto;
     max-height: 6;
-    background: #151f35;
+    background: $panel;
 }
 
 .dialog-actions {
@@ -573,8 +607,12 @@ ModalScreen {
 }
 
 #options-reconnect-row {
-    background: #172b49;
+    background: $primary-muted;
     padding: 0 1;
+}
+
+#options-reconnect-row:ansi {
+    background: transparent;
 }
 
 #options-reconnect-hint {
@@ -583,24 +621,28 @@ ModalScreen {
 }
 
 #options-reconnect-row.attention {
-    background: #403313;
+    background: $warning-muted;
+}
+
+#options-reconnect-row.attention:ansi {
+    background: transparent;
 }
 
 #options-reconnect-row.attention .options-action-text {
-    color: #fde68a;
+    color: $text-warning;
 }
 
 .options-section {
     height: auto;
     padding-top: 1;
-    color: #7dd3fc;
+    color: $text-accent;
     text-style: bold;
 }
 
 .options-label {
     height: auto;
     padding-top: 1;
-    color: #cbd5e1;
+    color: $text;
 }
 
 #options-dialog Checkbox {
@@ -610,7 +652,7 @@ ModalScreen {
 .options-caption {
     height: auto;
     padding-left: 4;
-    color: #94a3b8;
+    color: $text-muted;
 }
 
 .options-action {
@@ -622,26 +664,30 @@ ModalScreen {
     width: 1fr;
     height: auto;
     padding: 0 1;
-    color: #cbd5e1;
+    color: $text;
 }
 
 #options-restart {
     height: auto;
     padding: 0 1;
     margin-bottom: 1;
-    background: #3b2f0b;
+    background: $warning-muted;
+}
+
+#options-restart:ansi {
+    background: transparent;
 }
 
 #options-restart-notice {
     width: 1fr;
     height: auto;
     padding: 1 0;
-    color: #fde68a;
+    color: $text-warning;
 }
 
 #options-error {
     height: auto;
-    color: #fca5a5;
+    color: $text-error;
 }
 
 #doctor-dialog {
@@ -656,20 +702,20 @@ ModalScreen {
 }
 
 #doctor-summary.ok {
-    color: #86efac;
+    color: $text-success;
 }
 
 #doctor-summary.warn {
-    color: #fde68a;
+    color: $text-warning;
 }
 
 #doctor-summary.bad {
-    color: #fca5a5;
+    color: $text-error;
 }
 
 #doctor-report {
     height: 1fr;
-    background: #0d1425;
+    background: $surface-darken-1;
 }
 
 #calls-confirm-dialog {
@@ -683,7 +729,7 @@ ModalScreen {
 #rules-list {
     height: auto;
     max-height: 8;
-    background: #151f35;
+    background: $panel;
 }
 
 #rules-bundle, #rules-target {
@@ -692,7 +738,7 @@ ModalScreen {
 
 #rules-policy-note {
     height: auto;
-    color: #fbbf24;
+    color: $text-warning;
 }
 
 #calls-number {
@@ -772,7 +818,7 @@ ModalScreen {
 #tether-summary {
     height: auto;
     padding-top: 1;
-    color: #cbd5e1;
+    color: $text;
 }
 
 #tether-close {
@@ -783,8 +829,8 @@ ModalScreen {
     display: none;
     height: 1;
     padding: 0 2;
-    background: #0d1425;
-    color: #cbd5e1;
+    background: $surface-darken-1;
+    color: $text;
     text-wrap: nowrap;
     text-overflow: ellipsis;
 }
@@ -806,18 +852,23 @@ ModalScreen {
     min-height: 1;
     padding: 0;
     background: transparent;
-    color: #94a3b8;
+    color: $text-muted;
 }
 
 #calls-list.in-call {
-    border-left: thick #38bdf8;
-    background: #172b49;
+    border-left: thick $accent;
+    background: $primary-muted;
+    color: $text;
     padding: 1 2;
+}
+
+#calls-list.in-call:ansi {
+    background: transparent;
 }
 
 #calls-state {
     height: auto;
-    color: #fde68a;
+    color: $text-warning;
 }
 
 #calls-tones-row {
@@ -851,17 +902,17 @@ ModalScreen {
 #calls-suggestions {
     height: auto;
     max-height: 6;
-    background: #151f35;
+    background: $panel;
 }
 
 #recent-calls-list {
     height: auto;
     max-height: 24;
-    background: #151f35;
+    background: $panel;
 }
 
 .recent-calls-day {
-    color: #7dd3fc;
+    color: $text-accent;
     text-style: bold;
 }
 
@@ -890,12 +941,12 @@ ModalScreen {
 
 .phone-overview-line {
     height: auto;
-    color: #cbd5e1;
+    color: $text;
 }
 
 .phone-overview-hint {
     height: auto;
-    color: #94a3b8;
+    color: $text-muted;
 }
 
 #phone-overview-hints {
@@ -911,12 +962,12 @@ ModalScreen {
 #notifications-content-hint {
     height: auto;
     padding-bottom: 1;
-    color: #fde68a;
+    color: $text-warning;
 }
 
 #notifications-body {
     height: 1fr;
-    background: #0d1425;
+    background: $surface-darken-1;
 }
 
 #notifications-placeholder-title {
@@ -926,7 +977,7 @@ ModalScreen {
 
 #notifications-explanation {
     height: auto;
-    color: #cbd5e1;
+    color: $text;
 }
 
 #calls-reply-row, #calls-mute-row {
@@ -938,7 +989,7 @@ ModalScreen {
     height: 3;
     padding: 0 1;
     content-align-vertical: middle;
-    color: #cbd5e1;
+    color: $text;
 }
 
 #calls-reply-dialog {
@@ -948,7 +999,7 @@ ModalScreen {
 #calls-reply-choices {
     height: auto;
     max-height: 8;
-    background: #151f35;
+    background: $panel;
 }
 
 #calls-reply-text {
@@ -957,14 +1008,14 @@ ModalScreen {
 
 #calls-reply-error {
     height: auto;
-    color: #fca5a5;
+    color: $text-error;
 }
 
 #options-replies {
     height: auto;
     max-height: 7;
     margin-top: 1;
-    background: #151f35;
+    background: $panel;
 }
 
 #options-reply-text {
@@ -978,7 +1029,7 @@ ModalScreen {
 
 #notifications-list {
     height: 1fr;
-    background: #0d1425;
+    background: $surface-darken-1;
 }
 
 .notifications-row {
@@ -987,12 +1038,12 @@ ModalScreen {
 }
 
 .notifications-row.-dimmed {
-    color: #64748b;
+    color: $text-disabled;
 }
 
 #notifications-pin-state {
     height: auto;
-    color: #fde68a;
+    color: $text-warning;
 }
 
 #contacts-dialog {
@@ -1009,7 +1060,7 @@ ModalScreen {
 #contacts-count {
     padding: 0 1;
     min-height: 1;
-    color: #94a3b8;
+    color: $text-muted;
     background: transparent;
     margin-bottom: 1;
 }
@@ -1032,21 +1083,21 @@ ModalScreen {
 #contacts-list,
 #contacts-detail {
     height: 1fr;
-    background: #151f35;
+    background: $panel;
 }
 
 #contacts-detail-title {
     height: auto;
     padding: 1 2;
-    color: #f1f5f9;
-    background: #172b49;
+    color: $text;
+    background: $primary-muted;
 }
 
 #contacts-detail-subtitle {
     height: auto;
     padding: 0 2 1 2;
-    color: #bae6fd;
-    background: #172b49;
+    color: $text-muted;
+    background: $primary-muted;
 }
 
 #contacts-dialog .contacts-section {
@@ -1069,12 +1120,12 @@ ModalScreen {
 }
 
 .contacts-more {
-    color: #94a3b8;
+    color: $text-muted;
 }
 
 .contacts-section,
 .search-section {
-    color: #7dd3fc;
+    color: $text-accent;
     text-style: bold;
 }
 
@@ -1086,12 +1137,12 @@ ModalScreen {
 #search-state,
 #search-limit {
     height: auto;
-    color: #cbd5e1;
+    color: $text;
 }
 
 #search-results {
     height: 1fr;
-    background: #151f35;
+    background: $panel;
 }
 
 .search-row {
@@ -1105,14 +1156,14 @@ ModalScreen {
 
 .plugin-cards-title {
     height: auto;
-    color: #7dd3fc;
+    color: $text-accent;
     text-style: bold;
 }
 
 #plugin-cards-list {
     height: auto;
     max-height: 12;
-    background: #0d1425;
+    background: $surface-darken-1;
 }
 
 .plugin-cards-message {
@@ -1135,7 +1186,7 @@ ModalScreen {
 #send-targets {
     height: auto;
     max-height: 8;
-    background: #151f35;
+    background: $panel;
 }
 
 #send-status {
@@ -1154,7 +1205,7 @@ ModalScreen {
 #plugins-installed, #plugins-store, #plugins-indexes {
     height: auto;
     max-height: 14;
-    background: #0d1425;
+    background: $surface-darken-1;
 }
 
 #plugins-pane Input {
@@ -1182,7 +1233,7 @@ ModalScreen {
 
 #plugin-log-scroll {
     height: 1fr;
-    background: #0d1425;
+    background: $surface-darken-1;
 }
 
 #plugin-log-path {
@@ -1228,7 +1279,7 @@ ModalScreen {
 
 .plugin-config-error, #plugin-config-form-error {
     height: auto;
-    color: #fca5a5;
+    color: $text-error;
 }
 
 #plugin-config-status, #plugin-config-action-status, #plugin-config-unsaved,
@@ -1243,7 +1294,7 @@ ModalScreen {
 #photos-list {
     height: auto;
     max-height: 20;
-    background: #0d1425;
+    background: $surface-darken-1;
 }
 
 #photos-hint {

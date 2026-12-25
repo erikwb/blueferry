@@ -33,6 +33,7 @@ from textual import events, on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Horizontal, Vertical
+from textual.content import Content
 from textual.notifications import SeverityLevel
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, OptionList, Select, Static
@@ -85,22 +86,22 @@ def _plain(value: object) -> str:
     return terminal_text(value).replace("\n", " ")
 
 
-def calls_text(snapshot: CallsSnapshot, now: float) -> Text:
+def calls_text(snapshot: CallsSnapshot, now: float) -> Content:
     """The running calls as ``call_card`` titles and subtitles, plain text."""
     if not snapshot.calls:
-        return Text(_("No active calls"))
-    text = Text()
+        return Content(_("No active calls"))
+    parts: list[str | tuple[str, str]] = []
     for index, call in enumerate(snapshot.calls):
         if index:
-            text.append("\n")
+            parts.append("\n")
         card = phone_link_view.call_card(call.to_dict(), now)
-        text.append(_plain(card["title"]), style="bold #f8fafc")
+        parts.append((_plain(card["title"]), "bold"))
         number = _plain(call.number)
         if number and number != _plain(card["title"]):
-            text.append(f"  ·  {number}", style="#94a3b8")
+            parts.append((f"  ·  {number}", "dim"))
         if card["subtitle"]:
-            text.append("\n" + _plain(card["subtitle"]), style="bold #7dd3fc")
-    return text
+            parts.append(("\n" + _plain(card["subtitle"]), "bold $text-primary"))
+    return Content.assemble(*parts)
 
 
 def state_text(status: Mapping[str, Any], snapshot: CallsSnapshot) -> str:
