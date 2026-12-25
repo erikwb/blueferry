@@ -671,6 +671,35 @@ A change to these rules has to be made in both places.
   `blueferry doctor` warns when oFono runs next to a bluetoothd that loads
   its hfp plugin (`-E` without `-P hfp`, read from `/proc`) and shows the
   reset setting, a stuck profile and the last reset.
+- **Stuck LE connect:** `le_connect_reset` handles a symptom seen on
+  2026-12-16 (PROTOCOL.md): BR/EDR up for hours while every outbound
+  `Bearer.LE1.Connect` ends in `le-connection-abort-by-local`, cured by one
+  `Device1.Disconnect`. The bearer supervisor reports each failed outbound
+  LE connect (BlueZ error or `InProgress` timeout) and calls `poll()` at the
+  end of every health tick. With BR/EDR connected throughout, LE never
+  connected in between, at least two failures and the first one at least
+  10 min old, the controller asks `BearerSupervisor.reconnect_device_for_le()`
+  for one whole-device reconnect: the `reset_profiles` guards and mechanics,
+  charged to the rolling LE recovery budget like every host-initiated LE
+  recovery: one `take()`, so one attempt that counts toward at most one
+  filled window of the budget's escalation. A busy phone postpones it (logged
+  once): startup, adapter discovery (pairing), bluetoothd unresponsive, the
+  adapter recovery, a call (ringing, dialing, active or held), any queued or
+  running OBEX operation (transfer, message send), a live Bluetooth tether
+  (the adapter recovery's check: `probe_link()` re-reads the PAN link from
+  BlueZ and `link_alive()` needs the interface to exist, so a stale
+  "connected" does not hold it back), a held LE gate during a MAP/PBAP
+  attempt, a dial, manual reconnect or another reset in flight, or a
+  refusing LE budget, including its escalated rest (30 min, doubling to 2 h,
+  after repeatedly filled windows). The next automatic reconnect waits
+  30 min, then 60, capped at 2 h, and needs a fresh failed LE connect after
+  the previous one, so a reconnect that did not bring LE back never loops.
+  Only a reconnect that started sets this spacing; a postponed one is
+  retried on the next health tick, so the two limits overlap rather than add
+  up, and neither bypasses the other. Five minutes of a connected LE bearer
+  with authorized ANCS end the escalation; the 30 min spacing after the last
+  reconnect stays. The same `auto_profile_reset` opt-out applies, since it
+  is the same reset. Log lines carry counts and durations only.
 - **BlueZ health:** `bluez_health` marks bluetoothd unresponsive after two
   unanswered asynchronous `Peer.Ping`s 15 s apart (pinged every 30 s; a
   NoReply from a bearer read only triggers an early ping). While

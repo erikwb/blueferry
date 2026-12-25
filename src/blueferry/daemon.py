@@ -83,6 +83,7 @@ from blueferry.history import (
     history_count,
     mark_event_handles_read,
 )
+from blueferry.le_connect_reset import LeConnectResetController
 from blueferry.limits import MAX_PINNED_NOTIFICATIONS
 from blueferry.media import MediaController, MediaControlSettings
 from blueferry.message_backfill import (
@@ -362,12 +363,16 @@ class Daemon:
             profile_busy=lambda: self.phone_audio_route.busy,
             on_bluez_error=self.bluez_health.report,
             on_bluez_ok=self.bluez_health.report_success,
+            on_le_connect_failed=lambda: self.le_connect_reset.le_connect_failed(),
+            on_poll=lambda: self.le_connect_reset.poll(),
         )
         # Calls-state and phone-status changes often arrive in bursts (a
         # modem going away, a flapping indicator); coalesce their
         # StatusChanged into one per main-loop iteration.
         self._status_emit_pending = False
         self._idle_add: Callable[..., int] = GLib.idle_add
+        # Discovery usually means someone is pairing; see _le_connect_reset_busy.
+        self._adapter_discovering = False
         # Heal HFP bring-ups that bluetoothd keeps stuck with one device
         # reset, through the bearer supervisor so it never overlaps a
         # reconnect. Inert until a symptom is reported.
@@ -379,6 +384,18 @@ class Daemon:
             call_active=lambda: self.calls.in_call,
             recovering=lambda: self.recovery.active,
             on_changed=self._emit_status_soon,
+        )
+        # Heal an outbound LE connect that bluetoothd keeps aborting while
+        # Classic stays up, with the same whole-device reset and opt-out.
+        self.le_connect_reset = LeConnectResetController(
+            enabled=lambda: self.profile_reset.enabled,
+            reset=self.bearers.reconnect_device_for_le,
+            bredr_connected=lambda: self.bearers.bredr_connected,
+            le_connected=lambda: self.bearers.le_connected,
+            le_healthy=lambda: bool(
+                self.ancs and self.ancs.connected and not self.ancs.permission_denied
+            ),
+            busy=self._le_connect_reset_busy,
         )
         # Optional HFP calls through oFono. Inert unless explicitly enabled;
         # construction performs no I/O. oFono is only asked to page the phone
@@ -623,6 +640,31 @@ class Daemon:
             # Only a tether link that demonstrably exists may hold it back.
             busy=self.bearers.busy or self.calls.in_call or self.tether.link_alive(),
         )
+
+    def _le_connect_reset_busy(self) -> str:
+        """Why a whole-device reconnect for LE must wait now ("" when idle)."""
+        if self._initializing:
+            return "starting-up"
+        if self._adapter_discovering:
+            return "discovering"
+        if self.bluez_health.unresponsive:
+            return "bluez-unresponsive"
+        if self.recovery.active:
+            return "recovery"
+        if self.calls.in_call:
+            return "call-active"
+        if self.obex_worker.busy:
+            return "obex-transfer"
+        # The reconnect drops the whole device, tethered internet included.
+        # Same check as adapter recovery: re-read the link from BlueZ (the
+        # answer arrives before the next poll) and defer only while the link
+        # demonstrably exists, so a stale "connected" cannot hold it back.
+        self.tether.probe_link()
+        if self.tether.link_alive():
+            return "tethering"
+        if self.bearers.le_outbound_held:
+            return "profile-attempt"
+        return ""
 
     def _pause_for_recovery(self) -> None:
         # The recovery power cycle drops the link on purpose.
@@ -1837,7 +1879,8 @@ class Daemon:
         if "Powered" in properties:
             self.proximity.inhibit(INHIBIT_ADAPTER_OFF, not bool(properties["Powered"]))
         if "Discovering" in properties:
-            self.proximity.inhibit(INHIBIT_DISCOVERING, bool(properties["Discovering"]))
+            self._adapter_discovering = bool(properties["Discovering"])
+            self.proximity.inhibit(INHIBIT_DISCOVERING, self._adapter_discovering)
 
     def _resolve_otp_metadata(
         self, event: SmsEvent, done: Callable[[OtpMetadata | None], None],

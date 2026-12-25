@@ -512,8 +512,8 @@ class SettingsDialog(Adw.PreferencesDialog):
         self._auto_profile_reset_row = Adw.ActionRow(
             title=_("Reset a Stuck iPhone Connection Automatically"),
             subtitle=_(
-                "Briefly disconnects the iPhone when call audio stays stuck, "
-                "at most every ten minutes."
+                "Briefly disconnects the iPhone when call audio or notifications "
+                "stay stuck, at most every ten minutes."
             ),
         )
         self._auto_profile_reset_switch = Gtk.Switch(valign=Gtk.Align.CENTER)
