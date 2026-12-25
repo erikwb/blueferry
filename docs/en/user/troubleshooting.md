@@ -99,6 +99,25 @@ may need those server plugins. If obexd already has `-P` or `--noplugin`, add
 without systemd, apply the same option to the session's existing obexd launcher.
 To undo it, remove the override you added and reload/restart obex.service.
 
+## Long messages fail to send
+
+On BlueZ versions before 5.84 (including BlueZ 5.72 on Ubuntu 24.04 and Linux
+Mint 22), `obexd` swaps the L2CAP input and output MTUs when setting up a
+client session (fixed upstream in BlueZ 5.84, commit `99abc8a9e1`). Against an
+iPhone's 672-byte L2CAP output MTU, `obexd` tries to send larger outgoing
+messages in a single unfragmented packet instead of splitting them. Once the
+bMessage and OBEX headers exceed 672 bytes (around 290 UTF-8 bytes of message
+text, depending on recipient length), the transfer fails with `Message too
+long`.
+
+In older BlueZ `gobex` builds, a failed write also leaves a dangling pending
+request inside `obexd`, which blocks subsequent sends on that session and can
+crash `obexd` (`g_obex_unref`) when the session closes. BlueFerry releases the
+failed MAP session owner and reconnects automatically so shorter messages keep
+working, but sending messages past the 672-byte packet limit requires upgrading
+BlueZ to **5.84 or newer**. Run `blueferry doctor` to check whether the
+installed BlueZ version is affected.
+
 ## Messages and contacts work, but iPhone notifications never connect
 
 Keep the iPhone unlocked in **Settings → Bluetooth** and tap **Allow**

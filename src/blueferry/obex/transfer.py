@@ -254,9 +254,12 @@ def wait_for_transfer(
             if allow_disappearance:
                 return "gone"
             raise SendOutcomeUnknownError() from error
-        # Unlinking a download does not stop obexd writing through its open fd.
-        try:
-            obex(transfer_path, _TRANSFER_IFACE).Cancel(timeout=2.0)
-        except Exception:
-            log.debug("Could not cancel OBEX transfer %s", transfer_path, exc_info=True)
+        # Only cancel transfers that may still be active; an explicit "error"
+        # status is already terminal.
+        if not isinstance(error, TransferFailed):
+            # Unlinking a download does not stop obexd writing through its open fd.
+            try:
+                obex(transfer_path, _TRANSFER_IFACE).Cancel(timeout=2.0)
+            except Exception:
+                log.debug("Could not cancel OBEX transfer %s", transfer_path, exc_info=True)
         raise

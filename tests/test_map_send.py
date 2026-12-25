@@ -109,6 +109,72 @@ def test_outgoing_bmessage_uses_runtime_storage_and_is_removed(
     assert not interface.source.exists()
 
 
+@pytest.mark.parametrize("error_cls", [transfer.TransferFailed, TimeoutError])
+def test_failed_or_timed_out_send_releases_map_profile_bus(
+    tmp_path, monkeypatch, error_cls,
+) -> None:
+    closed: list[str] = []
+    interface = _MessageAccess()
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setattr(map_send, "obex", lambda *_args: interface)
+    monkeypatch.setattr(map_send, "close_obex_profile_bus", closed.append)
+    monkeypatch.setattr(
+        map_send,
+        "wait_for_transfer",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(error_cls("send failed")),
+    )
+
+    with pytest.raises(error_cls, match="send failed"):
+        map_send.send_message("/session", "+15551234567", "hello")
+
+    assert closed == ["MAP"]
+    assert interface.source is not None
+    assert not interface.source.exists()
+
+
+def test_failed_send_preserves_original_error_if_owner_close_raises(
+    tmp_path, monkeypatch,
+) -> None:
+    interface = _MessageAccess()
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setattr(map_send, "obex", lambda *_args: interface)
+    monkeypatch.setattr(
+        map_send,
+        "close_obex_profile_bus",
+        lambda _target: (_ for _ in ()).throw(RuntimeError("bus close failed")),
+    )
+    monkeypatch.setattr(
+        map_send,
+        "wait_for_transfer",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            transfer.TransferFailed("OBEX transfer reported error: /transfer/1")
+        ),
+    )
+
+    with pytest.raises(transfer.TransferFailed, match="reported error"):
+        map_send.send_message("/session", "+15551234567", "hello")
+
+
+def test_send_outcome_unknown_does_not_close_map_profile_bus(
+    tmp_path, monkeypatch,
+) -> None:
+    closed: list[str] = []
+    interface = _MessageAccess()
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setattr(map_send, "obex", lambda *_args: interface)
+    monkeypatch.setattr(map_send, "close_obex_profile_bus", closed.append)
+    monkeypatch.setattr(
+        map_send,
+        "wait_for_transfer",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(SendOutcomeUnknownError()),
+    )
+
+    with pytest.raises(SendOutcomeUnknownError):
+        map_send.send_message("/session", "+15551234567", "hello")
+
+    assert closed == []
+
+
 class TestByteStuff:
     def test_no_keywords_unchanged(self):
         assert _byte_stuff("hello world") == "hello world"

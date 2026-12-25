@@ -178,6 +178,8 @@ def doctor(verbose: bool = typer.Option(False, "-v", "--verbose")):
         warnings = True
     if not _doctor_mns(log):
         warnings = True
+    if not _doctor_obex_mtu(log):
+        warnings = True
     if not _doctor_av_sync(log):
         warnings = True
     if not _doctor_usb_charging(log):
@@ -647,6 +649,34 @@ def _doctor_mns(log: logging.Logger) -> bool:
         "and workaround before changing its configuration: "
         "https://blueferry.weirdware.io/docs/en/user/troubleshooting/"
         "#sending-works-but-incoming-messages-never-arrive"
+    )
+    return False
+
+
+def _doctor_obex_mtu(log: logging.Logger) -> bool:
+    """Warn on BlueZ versions affected by the obexd L2CAP MTU swap bug (< 5.84)."""
+    from blueferry import bluetooth_capabilities, commands
+
+    stack = bluetooth_capabilities.bluez_stack(
+        run_command=commands.run_command,
+        experimental=False,
+    )
+    version = str(stack.get("bluez_version") or "")
+    if not version:
+        return True
+    if not bluetooth_capabilities.bluez_obex_mtu_swapped(version):
+        log.info("BlueZ version: %s  OK", version)
+        return True
+    log.warning(
+        "BlueZ %s has an upstream obexd MTU bug (fixed in BlueZ 5.84): "
+        "outgoing messages longer than about 290 UTF-8 bytes fail with "
+        "'Message too long' and can wedge or crash obexd.",
+        version,
+    )
+    log.warning(
+        "    Upgrade BlueZ to 5.84 or newer to send longer messages. "
+        "Details: https://blueferry.weirdware.io/docs/en/user/troubleshooting/"
+        "#long-messages-fail-to-send"
     )
     return False
 
