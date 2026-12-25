@@ -1514,6 +1514,7 @@ def test_tui_defaults_to_blueferry_theme_and_follows_textual_themes() -> None:
         app = BlueFerryApp(TuiState(backend), monitor_factory=lambda: None)
         async with app.run_test(size=(105, 32)) as pilot:
             await _wait_for_threads(app, pilot, 1)
+            await _wait_for_message_meta(app, pilot, "You  ·  ")
             assert app.theme == BLUEFERRY_THEME.name
             assert app.theme_variables["background"] == "#0A0F1D"
             assert app.theme_variables["accent"] == "#38BDF8"
