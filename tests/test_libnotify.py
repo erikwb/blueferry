@@ -1481,3 +1481,18 @@ def test_ancs_popup_without_a_uid_is_not_tracked(monkeypatch) -> None:
     ))
     assert sink._notif.calls
     assert getattr(sink, "_ancs_popups", {}) == {}
+
+
+def test_only_a_read_flag_from_the_phone_closes_a_message_popup():
+    sink = LibnotifySink.__new__(LibnotifySink)
+    sink._pending = {7: object()}
+    closed = []
+    sink._close_async = closed.append
+    message = "org.bluez.obex.Message1"
+
+    # An inbox listing reports how much of the message was delivered.
+    sink._on_msg_props(7, message, {"Status": "complete"})
+    assert closed == []
+
+    sink._on_msg_props(7, message, {"Read": True})
+    assert closed == [7]

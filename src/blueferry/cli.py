@@ -57,7 +57,9 @@ def run(verbose: bool = typer.Option(False, "-v", "--verbose", "--debug")):
     _setup_logging(verbose)
     # Import inside command to avoid loading dbus stack just to print --help
     from blueferry.daemon import Daemon
+    from blueferry.pair_setup import restore_notifications
 
+    restore_notifications()
     exit_code = Daemon().run()
     if exit_code:
         raise typer.Exit(code=exit_code)

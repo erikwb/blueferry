@@ -1,7 +1,8 @@
 """Toolkit-neutral conversation state and user-action decisions."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from enum import Enum
 from typing import Protocol
 
@@ -143,6 +144,36 @@ class ReplyDrafts:
         if self._saved.get(key, "").strip() == body:
             del self._saved[key]
         return False
+
+
+def same_except_read(before: Thread, after: Thread) -> bool:
+    """Read receipts change inbox badges, not the rendered conversation."""
+    if before == after:
+        return True
+    return (
+        len(before.messages) == len(after.messages)
+        and replace(before, messages=after.messages) == after
+        and all(
+            old == new or replace(old, read=new.read) == new
+            for old, new in zip(before.messages, after.messages, strict=True)
+        )
+    )
+
+
+def read_status_updates(
+    before: Sequence[Thread], after: Sequence[Thread],
+) -> dict[int, Thread] | None:
+    """Return changed rows, or None when the inbox needs a full refresh."""
+    if len(before) != len(after):
+        return None
+    updates = {}
+    for index, (old, new) in enumerate(zip(before, after, strict=True)):
+        if old == new:
+            continue
+        if not same_except_read(old, new):
+            return None
+        updates[index] = new
+    return updates
 
 
 def thread_preview(thread: Thread) -> str:

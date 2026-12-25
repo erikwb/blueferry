@@ -59,9 +59,11 @@ _ANCS_FINGERPRINT_FIELDS = (
 # (LE reconnect, silent-link recovery). The replay is not always flagged
 # PreExisting, so it looks like live traffic and would pop hundreds of
 # desktop notifications again. After a UID session ends, an event whose
-# app and text were already delivered well before that point is a replay;
-# a notification repeated moments later is still a new event.
+# app, text and iPhone time were already delivered is a replay. Without the
+# same time it is one only if delivered well before that point: a notification
+# repeated moments later is still a new event.
 _ANCS_CONTENT_FIELDS = _ANCS_FINGERPRINT_FIELDS[1:]  # omit the session-local UID
+_ANCS_DATED_FIELDS = (*_ANCS_CONTENT_FIELDS, "date")
 _ANCS_REPLAY_WINDOW_SECONDS = 300
 _ANCS_REPLAY_MIN_AGE_SECONDS = 300
 _ANCS_CONTENT_TTL_SECONDS = 7 * 24 * 60 * 60
@@ -553,10 +555,14 @@ class EventDispatcher:
             return
         now = time.monotonic()
         content = _ancs_fingerprint(event, _ANCS_CONTENT_FIELDS)
+        dated = (
+            _ancs_fingerprint(event, _ANCS_DATED_FIELDS)
+            if getattr(event, "date", "") else None
+        )
         reset_at = self._ancs_reset_at
         if reset_at is not None and now - reset_at < _ANCS_REPLAY_WINDOW_SECONDS:
             delivered_at = self._ancs_content_seen.get(content)
-            if (
+            if dated in self._ancs_content_seen or (
                 delivered_at is not None
                 and reset_at - delivered_at > _ANCS_REPLAY_MIN_AGE_SECONDS
                 and now - delivered_at < _ANCS_CONTENT_TTL_SECONDS
@@ -568,6 +574,8 @@ class EventDispatcher:
                 )
                 return
         self._remember_ancs_content(content, now)
+        if dated is not None:
+            self._remember_ancs_content(dated, now)
         self._seen_ancs[fingerprint] = None
         self._seen_ancs.move_to_end(fingerprint)
         while len(self._seen_ancs) > MAX_ANCS_FINGERPRINTS:

@@ -9,6 +9,7 @@ import pytest
 
 from blueferry import history
 from blueferry import message_backfill as backfill
+from blueferry.ancs.parsers import NotificationAttributes
 from blueferry.events import SmsEvent
 from blueferry.obex import map_query
 from blueferry.settings_store import SettingsStore
@@ -752,3 +753,70 @@ def test_daemon_connect_requests_backfill_only_with_history_on(make_daemon, monk
     assert timers == [backfill.BACKFILL_DELAY_SECONDS]
     instance.backfill.stop()
     assert removed == [1]
+
+
+def _attrs(title=ALICE, body="while away", minutes_ago=10, subtitle=""):
+    return NotificationAttributes(
+        id=1, app_id="com.apple.MobileSMS", title=title, subtitle=subtitle,
+        message=body,
+        date=(NOW - timedelta(minutes=minutes_ago)).astimezone().strftime("%Y%m%dT%H%M%S"),
+    )
+
+
+def _recover(harness, *notices):
+    for notice in notices:
+        harness.coordinator.recover(notice)
+    if harness.timers:
+        harness.fire()
+    while harness.worker.jobs:
+        harness.worker.run_next()
+    return [payload for payloads, _handles in harness.writes for payload in payloads]
+
+
+def test_a_replayed_notification_adds_the_missed_message_unread():
+    [payload] = _recover(Harness(), _attrs(title=f"\u202a{ALICE}\u202c"))
+    assert payload["sender_address"] == ALICE
+    assert payload["body"] == "while away"
+    assert payload["is_read"] is False
+    assert payload["group_ambiguous"] is True
+
+
+@pytest.mark.parametrize("stored", [
+    _stored("m1", body="while away", minutes_ago=10),
+    # MAP and ANCS word attachments differently; the time still matches.
+    _stored("m1", body="\ufffc", minutes_ago=10),
+])
+def test_a_replayed_notification_already_in_history_is_not_added(stored):
+    assert _recover(Harness(stored=[stored]), _attrs()) == []
+
+
+def test_groups_and_unknown_names_are_not_guessed():
+    harness = Harness()
+    assert _recover(harness, _attrs(subtitle="To you & Bob"), _attrs(title="Nobody")) == []
+
+
+def test_a_contact_with_two_numbers_needs_history_to_pick_one():
+    other = "+12025550199"
+    harness = Harness()
+    harness.coordinator._contact_addresses = lambda name: [ALICE, other]
+    assert _recover(harness, _attrs(title="Alice")) == []
+    harness = Harness(stored=[_stored("old", body="earlier", minutes_ago=500)])
+    harness.coordinator._contact_addresses = lambda name: [ALICE, other]
+    [payload] = _recover(harness, _attrs(title="Alice"))
+    assert payload["sender_address"] == ALICE
+
+
+def test_recovery_respects_history_off_and_the_erase_floor():
+    assert _recover(Harness(enabled=False), _attrs()) == []
+    harness = Harness()
+    harness.floor = NOW - timedelta(minutes=5)
+    assert _recover(harness, _attrs(minutes_ago=10)) == []
+
+
+def test_recovery_waits_for_a_running_listing():
+    harness = Harness()
+    harness.coordinator._busy = True
+    harness.coordinator.recover(_attrs())
+    [(_delay, callback)] = list(harness.timers.values())
+    assert callback() is True
+    assert harness.worker.jobs == []

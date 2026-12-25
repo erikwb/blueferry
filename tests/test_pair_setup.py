@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import re
 import stat
 import uuid
 from contextlib import contextmanager, nullcontext
+from types import SimpleNamespace
 
 import pytest
 
@@ -502,7 +504,7 @@ def test_forget_records_bluez_state_before_and_after_remove(monkeypatch):
     class Adapter:
         @staticmethod
         def RemoveDevice(_path, *, timeout):
-            assert timeout == 30.0
+            assert timeout == pair_setup.REMOVE_DEVICE_TIMEOUTS_SECONDS[0]
 
     monkeypatch.setattr(pair_setup, "_find_device", lambda _mac, **_kwargs: device)
     monkeypatch.setattr(pair_setup, "_stop_user_service", lambda: None)
@@ -664,7 +666,7 @@ def test_forget_stops_backend_removes_bond_and_clears_target(monkeypatch):
 
     assert calls == [
         "stop",
-        ("remove", device.device_path, 30.0),
+        ("remove", device.device_path, pair_setup.REMOVE_DEVICE_TIMEOUTS_SECONDS[0]),
         "clear",
     ]
 
@@ -705,7 +707,7 @@ def test_forget_removes_the_bond_on_the_saved_adapter(monkeypatch):
     assert calls == [
         "stop",
         ("object", phone.adapter_path),
-        ("remove", phone.device_path, 30.0),
+        ("remove", phone.device_path, pair_setup.REMOVE_DEVICE_TIMEOUTS_SECONDS[0]),
         "clear",
     ]
 
@@ -745,6 +747,39 @@ def test_forget_treats_bluez_race_as_already_removed(monkeypatch):
     pair_setup.forget_device(device.mac)
 
     assert calls == ["stop", "clear"]
+
+
+@pytest.mark.parametrize("answers", [2, None])
+def test_forget_asks_again_when_bluez_does_not_answer(monkeypatch, answers):
+    # BlueZ 5.88 waits forever for LE when the Classic link closes by itself
+    # just before its own timer would have closed both.
+    device = _device(paired=True)
+    calls = []
+
+    class Adapter:
+        def RemoveDevice(self, _path, *, timeout):
+            calls.append(timeout)
+            if len(calls) != answers:
+                raise pair_setup.dbus.exceptions.DBusException(
+                    "Did not receive a reply", name="org.freedesktop.DBus.Error.NoReply",
+                )
+
+    monkeypatch.setattr(pair_setup, "_find_device", lambda _mac, **_kwargs: device)
+    monkeypatch.setattr(pair_setup, "_stop_user_service", lambda: None)
+    monkeypatch.setattr(pair_setup, "clear_local_target", lambda: calls.append("clear"))
+    monkeypatch.setattr(
+        pair_setup, "get_system_bus",
+        lambda: SimpleNamespace(get_object=lambda *_args: object()),
+    )
+    monkeypatch.setattr(pair_setup.dbus, "Interface", lambda *_args: Adapter())
+
+    if answers:
+        pair_setup.forget_device(device.mac)
+        assert calls == [*pair_setup.REMOVE_DEVICE_TIMEOUTS_SECONDS, "clear"]
+    else:
+        with pytest.raises(pair_setup.PairingError):
+            pair_setup.forget_device(device.mac)
+        assert calls == list(pair_setup.REMOVE_DEVICE_TIMEOUTS_SECONDS)
 
 
 def test_saved_mac_without_a_bluez_bond_returns_to_first_run(tmp_path, monkeypatch):
@@ -1669,7 +1704,7 @@ def test_pairing_continues_when_solicitation_is_unavailable(
     monkeypatch.setattr(
         pair_setup,
         "_trust_and_settle",
-        lambda selected, _attempt: calls.append(("settle", selected.mac)),
+        lambda selected, _attempt, **_kwargs: calls.append(("settle", selected.mac)),
     )
     monkeypatch.setattr(bluez_setup, "register_advert", lambda *_args, **_kwargs: False)
     monkeypatch.setattr(
@@ -2199,6 +2234,152 @@ def test_classic_connect_still_fails_when_pairing_does_not_finish(monkeypatch):
             settle=False,
             timeout=1.0,
         )
+
+
+@pytest.mark.parametrize(("name", "message", "expected"), [
+    ("org.bluez.Error.Failed", "br-connection-key-missing", "did not accept the pairing"),
+    ("org.bluez.Error.Failed", "br-connection-timeout", "connection to the iPhone was lost"),
+    ("org.bluez.Error.Failed", "br-connection-busy", r"\(br-connection-busy\)"),
+    ("org.freedesktop.DBus.Error.NoReply", "Did not receive a reply", "did not accept"),
+])
+def test_connect_failures_are_explained(name, message, expected):
+    assert re.search(expected, pair_setup._connect_problem(name, message))
+
+
+@pytest.mark.parametrize("vanishes", [False, True])
+def test_classic_connect_gives_up_when_the_link_is_gone(monkeypatch, vanishes):
+    # BlueZ never answers Connect when the iPhone refuses to pair early on.
+    now = [0.0]
+
+    class Interface:
+        @staticmethod
+        def Connect(**_kwargs):
+            pass
+
+        @staticmethod
+        def Get(_interface, name, *, timeout):
+            if name != "Connected" or now[0] < 2:
+                return False
+            if now[0] < 4:
+                return True
+            if vanishes:
+                raise pair_setup.dbus.exceptions.DBusException(
+                    "gone", name="org.freedesktop.DBus.Error.UnknownObject",
+                )
+            return False
+
+    attempt = {"timeline": []}
+    monkeypatch.setattr(
+        pair_setup, "get_system_bus",
+        lambda: SimpleNamespace(get_object=lambda *_args: object()),
+    )
+    monkeypatch.setattr(pair_setup.dbus, "Interface", lambda *_args: Interface())
+    monkeypatch.setattr(pair_setup.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(
+        pair_setup.time, "sleep", lambda seconds: now.__setitem__(0, now[0] + seconds),
+    )
+
+    with pytest.raises(pair_setup.PairingError, match="did not accept the pairing"):
+        pair_setup._connect_classic("/device", settle=False, timeout=60.0, attempt=attempt)
+
+    assert 4 + pair_setup.CONNECT_LINK_LOST_SECONDS <= now[0] < 12
+    assert attempt["timeline"][-1]["event"] == "classic_connect_unanswered"
+
+
+def test_classic_settling_reconnects_once_when_the_iphone_hangs_up(monkeypatch):
+    # An iPhone closes a link without services after about a second (#270).
+    now = [0.0]
+    connects = []
+
+    class Interface:
+        @staticmethod
+        def Connect(**_kwargs):
+            connects.append(now[0])
+
+        @staticmethod
+        def Get(_interface, _name, *, timeout):
+            return now[0] < 1 or (bool(connects) and now[0] > connects[0] + 2)
+
+    attempt = {"timeline": []}
+    monkeypatch.setattr(
+        pair_setup, "get_system_bus",
+        lambda: SimpleNamespace(get_object=lambda *_args: object()),
+    )
+    monkeypatch.setattr(pair_setup.dbus, "Interface", lambda *_args: Interface())
+    monkeypatch.setattr(pair_setup.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(
+        pair_setup.time, "sleep", lambda seconds: now.__setitem__(0, now[0] + seconds),
+    )
+
+    pair_setup._wait_for_classic_settled("/device", attempt=attempt)
+
+    assert len(connects) == 1
+    assert [event["event"] for event in attempt["timeline"]] == [
+        "classic_connected", "classic_reconnect_sent", "classic_connected",
+        "classic_settled",
+    ]
+
+
+@pytest.mark.parametrize("refused", [True, False])
+@pytest.mark.parametrize("new_bond", [True, False])
+def test_a_new_bond_settles_when_nothing_here_keeps_the_link_open(
+    monkeypatch, refused, new_bond,
+):
+    # Without a Bluetooth audio service, BlueZ refuses to connect or the iPhone
+    # hangs up again (#270).
+    now = [0.0]
+    connects = []
+
+    class Interface:
+        @staticmethod
+        def Connect(*, error_handler, **_kwargs):
+            connects.append(now[0])
+            if refused:
+                error_handler(pair_setup.dbus.exceptions.DBusException(
+                    "br-connection-profile-unavailable",
+                    name="org.bluez.Error.NotAvailable",
+                ))
+
+        @staticmethod
+        def Get(_interface, _name, *, timeout):
+            return now[0] < 1 or (
+                not refused and bool(connects) and 1 < now[0] - connects[0] < 3)
+
+    attempt = {"timeline": []}
+    monkeypatch.setattr(
+        pair_setup, "get_system_bus",
+        lambda: SimpleNamespace(get_object=lambda *_args: object()),
+    )
+    monkeypatch.setattr(pair_setup.dbus, "Interface", lambda *_args: Interface())
+    monkeypatch.setattr(pair_setup.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(
+        pair_setup.time, "sleep", lambda seconds: now.__setitem__(0, now[0] + seconds),
+    )
+
+    if new_bond:
+        pair_setup._wait_for_classic_settled("/device", attempt=attempt, new_bond=True)
+        assert now[0] < 6
+        assert attempt["timeline"][-1]["event"] == "classic_idle"
+    else:
+        with pytest.raises(pair_setup.PairingError, match="did not settle"):
+            pair_setup._wait_for_classic_settled("/device", attempt=attempt)
+    assert len(connects) == 1
+
+
+def test_a_saved_pairing_that_does_not_connect_says_how_to_start_over(monkeypatch):
+    monkeypatch.setattr(pair_setup, "trust_device", lambda *_args: None)
+    monkeypatch.setattr(pair_setup, "_prefer_bearer", lambda *_args: None)
+
+    def not_settled(*_args, **_kwargs):
+        raise pair_setup.PairingError("did not settle")
+
+    monkeypatch.setattr(pair_setup, "_wait_for_classic_settled", not_settled)
+    device = _device(paired=True)
+
+    with pytest.raises(pair_setup.PairingError, match="unpair the iPhone here"):
+        pair_setup._trust_and_settle(device, {}, already_paired=True)
+    with pytest.raises(pair_setup.PairingError, match="did not settle"):
+        pair_setup._trust_and_settle(device, {})
 
 
 def test_classic_connect_does_not_wait_on_access_denied(monkeypatch):
@@ -3056,3 +3237,73 @@ def test_compatibility_report_waits_briefly_for_incoming_messages(monkeypatch, a
     assert result.as_tuple() == (True, True, False)
     assert now[0] == elapsed
     assert attempt["daemon"]["mns_connected"] is (arrival is not None)
+
+
+@pytest.fixture
+def paired_without_notifications(tmp_path, monkeypatch):
+    """Pairing saved notifications off; Bluetooth supports them by now."""
+    monkeypatch.setattr(pair_setup, "LOCAL_ENV_PATH", tmp_path / "local.env")
+    monkeypatch.setattr(config, "SETTINGS_JSON", tmp_path / "settings.json")
+    monkeypatch.setattr(config, "ANCS_ENABLED", False)
+    monkeypatch.setattr(config, "EXPLICIT_ENV_KEYS", frozenset())
+    monkeypatch.setenv("BLUEFERRY_ANCS_ENABLED", "false")
+    now = {"notifications_active": True}
+    monkeypatch.setattr(pair_setup, "bluetooth_compatibility", lambda _adapter: now)
+
+    def pair(supported, *, saved=True):
+        attempt = pair_setup.quirks_report.start_attempt(interactive=True)
+        if supported is not None:
+            attempt["controller"] = {"notifications_supported": supported}
+        if saved:
+            pair_setup.write_local_env("02:00:00:00:00:01", "hci0", False)
+            pair_setup.quirks_report.mark(attempt, "daemon_restart_sent")
+        assert pair_setup.quirks_report.save_report(attempt)
+
+    return SimpleNamespace(pair=pair, now=now, setting=lambda: config.read_local_env(
+        tmp_path / "local.env")["BLUEFERRY_ANCS_ENABLED"])
+
+
+def test_unsupported_notifications_turn_on_once_supported(paired_without_notifications):
+    setup = paired_without_notifications
+    setup.pair(False)
+    setup.now["notifications_active"] = False
+    assert not pair_setup.restore_notifications()
+    assert setup.setting() == "false"
+
+    setup.now["notifications_active"] = True
+    assert pair_setup.restore_notifications()
+    assert setup.setting() == "true"
+    assert config.ANCS_ENABLED is True
+
+
+def test_an_attempt_that_saved_nothing_is_not_evidence(paired_without_notifications):
+    paired_without_notifications.pair(False)
+    paired_without_notifications.pair(True, saved=False)
+    assert pair_setup.restore_notifications()
+
+
+@pytest.mark.parametrize("supported", [True, None])
+def test_notifications_stay_off_by_choice_or_without_evidence(
+    paired_without_notifications, supported,
+):
+    paired_without_notifications.pair(False)
+    paired_without_notifications.pair(supported)
+    assert not pair_setup.restore_notifications()
+    assert paired_without_notifications.setting() == "false"
+
+
+def test_notifications_turned_off_again_stay_off(paired_without_notifications, monkeypatch):
+    paired_without_notifications.pair(False)
+    assert pair_setup.restore_notifications()
+    monkeypatch.setattr(config, "ANCS_ENABLED", False)
+    pair_setup.write_local_env("02:00:00:00:00:01", "hci0", False)
+    assert not pair_setup.restore_notifications()
+    assert paired_without_notifications.setting() == "false"
+
+
+def test_an_environment_override_keeps_notifications_off(
+    paired_without_notifications, monkeypatch,
+):
+    paired_without_notifications.pair(False)
+    monkeypatch.setattr(config, "EXPLICIT_ENV_KEYS", frozenset({"BLUEFERRY_ANCS_ENABLED"}))
+    assert not pair_setup.restore_notifications()
