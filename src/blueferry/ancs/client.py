@@ -86,6 +86,8 @@ DBUS_CALL_TIMEOUT_SECONDS = 10
 # e.g. from another D-Bus client. Retry briefly instead of dropping the request.
 CONTROL_POINT_BUSY_RETRY_SECONDS = 1
 MAX_CONTROL_POINT_BUSY_RETRIES = 3
+# Quiet time after the last replayed notification before asking about them.
+REPLAY_QUIET_SECONDS = 3
 SUBSCRIBE_RETRY_SECONDS = 2
 AUTHORIZATION_RETRY_SECONDS = 5
 MANAGER_RETRY_SECONDS = 2
@@ -243,6 +245,8 @@ class AncsClient:
         previously_authorized: bool = False,
         notification_actions: bool | Callable[[], bool] = False,
         on_notification_removed: Callable[[int], None] | None = None,
+        on_missed_message: Callable[[NotificationAttributes], None] | None = None,
+        recover_missed_messages: Callable[[], bool] | None = None,
         on_actions_reset: Callable[[], None] | None = None,
         on_removed: Callable[[int], None] | None = None,
         on_session_reset: Callable[[], None] | None = None,
@@ -271,6 +275,11 @@ class AncsClient:
         self._bearer_cycle_logs: dict[str, tuple[float, int]] = {}
         self._notification_actions_setting = notification_actions
         self._on_notification_removed = on_notification_removed
+        self._on_missed_message = on_missed_message
+        self._recover_missed_messages = recover_missed_messages
+        # Replayed notifications to check once the replay has gone quiet.
+        self._replayed: OrderedDict[int, Notification] = OrderedDict()
+        self._replayed_timer: int | None = None
         self._on_actions_reset = on_actions_reset
         # For clients that follow the iPhone's list: every removal (not only
         # actionable ones) and the end of a UID session, after which the old
@@ -342,6 +351,10 @@ class AncsClient:
         # BlueZ removes any part of the ANCS service.
         self._manager_signal_matches: list = []
         self._characteristic_signal_matches: list = []
+        # Notification Source watch between an LE drop and the subscription
+        # rebuilt after it, and the values it held; see _watch_early_events().
+        self._early_match = None
+        self._early_events: deque[bytes] = deque(maxlen=MAX_ANCS_REQUESTS)
         self._bluez_owner_generation = 0
         self._bluez_owner_available = True
         self._manager_bind_in_progress = False
@@ -436,6 +449,7 @@ class AncsClient:
         ):
             self._remove_manager_watches()
             self._cancel_subscribe_retry()
+            self._stop_early_events()
             self._clear_characteristic_subscription(stop_notify=False)
             self._ns_path = self._ds_path = self._cp_path = None
 
@@ -473,6 +487,7 @@ class AncsClient:
             self._cancel_transport_reset()
             self._remove_manager_watches()
             self._cancel_subscribe_retry()
+            self._stop_early_events()
             self._clear_characteristic_subscription(stop_notify=False)
             self._bearer_connected = None
             self._legacy_connected = False
@@ -577,6 +592,7 @@ class AncsClient:
             self._cancel_subscribe_retry()
             self._cancel_bearer_settle()
             self._cancel_transport_reset()
+            self._stop_early_events()
             self._clear_characteristic_subscription(stop_notify=False)
             self._bearer_ready = False
             self._transport_blocked = False
@@ -602,6 +618,7 @@ class AncsClient:
             return
         if connected is None:
             self._bearer_connected = None
+            self._early_events.clear()
             self._bearer_ready = False
             self._cancel_bearer_settle()
             return
@@ -617,6 +634,8 @@ class AncsClient:
             self._bearer_ready = False
             self._cancel_bearer_settle()
             self._cancel_transport_reset()
+            self._early_events.clear()
+            self._watch_early_events()
             had_state = bool(
                 self._notify_started
                 or self._authorized
@@ -704,6 +723,7 @@ class AncsClient:
         was_connected = self.connected
         self._trace("ancs_transport_failed")
         self._transport_blocked = True
+        self._early_events.clear()
         self._bearer_ready = False
         self._cancel_bearer_settle()
         self._cancel_subscribe_retry()
@@ -761,6 +781,7 @@ class AncsClient:
         self._cancel_authorization_retry()
         self._cancel_bearer_settle()
         self._cancel_transport_reset()
+        self._stop_early_events()
         self._clear_characteristic_subscription(
             stop_notify=self._bearer_connected is True and self._bearer_ready,
         )
@@ -815,6 +836,7 @@ class AncsClient:
                 setattr(self, attr, None)
                 self._cancel_subscribe_retry()
                 self._cancel_authorization_retry()
+                self._stop_early_events()
                 self._clear_characteristic_subscription(stop_notify=False)
                 self._owned_notify_paths.discard(path_s)
                 log.warning("ANCS char gone: %s", path_s)
@@ -843,6 +865,52 @@ class AncsClient:
         self._reset_requests()
         self._reset_actions()
         self._end_session()
+
+    def _watch_early_events(self) -> None:
+        """Hold Notification Source values until the next subscription.
+
+        BlueZ keeps our notify registration across an LE drop and rewrites the
+        CCC as soon as LE returns. iOS may then replay its notifications at
+        once, before BEARER_SETTLE_SECONDS allows a new subscription.
+        """
+        path = self._ns_path
+        if (
+            not self._started or self._early_match is not None
+            or path is None or path not in self._owned_notify_paths
+        ):
+            return
+
+        def on_changed(iface, changed, _invalidated) -> None:
+            value = changed.get("Value")
+            # Without LE the value came over a short-lived BR/EDR channel,
+            # whose UIDs mean nothing on the next link.
+            if (
+                iface == "org.bluez.GattCharacteristic1" and value is not None
+                and self._early_match is not None
+                and self._bearer_connected is True and not self._transport_blocked
+            ):
+                self._early_events.append(bytes(value))
+
+        try:
+            self._early_match = get_system_bus().add_signal_receiver(
+                on_changed,
+                dbus_interface="org.freedesktop.DBus.Properties",
+                signal_name="PropertiesChanged",
+                bus_name=_BLUEZ_BUS_NAME,
+                path=path,
+            )
+        except dbus.exceptions.DBusException:
+            log.debug("could not watch for early ANCS events", exc_info=True)
+
+    def _stop_early_events(self) -> None:
+        self._early_events.clear()
+        match, self._early_match = self._early_match, None
+        if match is None:
+            return
+        try:
+            match.remove()
+        except Exception:
+            log.debug("could not remove early ANCS watch", exc_info=True)
 
     def _stop_bluez_notifications(self) -> None:
         """Remove notification ownership created by us while ATT is up."""
@@ -997,6 +1065,14 @@ class AncsClient:
             "ANCS characteristic subscriptions active; requesting notification access"
         )
         self._queue_authorization_probe()
+        # A CCC written just now starts its own replay, under its own UIDs.
+        early = [] if start_ns else list(self._early_events)
+        self._stop_early_events()
+        if early:
+            log.debug("ANCS events held since the reconnect: %d", len(early))
+        for value in early:
+            if current_attempt():  # the probe can already have failed
+                self._on_notification(value)
 
     def _start_notify(self, characteristic) -> None:
         try:
@@ -1185,10 +1261,12 @@ class AncsClient:
         if iface != "org.bluez.GattCharacteristic1":
             return
         value = changed.get("Value")
-        if value is None:
-            return
+        if value is not None:
+            self._on_notification(bytes(value))
+
+    def _on_notification(self, value: bytes) -> None:
         try:
-            n = Notification.parse(bytes(value))
+            n = Notification.parse(value)
         except ValueError as e:
             log.error("NS parse failed: %s", e)
             return
@@ -1200,6 +1278,7 @@ class AncsClient:
         if n.type == EventID.NotificationRemoved:
             log.debug("ANCS removed uid=%d", n.id)
             self._discard_notification_requests(n.id)
+            self._replayed.pop(n.id, None)
             self._session_callback(self._on_removed, n.id)
             return
         # Skip pre-existing (notifications that already existed on the
@@ -1214,6 +1293,13 @@ class AncsClient:
                 self._reset_actions()
             if self._live_events_seen:
                 self._end_session()
+            # The replay is the only trace of a text that arrived while we
+            # were away: the iPhone's MAP listing does not repeat it. Only
+            # Social notifications are probed, and only Messages content read.
+            if (n.category == CategoryID.Social
+                    and n.type == EventID.NotificationAdded
+                    and self._wants_missed_messages()):
+                self._hold_replayed(n)
             return
         self._live_events_seen = True
         # Added or Modified → identify the source app without content first.
@@ -1222,6 +1308,46 @@ class AncsClient:
         while len(self._categories) > MAX_ANCS_REQUESTS:
             self._categories.popitem(last=False)
         self._request_attrs(n)
+
+    def _hold_replayed(self, n: Notification) -> None:
+        """Ask about a replayed notification after the replay ends.
+
+        iOS mixes events that look live into a replay, and each following
+        PreExisting one then ends the session and drops queued requests.
+        """
+        self._replayed[n.id] = n
+        while len(self._replayed) > MAX_ANCS_REQUESTS:
+            self._replayed.popitem(last=False)
+        self._cancel_replayed_timer()
+        self._replayed_timer = self._schedule(
+            REPLAY_QUIET_SECONDS, self._request_replayed,
+        )
+
+    def _request_replayed(self) -> bool:
+        self._replayed_timer = None
+        held, self._replayed = self._replayed, OrderedDict()
+        for notification in held.values():
+            log.debug("checking replayed ANCS notification uid=%d", notification.id)
+            self._request_attrs(notification)
+        return False
+
+    def _cancel_replayed_timer(self) -> None:
+        if self._replayed_timer is None:
+            return
+        try:
+            self._cancel(self._replayed_timer)
+        except Exception:
+            log.debug("could not remove ANCS replay timer", exc_info=True)
+        self._replayed_timer = None
+
+    def _wants_missed_messages(self) -> bool:
+        if self._on_missed_message is None or self._recover_missed_messages is None:
+            return False
+        try:
+            return bool(self._recover_missed_messages())
+        except Exception:
+            log.exception("missed-message setting raised")
+            return False
 
     def _report_call_activity(self, n: Notification) -> None:
         """Tell the daemon that the phone's call log probably changed.
@@ -1269,8 +1395,12 @@ class AncsClient:
         label_ids: tuple[int, ...] = ()
         if self._notification_actions() and app_id != MESSAGES_APP_ID:
             label_ids = n.action_label_ids()
-        pkt = build_get_notification_attributes(n.id, action_label_ids=label_ids)
-        expected = [0, 1, 2, 3, *label_ids]
+        # The iPhone's time places a missed message in history and tells a
+        # notification announced again after a reconnect from a new one.
+        pkt = build_get_notification_attributes(
+            n.id, action_label_ids=label_ids, date=True,
+        )
+        expected = [0, 1, 2, 3, 5, *label_ids]
         self._enqueue(_PendingRequest(
             key=f"notification:{n.id}",
             packet=pkt,
@@ -1721,6 +1851,9 @@ class AncsClient:
             self._emit(attrs, app_id)
 
     def _reset_requests(self) -> None:
+        # A new subscription replays again, under new UIDs.
+        self._cancel_replayed_timer()
+        self._replayed.clear()
         self._cancel_busy_retry()
         # Actions that were never written did not reach the phone.
         self._drop_queued_actions(lambda _action: True, ACTION_DISCONNECTED)
@@ -1785,6 +1918,8 @@ class AncsClient:
                     log.error("ANCS app identifier response id mismatch")
                 elif app_id == MESSAGES_APP_ID:
                     self._request_full_attrs(request.notification, app_id)
+                elif request.notification.is_preexisting:
+                    log.debug("discarding replayed ANCS notification after app probe")
                 elif (
                     _APP_ID_RE.fullmatch(app_id)
                     and self._include_non_message_notifications()
@@ -1813,7 +1948,7 @@ class AncsClient:
             else:
                 try:
                     attrs = NotificationAttributes.parse(
-                        ev.body, request.action_label_ids
+                        ev.body, request.action_label_ids, date=True,
                     )
                 except ValueError as error:
                     log.error("NotificationAttributes parse failed: %s", error)
@@ -1822,6 +1957,8 @@ class AncsClient:
                     return
                 if attrs.app_id != request.expected_app_id:
                     log.error("ANCS notification app changed between requests")
+                elif request.notification.is_preexisting:
+                    self._session_callback(self._on_missed_message, attrs)
                 else:
                     self._handle_notification_attrs(attrs)
         elif ev.type == CommandID.GetAppAttributes:
@@ -1910,6 +2047,7 @@ class AncsClient:
             title=attrs.title,
             subtitle=attrs.subtitle,
             body=attrs.message,
+            date=attrs.date,
             category=self._categories.get(attrs.id, CategoryID.Other),
             positive_action_label=attrs.positive_action_label,
             negative_action_label=attrs.negative_action_label,
@@ -2004,7 +2142,7 @@ class AncsClient:
                 self._pending_app_lookups.pop(app_id, None)
 
     @staticmethod
-    def _session_callback(callback: Callable[..., None] | None, *args: int) -> None:
+    def _session_callback(callback: Callable[..., None] | None, *args: object) -> None:
         if callback is None:
             return
         try:

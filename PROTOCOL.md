@@ -320,6 +320,20 @@ the `PeriodBegin` filter, the order in which it returns entries when
 before iOS shortens it, and whether MAP handles stay stable across sessions.
 The backfill filters by time itself and does not rely on stable handles.
 
+Later observations on 2026-12-21 (BlueZ capture of the MAP responses) show
+that this is not dependable. In several runs, with the daemon stopped or
+Bluetooth off while a reply arrived, the iPhone returned an empty inbox
+listing after MAP reconnected. A message delivered during a MAP session was
+listed, still `read="no"`, on that session and absent from the next one. In
+another run the same day the listing returned ten messages, including one
+from the gap; what decides this is unknown. Absence from a listing is
+therefore no proof that a message was read.
+
+After the same Bluetooth gap, ANCS re-announced the Notification Center
+with the PreExisting flag, including Social notifications. BlueFerry reads
+those that belong to Messages (sender title, text and date) and stores the
+ones history lacks.
+
 The backfill passes BlueZ's `MaxCount` and `PeriodBegin` filter keys (listed
 above); `PeriodBegin` is a string in BlueZ's `YYYYMMDDTHHMMSS` format, which
 obexd forwards unchanged.
@@ -671,6 +685,14 @@ write keeps solicitation on. A previously authorized Control Point failure or
 timeout escalates to one serialized `Bearer.LE1.Disconnect`; MAP/PBAP stay
 available and LE rebuilds behind the profile-ordering gate.
 
+BlueZ rewrites a retained CCC by itself after LE returns, and the iPhone then
+replays its notifications whether BlueFerry is ready or not. Measured on
+2026-12-21 (BlueZ 5.88, iOS 27): the replay began 2.2 to 2.7 s after LE
+returned, and the two-second settle delay ended after 1.8 to 2.7 s. BlueFerry
+therefore keeps watching the Notification Source after an LE drop, holds what
+the new link delivers, and handles it once subscribed. Values that arrive while
+LE is down are dropped.
+
 `Notifying=true` does not prove that iOS has the CCC on the current link.
 Observed with btmon on 2026-10-15 (Intel AX200, BlueZ 5.87, iOS 27, LE drop
 forced with `Bearer.LE1.Disconnect`): while LE was down, bluetoothd restored
@@ -762,9 +784,10 @@ through. That record is cleared when the UID session ends, because a reused
 UID with the same text is then a new notification. Recovery can also
 re-deliver the Notification Center without the PreExisting flag, under new
 UIDs (observed after an LE reconnect on 2026-12-02). During the five minutes
-after a UID session ends, BlueFerry treats matching app and text
-as a replay if delivered more than five minutes before reset.
-A genuine repeat can also match. The in-memory record holds at most 10,000
+after a UID session ends, BlueFerry treats an event as a replay if its app,
+text and iPhone time (the Date attribute) were already delivered. Matching app
+and text alone count if delivered more than five minutes before reset; a
+genuine repeat can match that too. The in-memory record holds at most 10,000
 fingerprints for up to seven days. Restarting the daemon clears it.
 
 Apple Messages also appears through ANCS. BlueFerry retains that copy for group

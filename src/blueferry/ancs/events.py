@@ -34,6 +34,9 @@ class AncsEvent:
     seen_at: datetime = field(
         default_factory=lambda: datetime.now(timezone.utc)
     )
+    # When the iPhone posted it, in its local time (yyyyMMdd'T'HHmmSS). Tells a
+    # repeated delivery from a new notification with the same text.
+    date: str = ""
     # ANCS CategoryID from the Notification Source header (0 = Other).
     category: int = 0
 

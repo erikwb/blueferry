@@ -4205,19 +4205,67 @@ Item {
           recipients: ["person" + index + "@example.com"], messages: [],
           reply_ready: true, is_group: false, starred: false});
       }
+      for (let i = 0; i < 40; i++) {
+        threads[2].messages.push({handle: String(i), body: "Line\n".repeat(i % 4) + i,
+          sender: "Person 2", outgoing: false});
+      }
+      threads[12].unread = true;
+      threads[12].messages = threads[2].messages.slice();
+      threads[0].messages = [{handle: "short", body: "Hello", sender: "Person 0",
+                              outgoing: false}];
       root.threads = threads;
       wait(50);
       expect(root.selectedThreadKey, "", "loading threads must not select one");
       keyClick(Qt.Key_Down);
       expect(root.selectedThreadKey, "thread:0", "the list has initial keyboard focus");
+      function checkBottom(handle) {
+        // Inspect the initial layout before any deferred scroll correction.
+        messageList.forceLayout();
+        const bottom = messageList.contentY + messageList.height;
+        const newest = messageList.itemAt(1, bottom - 1);
+        expect(newest !== null, true, "the first layout must fill the bottom edge");
+        expect(newest.modelData.handle, handle, "the newest message appears immediately");
+      }
+      checkBottom("short");
+      wait(100);
+      threadList.positionViewAtIndex(12, ListView.Center);
+      wait(300);
+      const scrolledY = threadList.contentY;
+      verify(scrolledY > 0);
+      const middle = threadList.itemAtIndex(12);
+      mouseClick(middle, middle.width / 2, middle.height / 2);
+      expect(root.selectedThreadKey, "thread:12", "click selects a scrolled row");
+      expect(threadList.contentY, scrolledY, "click keeps the inbox in place");
+      threads[12] = Object.assign({}, threads[12], {unread: false});
+      root.reload();
+      backendBridge.response("threads", root.threadsRequestId, threads);
+      expect(middle.modelData.unread, false, "the visible badge updates");
+      expect(threadList.contentY, scrolledY, "refresh starts in place");
+      wait(400);
+      expect(threadList.contentY, scrolledY, "read-status refresh keeps the inbox in place");
+      threadList.positionViewAtBeginning();
+      wait(50);
       const row = threadList.itemAtIndex(2);
       verify(row !== null);
       mouseClick(row, row.width / 2, row.height / 2);
       compare(root.selectedThreadKey, "thread:2");
+      checkBottom("39");
+      wait(50);
+      checkBottom("39");
+      messageList.positionViewAtIndex(20, ListView.Center);
+      messageList.stickToBottom = false;
+      wait(50);
+      const readingY = messageList.contentY;
+      verify(!messageList.atYEnd);
+      root.reload();
+      backendBridge.response("threads", root.threadsRequestId, threads);
+      wait(50);
+      expect(messageList.contentY, readingY, "read-status refresh keeps the reading position");
       keyClick(Qt.Key_Down);
       expect(root.selectedThreadKey, "thread:3", "Down opens the next conversation");
       keyClick(Qt.Key_Up);
       compare(root.selectedThreadKey, "thread:2", "Up opens the previous conversation");
+      checkBottom("39");
 
       for (let index = 3; index < threads.length; index++) keyClick(Qt.Key_Down);
       compare(root.selectedThreadKey, "thread:19");
@@ -9852,3 +9900,40 @@ def test_notification_access_is_live_and_independent_of_sms_history(qml_engine, 
         assert "Sync Contacts" not in instructions()
     finally:
         presenter.deleteLater()
+
+
+def test_qt_thread_switch_and_read_refresh_keep_both_viewports(qml_engine, settings_window):
+    window, bridge = settings_window
+    window.resize(1500, 700)
+    rows = [
+        dict(key=str(i), name=f"Person {i}", recipients=["+12345"], is_group=False,
+             unread=True, starred=False, reply_ready=True,
+             messages=[dict(handle=str(j), body="Hello world", outgoing=False,
+                            display_timestamp="Today") for j in range(40 if i == 15 else 1)])
+        for i in range(35)
+    ]
+    bridge.setProperty("threads", rows)
+    window.setProperty("selectedThreadKey", "0")
+    QTest.qWait(100)
+    inbox = window.findChild(QObject, "threadList")
+    messages = window.findChild(QObject, "messageList")
+    inbox.setProperty("contentY", 850.0)
+    QTest.qWait(50)
+    window.setProperty("selectedThreadKey", "15")
+    QMetaObject.invokeMethod(messages, "forceLayout")
+    qml_engine.globalObject().setProperty("timeline", qml_engine.newQObject(messages))
+    bottom = "timeline.itemAt(1, timeline.contentY + timeline.height - 1).modelData.handle"
+    assert _evaluate(qml_engine, bottom) == "39"
+    QTest.qWait(100)
+    assert _evaluate(qml_engine, bottom) == "39"
+    messages.setProperty("contentY", messages.property("contentY") - 250)
+    reading = messages.property("contentY")
+    rows[15]["unread"] = False
+    bridge.setProperty("threads", rows)
+    assert inbox.property("contentY") == 850
+    QTest.qWait(100)
+    assert inbox.property("contentY") == 850
+    assert messages.property("contentY") == reading
+    window.setProperty("focusedMessageHandle", "10")
+    QTest.qWait(100)
+    assert _evaluate(qml_engine, "timeline.itemAt(1, timeline.contentY + timeline.height / 2).modelData.handle") == "10"
