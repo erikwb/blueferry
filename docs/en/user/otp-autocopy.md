@@ -16,7 +16,7 @@ flowchart LR
     B -- no --> X[Ignored]
     B -- yes --> C{Number tied to<br/>a code word?}
     C -- no --> X
-    C -- yes --> M[5 s for group metadata<br/>check phone time and read flag<br/>wait for clipboard capabilities]
+    C -- yes --> M[up to 5 s for group metadata<br/>check phone time and read flag<br/>wait for clipboard capabilities]
     M --> D[wl-copy / xclip / xsel<br/>code fed on stdin]
     D --> E[Line added to the message popup:<br/>'Verification code copied']
     D --> F{Clear timer set?}
@@ -34,7 +34,9 @@ flowchart LR
   or the message is absent from the latest 20 entries, nothing is copied.
 - Codes come from services, so messages from **saved contacts** and **group
   conversations** are ignored when group metadata is available. Candidates
-  wait five seconds for live Apple Messages notifications to supply it.
+  wait up to five seconds for live Apple Messages notifications to supply it;
+  the wait ends as soon as exactly one notification matches the message and
+  shows a one-to-one conversation.
   At most three eligibility checks and three copies per minute are allowed;
   failed checks also consume the budget so bursts cannot flood phone work.
 - A number counts as a code only when it is tied to a code word:
@@ -135,8 +137,9 @@ provides source ownership, but no atomic check-and-clear of another source.
   checks only the text, not the sender rules.
 - **Group conversations.** The iPhone's message push does not say whether a
   message belongs to a group. Live Apple Messages notifications supply the
-  evidence, with a five-second grace period and another check immediately
-  before copying. Missing or later metadata can leave a group unrecognized;
+  evidence, with a grace period of up to five seconds and another check
+  immediately before copying. The grace ends early only when exactly one
+  notification matches the message and it shows no group. Missing or later metadata can leave a group unrecognized;
   saved contacts are skipped regardless.
 - **Time zones.** The iPhone often sends message times without a time zone.
   If phone and computer use different zones, codes can look older than five

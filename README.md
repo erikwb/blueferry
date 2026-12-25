@@ -427,8 +427,9 @@ Only an unread message that has just arrived from a sender who is not a
 saved contact counts: sent messages, history, group conversations, messages
 from contacts, and messages without a phone timestamp from the past five
 minutes are ignored. BlueFerry checks the exact message's timestamp and current read flag in a bounded inbox listing; lookup
-failures skip the copy. Candidates wait five seconds for live group metadata
-from Apple Messages notifications, without delaying message delivery. At most
+failures skip the copy. Candidates wait up to five seconds for live group
+metadata from Apple Messages notifications, without delaying message delivery;
+a matching one-to-one notification ends the wait early. At most
 three eligibility checks and three copies per minute are allowed, bounding
 phone work before it is queued. A number is treated as a code only
 when it is tied to a code word: "verification code", "Bestätigungscode",
