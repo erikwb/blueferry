@@ -304,6 +304,9 @@
 
 ### Fixed
 
+- The source check that runs during packaging no longer fails on a system
+  where a plain `lupdate` is Qt 5's (Arch with `qt5-tools` installed): it
+  looks for the Qt 6 `lupdate` and checks the version it reports (#470).
 - Debian and Ubuntu packages: the Qt client depends on the Qt Quick Dialogs
   module it needs to start.
 - A text that arrives while the iPhone is disconnected is now added to
