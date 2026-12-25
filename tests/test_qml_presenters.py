@@ -3039,11 +3039,32 @@ def test_quickshell_settings_bindings_and_unverified_pairing(qml_engine, quicksh
     theme.deleteLater()
 
 
-@pytest.mark.parametrize("colors", [
-    {"background": "#1a1b26", "foreground": "#c0caf5", "accent": "#9ece6a"},
-    {"background": "#fafafa", "foreground": "#242424", "accent": "#b00060"},
+def _relative_luminance(color: QColor) -> float:
+    def linear(channel: float) -> float:
+        return channel / 12.92 if channel <= 0.03928 else ((channel + 0.055) / 1.055) ** 2.4
+
+    return (
+        0.2126 * linear(color.redF())
+        + 0.7152 * linear(color.greenF())
+        + 0.0722 * linear(color.blueF())
+    )
+
+
+def _contrast_ratio(first: QColor, second: QColor) -> float:
+    l1 = _relative_luminance(first)
+    l2 = _relative_luminance(second)
+    return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
+
+
+@pytest.mark.parametrize(("colors", "expected_text"), [
+    ({"background": "#1a1b26", "foreground": "#c0caf5", "accent": "#9ece6a"}, "#0e0e0e"),
+    ({"background": "#181825", "foreground": "#cdd6f4", "accent": "#f5c2e7"}, "#0e0e0e"),
+    ({"background": "#fafafa", "foreground": "#242424", "accent": "#b00060"}, "#ffffff"),
+    ({"background": "#0a0f1d", "foreground": "#dbeafe", "accent": "#245baf"}, "#ffffff"),
 ])
-def test_quickshell_theme_keeps_blue_messages_and_opaque_window(qml_engine, colors):
+def test_quickshell_theme_derives_outgoing_bubbles_and_keeps_opaque_window(
+    qml_engine, colors, expected_text,
+):
     component = _component(qml_engine, "data/quickshell/ThemePalette.qml")
     theme = component.createWithInitialProperties({
         "quattroActive": True, "colors": colors,
@@ -3054,16 +3075,41 @@ def test_quickshell_theme_keeps_blue_messages_and_opaque_window(qml_engine, colo
     assert theme.property("panelRadius") == 0
     assert theme.property("controlRadius") == 0
     assert theme.property("fontFamily") == "monospace"
-    assert theme.property("outgoingBubble").name() == "#245baf"
+    outgoing = theme.property("outgoingBubble")
+    outgoing_text = theme.property("outgoingText")
+    outgoing_muted = theme.property("outgoingMuted")
+    assert outgoing.name() == colors["accent"]
+    assert outgoing.alphaF() == 1
+    assert outgoing_text.name() == expected_text
+    assert _contrast_ratio(outgoing, outgoing_text) >= 4.5
+    assert _contrast_ratio(outgoing, outgoing_muted) >= 3.0
+    assert theme.property("outgoingBubbleHover").name() != outgoing.name()
+    assert theme.property("outgoingBubblePressed").name() != outgoing.name()
     bubble_component = _component(qml_engine, "data/quickshell/QuickshellMessageBubble.qml")
     bubble = bubble_component.createWithInitialProperties({
-        "ferryTheme": theme, "message": {"body": "Blue in every theme", "outgoing": True},
+        "ferryTheme": theme, "message": {"body": "Accent in every theme", "outgoing": True},
         "availableWidth": 500, "availableHeight": 300, "showSender": False,
     })
     assert bubble is not None
-    assert bubble.property("color").name() == "#245baf"
-    assert bubble.findChild(QObject, "messageBody").property("color").name() == "#ffffff"
+    assert bubble.property("color").name() == colors["accent"]
+    body = bubble.findChild(QObject, "messageBody")
+    assert body.property("color").name() == expected_text
+    assert body.property("selectionColor").name() == expected_text
+    assert body.property("selectedTextColor").name() == colors["accent"]
     bubble.deleteLater()
+    theme.deleteLater()
+
+
+def test_quickshell_theme_fallback_palette_derives_readable_outgoing_bubbles(qml_engine):
+    component = _component(qml_engine, "data/quickshell/ThemePalette.qml")
+    theme = component.create()
+    assert theme is not None
+    accent = theme.property("accent")
+    outgoing = theme.property("outgoingBubble")
+    outgoing_text = theme.property("outgoingText")
+    assert outgoing.name() == accent.name()
+    assert outgoing.alphaF() == 1
+    assert _contrast_ratio(outgoing, outgoing_text) >= 4.5
     theme.deleteLater()
 
 

@@ -74,10 +74,15 @@ QtObject {
   readonly property int bodySmallSize: Math.max(1, Math.round(baseFontSize * 0.95))
   // Omarchy changes the system monospace alias when the user selects a font.
   readonly property string fontFamily: "monospace"
-  // BlueFerry's message identity remains blue with every shell accent.
-  readonly property color outgoingBubble: "#245baf"
-  readonly property color outgoingText: "#ffffff"
-  readonly property color outgoingMuted: "#d2e2fa"
+  // Outgoing bubbles and the send button follow the active accent, with
+  // contrasting text chosen from the accent's luminance.
+  readonly property color outgoingBubble: Qt.rgba(accent.r, accent.g, accent.b, 1)
+  readonly property color outgoingText: contrastText(outgoingBubble)
+  readonly property color outgoingMuted: blend(outgoingText, outgoingBubble, 0.82)
+  readonly property color outgoingBubbleHover: blend(outgoingText, outgoingBubble, 0.10)
+  readonly property color outgoingBubblePressed: relativeLuminance(outgoingBubble) > 0.05
+    ? blend(Qt.rgba(0, 0, 0, 1), outgoingBubble, 0.20)
+    : blend(Qt.rgba(1, 1, 1, 1), outgoingBubble, 0.22)
 
   function scaled(px) {
     var scale = spacingScale * (spacingFollowsFont ? fontScale : 1.0)
@@ -113,6 +118,31 @@ QtObject {
       back.g + (fore.g - back.g) * mix,
       back.b + (fore.b - back.b) * mix,
       1)
+  }
+
+  function linearChannel(channel) {
+    return channel <= 0.03928
+      ? channel / 12.92
+      : Math.pow((channel + 0.055) / 1.055, 2.4)
+  }
+
+  function relativeLuminance(color) {
+    return 0.2126 * linearChannel(color.r)
+      + 0.7152 * linearChannel(color.g)
+      + 0.0722 * linearChannel(color.b)
+  }
+
+  function contrastRatio(first, second) {
+    var light = Math.max(relativeLuminance(first), relativeLuminance(second))
+    var dark = Math.min(relativeLuminance(first), relativeLuminance(second))
+    return (light + 0.05) / (dark + 0.05)
+  }
+
+  function contrastText(surface) {
+    var light = Qt.rgba(1, 1, 1, 1)
+    var dark = Qt.rgba(0.055, 0.055, 0.055, 1)
+    return contrastRatio(light, surface) >= contrastRatio(dark, surface)
+      ? light : dark
   }
 
   function firstColorToken(value) {
