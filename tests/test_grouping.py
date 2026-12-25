@@ -365,6 +365,7 @@ def test_one_to_one_notification_is_not_misclassified() -> None:
         ("Alice", "Pour vous, Bob Example et Carol", ["Alice", "Bob Example", "Carol"]),
         ("Alice", "À vous et Bob", ["Alice", "Bob"]),
         ("Alice", "À vous, Bob Example et Carol", ["Alice", "Bob Example", "Carol"]),
+        ("Alice", "A\u0300 vous et Bob", ["Alice", "Bob"]),
     ],
 )
 def test_french_unnamed_group_subtitle_lists_the_members(
@@ -377,13 +378,32 @@ def test_french_unnamed_group_subtitle_lists_the_members(
 
 
 @pytest.mark.parametrize(
-    "subtitle", ["Pour Noël et le jour de l'An", "À Paris et Lyon", "Pour vous"],
+    "subtitle",
+    [
+        "Pour Noël et le jour de l'An",
+        "À Paris et Lyon",
+        "Pour vous",
+        "Pour vous, la famille",
+        "À vous, les amis",
+        "Pour vous, Bob",
+    ],
 )
 def test_french_named_group_is_not_read_as_a_roster(subtitle: str) -> None:
     event = _ancs("Alice", subtitle, "salut", "2026-12-17T20:52:10+00:00")
 
     assert group_members_from_ancs(event) is None
     assert grouping.named_group_from_ancs(event) == subtitle
+
+
+def test_truncated_french_subtitle_keeps_replies_disabled() -> None:
+    message = correlate_group_events([
+        _sms("+15552222222", "Bob", "earlier", "2026-12-17T10:00:00+00:00"),
+        _sms("+15551111111", "Alice", "salut", "2026-12-17T20:52:07+00:00"),
+        _ancs("Alice", "Pour vous, Bob", "salut", "2026-12-17T20:52:10+00:00"),
+    ])[1]
+
+    assert message["group_reply_ready"] is False
+    assert message["group_participants_required"] is True
 
 
 def test_french_subtitle_ending_with_a_count_keeps_replies_disabled() -> None:

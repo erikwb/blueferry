@@ -334,9 +334,8 @@
   clients update the unread marks in place.
 - Unnamed group messages on an iPhone set to French ("À vous, Bob et
   Carol", or "Pour vous, …" in Canadian French) are now filed under their
-  group, with its members. They used to
-  open a read-only "named group" titled with that line, separate from the
-  sender's other messages.
+  group, with its members. They used to open a read-only "named group"
+  titled with that line, separate from the sender's other messages.
 - iPhone setup checks the incoming message connection and notification
   access without waiting for a text. It shows which permissions still
   need attention and lets contacts connect before retrying refused

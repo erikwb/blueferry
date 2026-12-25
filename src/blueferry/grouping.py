@@ -14,6 +14,7 @@ updates can replay the same deterministic correlation.
 from __future__ import annotations
 
 import re
+import unicodedata
 from bisect import bisect_left, bisect_right
 from datetime import datetime, timezone
 
@@ -38,8 +39,12 @@ _UTF8_CUT_SLACK = 3
 # SUMMARY_TO_YOU followed by up to two names, joined with TWO_NAMES_FORMAT or
 # THREE_NAMES_FORMAT: ``To you & Bob``, ``To you, Bob & Carol``.  French says
 # "À vous" (fr) or "Pour vous" (fr_CA) and joins with "et":
-# ``Pour vous, Bob et Carol``.  The French layout must start with "vous" so a
-# named group such as "Pour Noël et plus" keeps its name.
+# ``Pour vous, Bob et Carol``.  The French layout must start with "vous" and
+# contain "et" so named groups such as "Pour Noël et plus" or "Pour vous, la
+# famille", as well as truncated subtitles, keep their name instead of acting
+# as a roster.
+_FRENCH_MEMBER_SEPARATOR = re.compile(r"\s*,\s*|\s+et\s+", re.IGNORECASE)
+
 _UNNAMED_GROUP_LAYOUTS = (
     (
         re.compile(r"^To\s+(?P<members>.*&.*)$", re.IGNORECASE | re.DOTALL),
@@ -47,10 +52,17 @@ _UNNAMED_GROUP_LAYOUTS = (
     ),
     (
         re.compile(
-            r"^(?:Pour|À)\s+vous(?:\s*,\s*|\s+et\s+)(?P<members>.+)$",
+            r"^(?:Pour|À)\s+vous\s+et\s+(?P<members>.+)$",
             re.IGNORECASE | re.DOTALL,
         ),
-        re.compile(r"\s*,\s*|\s+et\s+", re.IGNORECASE),
+        _FRENCH_MEMBER_SEPARATOR,
+    ),
+    (
+        re.compile(
+            r"^(?:Pour|À)\s+vous\s*,\s*(?P<members>\S.*\s+et\s+\S.*)$",
+            re.IGNORECASE | re.DOTALL,
+        ),
+        _FRENCH_MEMBER_SEPARATOR,
     ),
 )
 
@@ -149,7 +161,9 @@ def group_members_from_ancs(event: dict) -> list[str] | None:
     if event.get("app_id") != MESSAGES_APP_ID:
         return None
     title = str(event.get("title") or "").strip()
-    subtitle = str(event.get("subtitle") or "").strip()
+    subtitle = unicodedata.normalize(
+        "NFC", str(event.get("subtitle") or "").strip(),
+    )
     if not title:
         return None
     for layout, separator in _UNNAMED_GROUP_LAYOUTS:
