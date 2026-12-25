@@ -71,15 +71,19 @@ class _Notifier:
 class _Timers:
     def __init__(self) -> None:
         self.pending: dict[int, object] = {}
+        self.scheduled: list[int] = []
+        self.cancelled: list[int] = []
         self.next_id = 1
 
-    def schedule(self, _delay, callback) -> int:
+    def schedule(self, delay, callback) -> int:
         source = self.next_id
         self.next_id += 1
+        self.scheduled.append(delay)
         self.pending[source] = callback
         return source
 
     def cancel(self, source) -> None:
+        self.cancelled.append(source)
         self.pending.pop(source, None)
 
     def step(self) -> None:
@@ -1199,11 +1203,21 @@ def test_failed_x11_helper_logs_a_content_free_hint(caplog) -> None:
     assert CODE not in caplog.text
 
 
-def _direct_notification(*, notification_id=43, body=BODY, seen_at=NOW):
+def _direct_notification(
+    *,
+    notification_id=43,
+    title="+1 (555) 123-4567",
+    subtitle="",
+    body=BODY,
+    seen_at=NOW,
+    date="",
+):
     from blueferry.ancs.events import AncsEvent
 
-    return AncsEvent(notification_id, "com.apple.MobileSMS", "Messages", "+1 (555) 123-4567",
-                     "", body, seen_at=seen_at)
+    return AncsEvent(
+        notification_id, "com.apple.MobileSMS", "Messages", title,
+        subtitle, body, seen_at=seen_at, date=date,
+    )
 
 
 @pytest.mark.parametrize("order", ["map_first", "ancs_first"])
@@ -1217,6 +1231,10 @@ def test_direct_notification_ends_the_group_grace_early(order) -> None:
     if order == "map_first":
         assert writer.copied == []
         sink.handle_ancs(_direct_notification())
+    else:
+        # When ANCS arrived first, no grace timer is scheduled or cancelled.
+        assert sink_module._GROUP_GRACE_MS not in timers.scheduled
+        assert timers.cancelled == []
 
     # Copied without waiting for the grace timer, which is cancelled.
     assert _codes(writer) == [CODE]
@@ -1234,10 +1252,12 @@ def test_without_a_notification_the_code_waits_for_the_full_grace() -> None:
     assert _codes(writer) == [CODE]
 
 
-@pytest.mark.parametrize("padding", ["x", "€"])
-def test_truncated_direct_notification_ends_the_grace_early(padding) -> None:
-    body = BODY + " " + padding * 260
-    truncated = body.encode("utf-8")[:256].decode("utf-8", errors="replace")
+@pytest.mark.parametrize(("padding", "count"), [("é", 500), ("€", 350), ("😀", 260)])
+def test_truncated_direct_notification_ends_the_grace_early(padding, count) -> None:
+    body = BODY + " " + padding * count
+    assert len(body) <= 1000
+    assert len(body.encode("utf-8")) > 1024
+    truncated = body.encode("utf-8")[:1024].decode("utf-8", errors="replace")
     writer = _Writer()
     sink, _notifier, _timers = _sink(writer)
     sink.handle(_received(body=body))
@@ -1246,8 +1266,26 @@ def test_truncated_direct_notification_ends_the_grace_early(padding) -> None:
     assert _codes(writer) == [CODE]
 
 
+@pytest.mark.parametrize("padding", ["x", "€"])
+def test_legacy_256_byte_prefix_does_not_certify_direct(padding) -> None:
+    body = BODY + " " + padding * 260
+    truncated = body.encode("utf-8")[:256].decode("utf-8", errors="replace")
+    writer = _Writer()
+    sink, _notifier, timers = _sink(writer)
+    sink.handle(_received(body=body))
+    sink.handle_ancs(_direct_notification(body=truncated))
+
+    assert writer.copied == []
+    assert timers.pending
+    timers.settle()
+    assert _codes(writer) == [CODE]
+
+
 @pytest.mark.parametrize("case", [
     "group_notification",
+    "empty_title_with_subtitle",
+    "empty_title_without_subtitle",
+    "invisible_title_only",
     "two_matching_messages",
     "two_matching_notifications",
     "other_app",
@@ -1264,6 +1302,12 @@ def test_inconclusive_notifications_keep_the_full_grace(case) -> None:
     sink.handle(_received(handle="message1"))
     if case == "group_notification":
         sink.handle_ancs(_group_notification(subtitle="To you & Alice"))
+    elif case == "empty_title_with_subtitle":
+        sink.handle_ancs(_direct_notification(title="", subtitle="Team"))
+    elif case == "empty_title_without_subtitle":
+        sink.handle_ancs(_direct_notification(title="", subtitle=""))
+    elif case == "invisible_title_only":
+        sink.handle_ancs(_direct_notification(title="\u202a\u202c", subtitle=""))
     elif case == "two_matching_messages":
         sink.handle(_received(handle="message2"))
         sink.handle_ancs(_direct_notification())
@@ -1276,6 +1320,85 @@ def test_inconclusive_notifications_keep_the_full_grace(case) -> None:
 
     assert writer.copied == []
     assert timers.pending
+
+
+@pytest.mark.parametrize(
+    ("title", "ends_early"),
+    [
+        ("\u202a+1 (555) 123-4567\u202c", True),
+        ("Bank", True),
+        ("+1 (555) 999-0000", False),
+        ("\u202a+1 (555) 999-0000\u202c", False),
+        ("other@example.com", False),
+    ],
+)
+def test_direct_notification_checks_canonical_sender_address(title, ends_early) -> None:
+    writer = _Writer()
+    sink, _notifier, timers = _sink(writer)
+    sink.handle(_received())
+    sink.handle_ancs(_direct_notification(title=title))
+
+    if ends_early:
+        assert _codes(writer) == [CODE]
+    else:
+        assert writer.copied == []
+        assert timers.pending
+        timers.settle()
+        assert _codes(writer) == [CODE]
+
+
+@pytest.mark.parametrize(
+    ("date", "ends_early"),
+    [
+        ("", True),
+        (NOW.astimezone().strftime("%Y%m%dT%H%M%S"), True),
+        ((NOW - timedelta(seconds=5)).strftime("%Y%m%dT%H%M%SZ"), True),
+        ((NOW - timedelta(minutes=2)).strftime("%Y%m%dT%H%M%SZ"), False),
+        ((NOW - timedelta(minutes=10)).astimezone().strftime("%Y%m%dT%H%M%S"), False),
+        ((NOW + timedelta(minutes=2)).strftime("%Y%m%dT%H%M%SZ"), False),
+        ("not-a-timestamp", False),
+    ],
+)
+def test_stale_replayed_ancs_date_keeps_the_full_grace(date, ends_early) -> None:
+    writer = _Writer()
+    sink, _notifier, timers = _sink(writer)
+    sink.handle(_received())
+    sink.handle_ancs(_direct_notification(date=date))
+
+    if ends_early:
+        assert _codes(writer) == [CODE]
+    else:
+        assert writer.copied == []
+        assert timers.pending
+        timers.settle()
+        assert _codes(writer) == [CODE]
+
+
+def test_reentrant_direct_check_does_not_raise_or_double_check() -> None:
+    other_body = "Your verification code is 135790. Don't share it."
+    checked: list[str] = []
+    writer = _Writer()
+    sink_holder: list[OtpClipboardSink] = []
+
+    def resolve(event: SmsEvent, done) -> None:
+        checked.append(event.handle)
+        done(OtpMetadata(NOW, False))
+        if event.handle == "message1":
+            # Re-enter handle_ancs synchronously while the outer loop is
+            # still iterating over pending candidates.
+            sink_holder[0].handle_ancs(
+                _direct_notification(notification_id=44, body=other_body)
+            )
+
+    sink, _notifier, timers = _sink(writer, resolve=resolve)
+    sink_holder.append(sink)
+    sink.handle(_received(handle="message1", body=BODY))
+    sink.handle(_received(handle="message2", body=other_body))
+    sink.handle_ancs(_direct_notification(notification_id=43, body=BODY))
+    timers.settle()
+
+    assert checked == ["message1", "message2"]
+    assert _codes(writer) == [CODE, "135790"]
 
 
 def test_early_check_still_respects_the_phone_read_flag() -> None:

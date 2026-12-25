@@ -25,7 +25,7 @@ from blueferry.events import SmsEvent
 from blueferry.notification_policy import NO_NOTIFICATIONS
 from blueferry.otp import extract_otp
 from blueferry.otp_clipboard import ClipboardTicket, ClipboardWriter
-from blueferry.otp_context import OtpContext, OtpMetadata
+from blueferry.otp_context import MAX_CODE_AGE, OtpContext, OtpMetadata
 from blueferry.text_safety import terminal_text
 
 log = logging.getLogger(__name__)
@@ -33,9 +33,6 @@ log = logging.getLogger(__name__)
 _APP_NAME = "BlueFerry"
 _NOTIFICATIONS_NAME = "org.freedesktop.Notifications"
 _NOTIFICATIONS_PATH = "/org/freedesktop/Notifications"
-# A code this old has probably expired or been used; copying it would
-# surprise the user by replacing whatever they copied since.
-MAX_CODE_AGE = timedelta(minutes=5)
 MetadataResolver = Callable[[SmsEvent, Callable[[OtpMetadata | None], None]], None]
 # At most this many codes per window; a burst is far more likely spam or a
 # bug than a series of logins.
@@ -335,6 +332,10 @@ class OtpClipboardSink:
         self._request_sequence += 1
         sequence = self._request_sequence
         self._pending_candidates[sequence] = (event, now + MAX_CODE_AGE)
+        # ANCS may already have arrived before MAP.
+        if self._context.is_direct(event):
+            self._check_metadata(event, code, sequence)
+            return
         source: int | None = None
 
         def check() -> bool:
@@ -347,8 +348,6 @@ class OtpClipboardSink:
         source = self._schedule_ms(_GROUP_GRACE_MS, check)
         self._pending_checks.add(source)
         self._candidate_checks[sequence] = source
-        # ANCS may already have arrived before MAP.
-        self._check_confirmed_direct()
 
     def handle_ancs(self, event: AncsEvent) -> None:
         if not self._closed:
@@ -367,7 +366,8 @@ class OtpClipboardSink:
             pending = self._pending_candidates.get(sequence)
             if pending is None or not self._context.is_direct(pending[0]):
                 continue
-            del self._candidate_checks[sequence]
+            if self._candidate_checks.pop(sequence, None) is None:
+                continue
             self._pending_checks.discard(source)
             try:
                 self._cancel(source)
