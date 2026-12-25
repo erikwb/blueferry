@@ -216,3 +216,65 @@ def test_recent_query_passes_bluez_max_count(monkeypatch, requested, expected):
     assert map_query.list_recent_messages("/session", limit=requested) == []
     assert len(seen) == 1
     assert_bluez_list_filters(seen[0], expected)
+
+
+def test_fetch_message_body_downloads_full_bmessage(tmp_path, monkeypatch):
+    from blueferry.obex import map_events
+
+    runtime_dir = tmp_path / "runtime"
+    runtime_dir.mkdir()
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(runtime_dir))
+    full_body = "Long message " + ("word " * 40) + "end"
+    payload = (
+        "BEGIN:BMSG\r\nSTATUS:UNREAD\r\nTYPE:SMS_GSM\r\n"
+        "BEGIN:VCARD\r\nTEL:+15551234567\r\nEND:VCARD\r\n"
+        f"BEGIN:MSG\r\n{full_body}\r\nEND:MSG\r\nEND:BMSG\r\n"
+    ).encode()
+    seen = {}
+
+    class FakeMessage:
+        def Get(self, destination, attachment, *, timeout):
+            seen["attachment"] = attachment
+            seen["timeout"] = timeout
+            from pathlib import Path
+
+            Path(destination).write_bytes(payload)
+            return "/transfer/1", {"Status": "complete"}
+
+    def fake_obex(path, interface):
+        seen["path"] = path
+        seen["interface"] = interface
+        return FakeMessage()
+
+    monkeypatch.setattr(map_events, "obex", fake_obex)
+
+    body = map_query.fetch_message_body("/org/bluez/obex/client/session3", "message7")
+
+    assert body == full_body
+    assert seen == {
+        "path": "/org/bluez/obex/client/session3/message7",
+        "interface": "org.bluez.obex.Message1",
+        "attachment": False,
+        "timeout": map_query.FETCH_BODY_TIMEOUT_SECONDS,
+    }
+    assert list((runtime_dir / "blueferry").iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    ("session", "handle"),
+    [
+        ("", "message1"),
+        ("/session", ""),
+        ("/session", "."),
+        ("/session", ".."),
+        ("/session", "../other/message1"),
+        ("/session", "sub/message1"),
+    ],
+)
+def test_fetch_message_body_rejects_invalid_handles(monkeypatch, session, handle):
+    monkeypatch.setattr(
+        map_query,
+        "_mkstemp_path",
+        lambda *_args: pytest.fail("invalid handle must not create a temp file"),
+    )
+    assert map_query.fetch_message_body(session, handle) is None
