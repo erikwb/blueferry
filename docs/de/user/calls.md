@@ -50,7 +50,8 @@ flowchart LR
   Terminal-Client ein Anruf-Panel (`c`: annehmen, halten/fortsetzen, auflegen, Tastentöne,
   Kontaktvorschläge), das Quickshell-Panel eine kompakte Karte über den
   Unterhaltungen (Anrufer, Zustand oder Dauer, **Answer** solange es
-  klingelt, **Hang Up** oder **Decline**) und die CLI die Befehlsgruppe
+  klingelt, **Hang Up** oder **Decline**, Lautsprecher und Mikrofon des
+  Anrufs mit **Mute**) und die CLI die Befehlsgruppe
   `calls`. Läuft ein
   angenommener Anruf, zeigen die Karten, die Panels und `blueferry calls`
   seine Dauer (`2:05`, ab einer Stunde `1:02:05`), gezählt ab dem Annehmen

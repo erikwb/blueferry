@@ -428,14 +428,20 @@ def _volume_controls(snapshot: object, visible: bool) -> dict[str, Any]:
     }
 
 
-def calls_reply(snapshot: CallsSnapshot | None, now: float) -> dict[str, Any]:
+def calls_reply(
+    snapshot: CallsSnapshot | None, now: float, devices: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
     """The running calls as the panel's call card shows them.
 
     The wording comes from ``phone_link_view.call_card`` like in the other
     clients, so the duration (``subtitle``) is formatted here and the shell
     only asks again once a second while ``ticking``. Rows are a plain array
     (see ``features_reply``). ``audio_hint`` is the shared call audio line,
-    empty without one. Caller names and numbers stay in this local reply.
+    empty without one. ``audio`` is ``call_audio_view.call_view`` for the
+    running call (speaker and microphone in use, the per-call choices from
+    ``devices`` and the mute button); ``supported`` is False without a call
+    or on daemons without the ListCalls ``audio`` part. Caller names,
+    numbers and device names stay in this local reply.
     """
     rows: list[dict[str, Any]] = []
     for call in snapshot.calls if snapshot is not None else ():
@@ -449,13 +455,14 @@ def calls_reply(snapshot: CallsSnapshot | None, now: float) -> dict[str, Any]:
             "answer": str(card["answer"]),
             "hangup": str(card["hangup"]),
         })
-    audio = snapshot.audio if snapshot is not None else None
-    hint = str(call_audio_view.call_audio(audio)["hint"]) if audio is not None and rows else ""
+    audio = snapshot.audio if snapshot is not None and rows else None
+    view = call_audio_view.call_view(audio, devices if audio is not None else None)
     return {
         "visible": bool(rows),
         "ticking": any(row["active"] for row in rows),
         "calls": rows,
-        "audio_hint": hint,
+        "audio_hint": str(view["hint"]),
+        "audio": view,
     }
 
 
@@ -574,6 +581,7 @@ class QuickshellBridge:
         self._calls_generation = 0
         self._calls_revision = 0
         self._calls_snapshot: CallsSnapshot | None = None
+        self._call_audio_devices: dict[str, Any] | None = None
         self._clock: Callable[[], float] = time.time
         # SetNotificationAppMuted takes an app ID, the panel sends a row
         # index: each toggle rereads the list right before it writes, one
@@ -800,22 +808,50 @@ class QuickshellBridge:
             # Calls off, oFono missing or an older daemon: no card. The
             # settings page explains why calls are unavailable.
             snapshot = None
+        # The per-call speaker and microphone choices: read with each
+        # ListCalls while a call has its audio part, never without a call.
+        devices = (
+            self._read_call_audio_devices()
+            if snapshot is not None and snapshot.calls and snapshot.audio is not None
+            else None
+        )
         with self._calls_lock:
             if generation == self._calls_generation:
                 self._calls_snapshot = snapshot
+                self._call_audio_devices = devices
         return self._call_cards()
+
+    def _read_call_audio_devices(self) -> dict[str, Any] | None:
+        try:
+            return self.client.call_audio_devices()
+        except BackendError:
+            # PipeWire unreadable: "Same as system" is always offered.
+            return None
 
     def _call_cards(self) -> dict[str, Any]:
         with self._calls_lock:
             snapshot = self._calls_snapshot
+            devices = self._call_audio_devices
             # A tick can also finish formatting after a newer reply was sent.
             self._calls_revision += 1
             revision = self._calls_revision
-        return {"revision": revision, **calls_reply(snapshot, self._clock())}
+        return {"revision": revision, **calls_reply(snapshot, self._clock(), devices)}
 
-    def _call_action(self, action: Callable[[str], None], call_id: str) -> dict[str, Any]:
+    def _reload_call_audio_devices(self) -> dict[str, Any]:
+        """The picker opened: reread the devices (hot-plug), not the calls."""
+        with self._calls_lock:
+            snapshot = self._calls_snapshot
+        if snapshot is not None and snapshot.calls and snapshot.audio is not None:
+            devices = self._read_call_audio_devices()
+            with self._calls_lock:
+                if self._calls_snapshot is snapshot:
+                    self._call_audio_devices = devices
+        return self._call_cards()
+
+    def _call_action(self, action: Callable[[], object]) -> dict[str, Any]:
+        """Run a call action, then reread the calls for the daemon's state."""
         try:
-            action(call_id)
+            action()
         finally:
             # Also after a failure: the call may already be gone.
             reply = self._refresh_calls()
@@ -983,8 +1019,8 @@ class QuickshellBridge:
         if method == "set_calls_enabled":
             return self.client.set_calls_enabled(_boolean(args, "enabled"))
         if method == "call_audio_settings":
-            # The speaker/microphone rows with their wording; the panel has
-            # no gettext and no call view (see the README gap matrix).
+            # The saved speaker/microphone rows with their wording (the
+            # panel has no gettext); the running call's switch is in "calls".
             status = self.client.status().to_dict()
             if not call_audio_view.supported(status):
                 return call_audio_view.settings_view(status, None)
@@ -999,9 +1035,23 @@ class QuickshellBridge:
         if method == "call_cards":
             return self._call_cards()
         if method == "answer_call":
-            return self._call_action(self.client.answer_call, _text(args, "call_id"))
+            call_id = _text(args, "call_id")
+            return self._call_action(lambda: self.client.answer_call(call_id))
         if method == "hangup_call":
-            return self._call_action(self.client.hangup_call, _text(args, "call_id"))
+            call_id = _text(args, "call_id")
+            return self._call_action(lambda: self.client.hangup_call(call_id))
+        if method == "call_audio_devices":
+            return self._reload_call_audio_devices()
+        if method == "set_call_audio_device_for_call":
+            direction, name = _text(args, "direction"), _text(args, "name")
+            if direction not in call_audio_view.DIRECTIONS:
+                raise RequestError("direction must be output or input")
+            return self._call_action(
+                lambda: self.client.set_call_audio_device_for_call(direction, name)
+            )
+        if method == "set_call_muted":
+            muted = _boolean(args, "muted")
+            return self._call_action(lambda: self.client.set_call_muted(muted))
         if method == "quick_replies":
             # The saved decline replies with their wording; the panel has no
             # gettext and no call view, so it only edits the list.
