@@ -3171,6 +3171,47 @@ def test_pairing_without_bearer_api_continues_with_map_and_pbap(monkeypatch):
     assert result.ancs_ready is False
 
 
+def test_pairing_succeeds_without_waiting_when_user_service_is_not_installed(
+    monkeypatch,
+):
+    device = _device(paired=True)
+    monkeypatch.setattr(pair_setup, "_device", lambda _mac, **_kwargs: device)
+    _compatible(monkeypatch, notifications=False)
+    monkeypatch.setattr(bluez_setup, "prepare_classic", lambda **_kwargs: True)
+    monkeypatch.setattr(bluez_setup, "register_advert", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(bluez_setup, "unregister_advert", lambda *_args: None)
+    monkeypatch.setattr(pair_setup, "trust_device", lambda *_args: None)
+    monkeypatch.setattr(pair_setup, "_prefer_bredr", lambda *_args: None)
+    saved = []
+    monkeypatch.setattr(
+        pair_setup, "write_local_env", lambda *args: saved.append(args),
+    )
+    monkeypatch.setattr(pair_setup, "_restart_user_service", lambda: False)
+    monkeypatch.setattr(
+        pair_setup,
+        "_wait_for_daemon_transports",
+        lambda **_kwargs: (_ for _ in ()).throw(
+            AssertionError("waited for an uninstalled daemon"),
+        ),
+    )
+    recorded: list[dict] = []
+    monkeypatch.setattr(
+        pair_setup,
+        "_record_pairing_report",
+        lambda attempt, **_kwargs: recorded.append(dict(attempt)) or None,
+    )
+
+    result = pair_setup.complete_pairing(device.mac, _allow_headless=True)
+
+    assert saved == [(device.mac, "hci0", False)]
+    assert result.service == pair_setup.SERVICE_NOT_INSTALLED
+    assert result.ancs == "disabled"
+    assert result.transports == pair_setup.PairingTransports()
+    events = [item["event"] for item in recorded[0]["timeline"]]
+    assert "daemon_service_not_installed" in events
+    assert "daemon_restarted" not in events
+
+
 @pytest.mark.parametrize("result", ["ready", "missing", "unknown"])
 def test_mns_registration_observes_selected_adapter_after_activation(monkeypatch, result):
     from types import SimpleNamespace

@@ -33,7 +33,11 @@ from blueferry.pairing_policy import (
 )
 from blueferry.pairing_types import PairingAttempt, PairingOutcome, PairingTransports
 from blueferry.private_files import atomic_write_private_text, private_file_lock, read_private_text
-from blueferry.service_manager import backend_service_manager
+from blueferry.service_manager import (
+    SYSTEMD,
+    backend_service_manager,
+    systemd_unit_not_found,
+)
 from blueferry.settings_store import SettingsStore
 from blueferry.setup_verification import clear_setup_verification
 from blueferry.wireplumber_policy import LegacyPhoneAudioPolicy, PhoneAudioAutoConnectPolicy
@@ -41,6 +45,7 @@ from blueferry.wireplumber_policy import LegacyPhoneAudioPolicy, PhoneAudioAutoC
 log = logging.getLogger(__name__)
 
 LOCAL_ENV_PATH = config.LOCAL_ENV_PATH
+SERVICE_NOT_INSTALLED = "not-installed"
 # settings.json: the pairing report whose notification setting was corrected.
 NOTIFICATIONS_RESTORED_KEY = "notifications_restored"
 _SESSION_BLUETOOTH_NAMES = (
@@ -1054,21 +1059,41 @@ def _wait_for_daemon_transports(
     return previous or PairingTransports()
 
 
-def _restart_user_service() -> None:
+def _restart_user_service() -> bool:
     services = backend_service_manager(run_command)
     try:
         services.reload(timeout=30)
-        services.control("restart", "blueferry", timeout=30)
     except CommandError as error:
         if not error.argv:
             raise PairingError(f"Could not restart BlueFerry: {error}") from error
         raise PairingError(f"Could not run {' '.join(error.argv)}: {error}") from error
+    try:
+        services.control("restart", "blueferry", timeout=30)
+    except CommandError as error:
+        if services.name == SYSTEMD and systemd_unit_not_found(
+            run_command, "blueferry.service", user=True,
+        ):
+            log.info(
+                "blueferry.service is not installed; "
+                "skipping automatic daemon restart"
+            )
+            return False
+        if not error.argv:
+            raise PairingError(f"Could not restart BlueFerry: {error}") from error
+        raise PairingError(f"Could not run {' '.join(error.argv)}: {error}") from error
+    return True
 
 
 def _stop_user_service() -> None:
+    services = backend_service_manager(run_command)
     try:
-        backend_service_manager(run_command).control("stop", "blueferry", timeout=30)
+        services.control("stop", "blueferry", timeout=30)
     except CommandError as error:
+        if services.name == SYSTEMD and systemd_unit_not_found(
+            run_command, "blueferry.service", user=True,
+        ):
+            log.info("blueferry.service is not installed; skipping systemd stop")
+            return
         raise PairingError(f"Could not stop BlueFerry: {error}") from error
 
 
@@ -1770,7 +1795,9 @@ def _handoff_to_daemon(
         write_local_env(device.mac, adapter, False)
     log.debug("saved paired target %s; restarting user service", device.mac)
     quirks_report.mark(attempt, quirks_report.PAIRING_SAVED_EVENT)
-    _restart_user_service()
+    if _restart_user_service() is False:
+        quirks_report.mark(attempt, "daemon_service_not_installed")
+        return PairingTransports()
     quirks_report.mark(attempt, "daemon_restarted")
     _record_bluez_state(
         attempt,
@@ -1885,15 +1912,25 @@ def _execute_pairing(
     device = _device(mac, adapter=selected_adapter)
     _snapshot_phone(attempt, device)
     _record_bluez_state(attempt, device.device_path, "finished", force=True)
+    service_not_installed = any(
+        item.get("event") == "daemon_service_not_installed"
+        for item in attempt.get("timeline", ())
+    )
     outcome = PairingOutcome(
         device=device,
         config=str(LOCAL_ENV_PATH),
-        service="package-enabled and restarted",
+        service=(
+            SERVICE_NOT_INSTALLED
+            if service_not_installed
+            else "package-enabled and restarted"
+        ),
         ancs=(
             "disabled"
             if not policy.ancs_enabled
             else "connected"
             if transports.ancs
+            else "daemon not started"
+            if service_not_installed
             else "daemon connecting"
         ),
         ancs_enabled=policy.ancs_enabled,

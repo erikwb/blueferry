@@ -78,13 +78,20 @@ def test_authorized_cod_change_uses_packaged_systemd_unit(monkeypatch):
     assert bluez_setup.set_cod(adapter="hci7", authorize=True) is True
     assert calls[0][0] == [
         "/usr/bin/systemctl",
+        "show",
+        "--property=LoadState",
+        "--value",
+        "blueferry-btmgmt-set-class@7.service",
+    ]
+    assert calls[1][0] == [
+        "/usr/bin/systemctl",
         "start",
         "blueferry-btmgmt-set-class@7.service",
     ]
-    assert calls[0][1]["timeout"] == 120
-    assert calls[0][1]["env"]["LC_ALL"] == "C"
+    assert calls[1][1]["timeout"] == 120
+    assert calls[1][1]["env"]["LC_ALL"] == "C"
     # systemctl keeps the caller's stdin for the Polkit terminal agent.
-    assert calls[0][1]["input_text"] is None
+    assert calls[1][1]["input_text"] is None
 
 
 def test_root_cod_change_gives_btmgmt_an_empty_stdin_pipe(monkeypatch):
@@ -156,10 +163,58 @@ def test_cod_change_explains_when_the_packaged_systemd_unit_is_missing(monkeypat
         )(),
     )
 
-    with pytest.raises(bluez_setup.PairingError) as failure:
+    with pytest.raises(bluez_setup.CodAuthorizationRefused) as failure:
         bluez_setup.set_cod(adapter="hci7", authorize=True)
 
-    assert str(failure.value) == bluez_setup.DEVICE_CLASS_SERVICE_MISSING_MESSAGE
+    assert str(failure.value) == (
+        bluez_setup.DEVICE_CLASS_SERVICE_MISSING_MESSAGE.format(index="7")
+    )
+    assert "sudo btmgmt --index 7 class 4 8" in str(failure.value)
+
+
+def test_cod_change_skips_polkit_when_systemd_unit_is_not_installed(monkeypatch):
+    calls = []
+    monkeypatch.setattr(bluez_setup.os, "geteuid", lambda: 1000)
+    monkeypatch.setattr(bluez_setup.os.path, "isfile", lambda _path: True)
+    monkeypatch.setattr(bluez_setup.os, "access", lambda _path, _mode: True)
+
+    def run(args, **kwargs):
+        calls.append((list(args), kwargs))
+        assert args[:2] == ["/usr/bin/systemctl", "show"]
+        return SimpleNamespace(returncode=0, stdout="not-found\n", stderr="")
+
+    monkeypatch.setattr(bluez_setup, "run_command", run)
+
+    with pytest.raises(bluez_setup.CodAuthorizationRefused) as failure:
+        bluez_setup.set_cod(adapter="hci0", authorize=True)
+
+    assert calls == [
+        (
+            [
+                "/usr/bin/systemctl",
+                "show",
+                "--property=LoadState",
+                "--value",
+                "blueferry-btmgmt-set-class@0.service",
+            ],
+            {"timeout": 10, "check": False},
+        ),
+    ]
+    assert str(failure.value) == (
+        bluez_setup.DEVICE_CLASS_SERVICE_MISSING_MESSAGE.format(index="0")
+    )
+    assert "sudo btmgmt --index 0 class 4 8" in str(failure.value)
+
+
+def test_prepare_classic_succeeds_without_helper_when_cod_already_matches(monkeypatch):
+    monkeypatch.setattr(bluez_setup, "current_cod", lambda _adapter: 0x240408)
+    monkeypatch.setattr(
+        bluez_setup,
+        "set_cod",
+        lambda **_kwargs: (_ for _ in ()).throw(AssertionError("called set_cod")),
+    )
+
+    assert bluez_setup.prepare_classic(adapter="hci0", authorize=True) is True
 
 
 def test_cod_change_does_not_mislabel_an_unrelated_systemctl_failure(monkeypatch):
