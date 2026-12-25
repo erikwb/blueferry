@@ -313,6 +313,9 @@
   does not help, and not while LE recovery is resting. The automatic profile
   reset switch covers it. The log no longer repeats "allowing 3s to settle
   before LE" every five seconds while an LE attempt cannot start anyway.
+- The source check that runs during packaging no longer fails on a system
+  where a plain `lupdate` is Qt 5's (Arch with `qt5-tools` installed): it
+  looks for the Qt 6 `lupdate` and checks the version it reports (#470).
 - Debian and Ubuntu packages: the Qt client depends on the Qt Quick Dialogs
   module it needs to start.
 - A text that arrives while the iPhone is disconnected is now added to
@@ -341,6 +344,10 @@
   straight away instead of jumping to it. Marking it read no longer sends
   the inbox list back to the top (Quickshell, Qt), and the GTK and terminal
   clients update the unread marks in place.
+- Unnamed group messages on an iPhone set to French ("À vous, Bob et
+  Carol", or "Pour vous, …" in Canadian French) are now filed under their
+  group, with its members. They used to open a read-only "named group"
+  titled with that line, separate from the sender's other messages.
 - iPhone setup checks the incoming message connection and notification
   access without waiting for a text. It shows which permissions still
   need attention and lets contacts connect before retrying refused
@@ -391,6 +398,10 @@
   controller refuses the compact payload too, BlueFerry goes back to the
   full one and keeps retrying it as before
   ([#431](https://github.com/erikwb/blueferry/issues/431)).
+- The NixOS module's default `services.blueferry.package` evaluates again on
+  current nixpkgs, where `pkgs.src` is an alias that throws. The `src` argument
+  of `packaging/nix/package.nix` is now called `source`
+  ([#446](https://github.com/erikwb/blueferry/issues/446)).
 
 ## [0.9.1](https://github.com/erikwb/blueferry/releases/tag/v0.9.1) - 2026-10-30
 

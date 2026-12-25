@@ -11,6 +11,7 @@ import posixpath
 import re
 import shutil
 import subprocess
+import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -301,6 +302,37 @@ def _tool(*names: str) -> str:
     pytest.skip(f"{names[0]} is not installed")
 
 
+def _is_qt6_lupdate(path: str) -> bool:
+    try:
+        result = subprocess.run(
+            [path, "-version"], capture_output=True, text=True, timeout=10, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return re.search(r"\bversion 6\.", result.stdout + result.stderr) is not None
+
+
+def _qt6_lupdate() -> str:
+    """Find the Qt 6 lupdate; skip (or fail when tools are required) without one.
+
+    A plain ``lupdate`` on PATH can be Qt 5's (Arch with qt5-tools installed),
+    which reads the Qt 6 QML sources and extracts nothing from them. So the
+    names that can only be Qt 6 come first, and every candidate has to say it
+    is version 6.
+    """
+    qt_dirs = os.pathsep.join(_QT_TOOL_DIRS)
+    candidates = [
+        shutil.which("lupdate6"), shutil.which("lupdate-qt6"),
+        shutil.which("lupdate", path=qt_dirs), shutil.which("lupdate"),
+    ]
+    for candidate in candidates:
+        if candidate and _is_qt6_lupdate(candidate):
+            return candidate
+    if REQUIRE_TOOLS:
+        pytest.fail("the Qt 6 lupdate is required but not installed")
+    pytest.skip("the Qt 6 lupdate is not installed")
+
+
 def _listed_with_suffix(suffix: str) -> list[str]:
     return [entry for entry in _listed() if entry.endswith(suffix)]
 
@@ -329,7 +361,7 @@ def test_xgettext_extracts_messages_from_every_listed_python_source(tmp_path) ->
 
 
 def test_lupdate_extracts_messages_from_every_listed_qml_source(tmp_path) -> None:
-    lupdate = _tool("lupdate", "lupdate6", "lupdate-qt6")
+    lupdate = _qt6_lupdate()
     listed = _listed_with_suffix(".qml")
     ts = tmp_path / "blueferry_xx.ts"
     subprocess.run(
@@ -344,3 +376,51 @@ def test_lupdate_extracts_messages_from_every_listed_qml_source(tmp_path) -> Non
     }
 
     assert sorted(set(listed) - extracted) == [], "listed but lupdate extracts nothing"
+
+
+def _fake_tool(directory: Path, name: str, version: str) -> Path:
+    directory.mkdir(parents=True, exist_ok=True)
+    tool = directory / name
+    tool.write_text(f"#!/bin/sh\necho 'lupdate version {version}'\n", encoding="utf-8")
+    tool.chmod(0o755)
+    return tool
+
+
+def test_qt6_lupdate_passes_over_a_qt5_lupdate_on_path(tmp_path, monkeypatch) -> None:
+    # Arch with qt5-tools: "lupdate" on PATH is Qt 5, the Qt 6 one sits in the
+    # Qt 6 tool directory.
+    _fake_tool(tmp_path / "bin", "lupdate", "5.15.18")
+    qt6 = _fake_tool(tmp_path / "qt6", "lupdate", "6.10.1")
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
+    monkeypatch.setattr(sys.modules[__name__], "_QT_TOOL_DIRS", (str(tmp_path / "qt6"),))
+
+    assert _qt6_lupdate() == str(qt6)
+
+
+def test_qt6_lupdate_prefers_the_names_that_are_only_qt6(tmp_path, monkeypatch) -> None:
+    _fake_tool(tmp_path / "bin", "lupdate", "5.15.18")
+    qt6 = _fake_tool(tmp_path / "bin", "lupdate6", "6.12.1")
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
+    monkeypatch.setattr(sys.modules[__name__], "_QT_TOOL_DIRS", ())
+
+    assert _qt6_lupdate() == str(qt6)
+
+
+def test_only_a_qt5_lupdate_skips_instead_of_failing_the_extraction(tmp_path, monkeypatch) -> None:
+    _fake_tool(tmp_path / "bin", "lupdate", "5.15.18")
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
+    monkeypatch.setattr(sys.modules[__name__], "_QT_TOOL_DIRS", ())
+    monkeypatch.setattr(sys.modules[__name__], "REQUIRE_TOOLS", False)
+
+    with pytest.raises(pytest.skip.Exception):
+        _qt6_lupdate()
+
+
+def test_only_a_qt5_lupdate_fails_when_the_tools_are_required(tmp_path, monkeypatch) -> None:
+    _fake_tool(tmp_path / "bin", "lupdate", "5.15.18")
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
+    monkeypatch.setattr(sys.modules[__name__], "_QT_TOOL_DIRS", ())
+    monkeypatch.setattr(sys.modules[__name__], "REQUIRE_TOOLS", True)
+
+    with pytest.raises(pytest.fail.Exception):
+        _qt6_lupdate()
