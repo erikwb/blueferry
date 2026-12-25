@@ -705,3 +705,68 @@ def test_doctor_warns_on_bluez_before_5_84_obex_mtu_bug(
         assert "All checks passed." in result.output
         assert f"BlueZ version: {version}  OK" in caplog.text
         assert "Message too long" not in caplog.text
+
+
+@pytest.mark.parametrize(("stdout", "expected_units"), [
+    (
+        "Id=obex.service\nLoadState=masked\n\nId=obex.service\nLoadState=masked\n",
+        "obex.service",
+    ),
+    (
+        "Id=obex.service\nLoadState=loaded\n\nId=dbus-org.bluez.obex.service\nLoadState=masked\n",
+        "dbus-org.bluez.obex.service",
+    ),
+])
+def test_doctor_fails_when_obex_user_unit_is_masked(monkeypatch, caplog, stdout, expected_units):
+    import subprocess
+
+    _matching_cod(monkeypatch)
+    _mns_probe(monkeypatch, running=False, uuids=[])
+    seen = []
+
+    def fake_run(argv, **_kwargs):
+        seen.append(list(argv))
+        if argv[0] == "/usr/bin/systemctl":
+            return subprocess.CompletedProcess(argv, 0, stdout, "")
+        from blueferry.errors import CommandError
+
+        raise CommandError(tuple(argv), "btmgmt unavailable in tests")
+
+    monkeypatch.setattr(commands, "run_command", fake_run)
+    caplog.set_level("INFO", logger="doctor")
+
+    result = CliRunner().invoke(cli.app, ["doctor"])
+
+    assert result.exit_code == 1
+    assert "One or more checks FAILED." in result.output
+    assert f"BlueZ OBEX user service is masked ({expected_units})" in caplog.text
+    assert f"systemctl --user unmask {expected_units}" in caplog.text
+    assert [
+        "/usr/bin/systemctl",
+        "--user",
+        "show",
+        "--property=Id,LoadState",
+        "obex.service",
+        "dbus-org.bluez.obex.service",
+    ] in seen
+
+
+def test_doctor_skips_obex_mask_check_without_systemd(monkeypatch):
+    from blueferry import service_manager
+
+    _matching_cod(monkeypatch)
+    monkeypatch.setattr(service_manager, "init_system", lambda: service_manager.OPENRC)
+    seen = []
+
+    def fake_run(argv, **_kwargs):
+        seen.append(list(argv))
+        from blueferry.errors import CommandError
+
+        raise CommandError(tuple(argv), "unavailable in tests")
+
+    monkeypatch.setattr(commands, "run_command", fake_run)
+
+    result = CliRunner().invoke(cli.app, ["doctor"])
+
+    assert result.exit_code == 0
+    assert not any(argv[0] == "/usr/bin/systemctl" for argv in seen)

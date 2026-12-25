@@ -86,6 +86,24 @@ _CONNECT_PROBLEMS = {
     "br-connection-timeout": _CONNECTION_LOST,
     "br-connection-aborted-by-remote": _CONNECTION_LOST,
 }
+_OBEX_MASKED = (
+    "BlueZ's OBEX user service (obex.service) is masked, so BlueFerry cannot "
+    "start Bluetooth messaging. Unmask it with "
+    "'systemctl --user unmask obex.service' (or check "
+    "'systemctl --user status obex.service dbus-org.bluez.obex.service' "
+    "if it is masked system-wide), then try again."
+)
+_OBEX_UNIT_MISSING = (
+    "BlueZ's OBEX user service (obex.service) is missing or not enabled for "
+    "D-Bus activation. Install bluez-obex / bluez-obexd and enable it with "
+    "'systemctl --user enable obex.service', then try again."
+)
+_OBEX_UNAVAILABLE = (
+    "BlueZ's OBEX service (org.bluez.obex) is not installed or cannot be "
+    "activated on this session bus. Install bluez-obex (Arch) or "
+    "bluez-obexd (Debian/Ubuntu/Fedora), or run 'blueferry doctor' for "
+    "details, then try again."
+)
 # RemoveDevice normally answers within about three seconds. BlueZ forgets to
 # drop LE when the Classic link closes by itself just before; asking again
 # makes it finish.
@@ -958,6 +976,31 @@ def _wait_for_pairing_audio_profiles(adapter: str) -> None:
         )
 
 
+def _obex_activation_problem(name: str, message: str) -> str:
+    """Explain common D-Bus activation failures for org.bluez.obex."""
+    lowered = message.casefold()
+    if (
+        name == "org.freedesktop.systemd1.UnitMasked"
+        or "unit is masked" in lowered
+        or ("masked" in lowered and "obex.service" in lowered)
+    ):
+        return _OBEX_MASKED
+    if (
+        name == "org.freedesktop.systemd1.NoSuchUnit"
+        or "unknown unit" in lowered
+        or ("not found" in lowered and "obex.service" in lowered)
+    ):
+        return _OBEX_UNIT_MISSING
+    if (
+        name == "org.freedesktop.DBus.Error.ServiceUnknown"
+        or "not activatable" in lowered
+        or "not provided by any .service" in lowered
+    ):
+        return _OBEX_UNAVAILABLE
+    detail = message or name or "D-Bus activation failed"
+    return f"Could not activate BlueZ's MAP notification service: {detail}"
+
+
 def _activate_obex_mns() -> None:
     """Activate obexd so its local MAP notification service is advertised.
 
@@ -974,9 +1017,16 @@ def _activate_obex_mns() -> None:
         )
         peer.Ping(timeout=10.0)
     except dbus.exceptions.DBusException as error:
-        detail = error.get_dbus_message() or error.get_dbus_name() or str(error)
+        name = error.get_dbus_name() or ""
+        message = error.get_dbus_message() or ""
+        detail = message or name or str(error)
+        log.warning(
+            "could not activate org.bluez.obex (%s): %s",
+            name or "error",
+            detail,
+        )
         raise PairingError(
-            f"Could not activate BlueZ's MAP notification service: {detail}"
+            _obex_activation_problem(name, message or ("" if name else str(error)))
         ) from error
     log.info("BlueZ OBEX process is responding")
 
