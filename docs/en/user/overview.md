@@ -51,8 +51,13 @@ needs to recognize group messages and lets it mirror other app notifications.
   with LE advertising. LE advertising is needed even for messages and
   contacts, because it makes the iPhone show their permission switches.
   Bluetooth 3-only adapters don't work.
-- BlueZ 5.72 or newer for messages and contacts. iPhone system notifications
-  (ANCS) need BlueZ 5.86 or newer.
+- BlueZ 5.72 or newer for messages and contacts. For iPhone system
+  notifications (ANCS), BlueZ 5.86 or newer (with its bearer API) is
+  recommended for automatic LE reconnection and recovery. BlueZ before 5.84
+  is also offered without `-E`, relying on the iPhone to open LE on its own:
+  it has worked on Debian 13 (BlueZ 5.82), though reconnection after leaving
+  range may need toggling Bluetooth on the iPhone, and some BlueZ 5.72 setups
+  do not bring LE up. BlueZ 5.84 and 5.85 stay in messages-and-contacts mode.
 - An iPhone. Most development used an iPhone 16 Pro Max on iOS 26.5, with
   additional successful tests on an iPhone 17 Pro Max with an iOS 27 beta.
   For iOS 18 or earlier, use compatibility pairing (see

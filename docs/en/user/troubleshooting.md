@@ -125,6 +125,13 @@ when prompted. If you declined, tap **ⓘ** next to the computer and enable
 **Share System Notifications**. BlueFerry retries automatically. If there
 are two entries for the computer, check both.
 
+On BlueZ before 5.84 (such as Debian 13's BlueZ 5.82 or Ubuntu 24.04's BlueZ
+5.72), BlueZ has no per-bearer LE interface, so BlueFerry cannot dial or
+reset LE itself and waits for the iPhone to connect to its advertisement.
+Turning Bluetooth off and on in the iPhone's Control Center can bring ANCS
+back after the phone leaves range. Some BlueZ 5.72 setups have not opened LE
+through this path; BlueZ 5.86 or newer is needed for full LE supervision.
+
 If the Bluetooth LE link repeatedly drops, run `blueferry doctor`. The LE
 pairing for notifications can become stale while Bluetooth Classic still
 works, especially if you removed the pairing only on the computer. Look for
