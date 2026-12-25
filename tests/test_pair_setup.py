@@ -2718,6 +2718,61 @@ def test_obex_mns_is_activated_before_pairing(monkeypatch):
     ]
 
 
+@pytest.mark.parametrize(("name", "message", "expected"), [
+    (
+        "org.freedesktop.DBus.Error.NameHasNoOwner",
+        "Could not activate remote peer 'org.bluez.obex': activation request failed: unit is masked",
+        "systemctl --user unmask obex.service",
+    ),
+    (
+        "org.freedesktop.systemd1.UnitMasked",
+        "Unit obex.service is masked.",
+        "systemctl --user unmask obex.service",
+    ),
+    (
+        "org.freedesktop.DBus.Error.Spawn.ChildExited",
+        "Activation via systemd failed for unit 'dbus-org.bluez.obex.service': Unit obex.service is masked.",
+        "systemctl --user unmask obex.service",
+    ),
+    (
+        "org.freedesktop.DBus.Error.NameHasNoOwner",
+        "Could not activate remote peer 'org.bluez.obex': activation request failed: unknown unit",
+        "systemctl --user enable obex.service",
+    ),
+    (
+        "org.freedesktop.systemd1.NoSuchUnit",
+        "Unit dbus-org.bluez.obex.service not found.",
+        "systemctl --user enable obex.service",
+    ),
+    (
+        "org.freedesktop.DBus.Error.ServiceUnknown",
+        "The name is not activatable",
+        "bluez-obex",
+    ),
+    (
+        "org.freedesktop.DBus.Error.NoReply",
+        "Did not receive a reply",
+        "Could not activate BlueZ's MAP notification service: Did not receive a reply",
+    ),
+])
+def test_obex_mns_activation_explains_common_failures(monkeypatch, name, message, expected):
+    class Peer:
+        @staticmethod
+        def Ping(*, timeout):
+            raise pair_setup.dbus.exceptions.DBusException(message, name=name)
+
+    class Bus:
+        @staticmethod
+        def get_object(_service, _path):
+            return object()
+
+    monkeypatch.setattr(pair_setup, "get_session_bus", Bus)
+    monkeypatch.setattr(pair_setup.dbus, "Interface", lambda _obj, _iface: Peer())
+
+    with pytest.raises(pair_setup.PairingError, match=re.escape(expected)):
+        pair_setup._activate_obex_mns()
+
+
 def test_complete_pairing_headless_pairs_from_linux(monkeypatch):
     unpaired = _device(paired=False)
     paired = _device(paired=True)
