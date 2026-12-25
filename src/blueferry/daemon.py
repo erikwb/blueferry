@@ -286,6 +286,7 @@ class Daemon:
                 self.storage, payloads, handles, floor,
             ),
             resolve_contact=lambda raw: self.contacts.resolve(raw),
+            contact_addresses=self._contact_addresses,
             on_changed=self._backfill_changed,
             schedule=lambda delay, callback: GLib.timeout_add_seconds(delay, callback),
             cancel=lambda source: GLib.source_remove(source),
@@ -1627,6 +1628,8 @@ class Daemon:
                 on_actions_reset=self._ancs_actions_reset,
                 on_removed=self._ancs_removed_on_iphone,
                 on_session_reset=self._ancs_session_reset,
+                on_missed_message=self.backfill.recover,
+                recover_missed_messages=lambda: history_enabled(self.storage),
             )
             # Publish before start(): its initial D-Bus sweep can dispatch
             # an owner change that must invalidate the in-progress scan.
@@ -1975,6 +1978,14 @@ class Daemon:
     def _map_message(self, event) -> None:
         """A live MNS message; a copy the backfill already stored only notifies."""
         self.events.message(event, persist=self.backfill.live_message(event))
+
+    def _contact_addresses(self, name: str) -> list[str]:
+        """Numbers and mail addresses of the contacts with exactly this name."""
+        wanted = name.casefold()
+        return [
+            address for found, address in self.contacts.find_by_name(name)
+            if found.casefold() == wanted
+        ]
 
     def _backfill_changed(self) -> None:
         if self._dbus_service is not None:

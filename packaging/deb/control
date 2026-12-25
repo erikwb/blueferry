@@ -89,6 +89,7 @@ Depends:
  qml6-module-qtqml,
  qml6-module-qtquick,
  qml6-module-qtquick-controls,
+ qml6-module-qtquick-dialogs,
  qml6-module-qtquick-layouts,
  qt6-image-formats-plugins,
 Description: Qt/Kirigami client for BlueFerry

@@ -56,6 +56,7 @@ def _complete_full_response(
         + _attribute(1, "Alice")
         + _attribute(2, "To you & Bob")
         + _attribute(3, "hello")
+        + _attribute(5, "20261222T093000")
     )
     client._on_ds_changed(
         "org.bluez.GattCharacteristic1", {"Value": response}, []
@@ -231,7 +232,7 @@ def test_unused_action_labels_are_not_requested() -> None:
     _complete_app_probe(client, 42, "com.apple.MobileSMS")
 
     request = client._request_queue.popleft()
-    assert request.assembler.attribute_ids == (0, 1, 2, 3)
+    assert request.assembler.attribute_ids == (0, 1, 2, 3, 5)
 
 
 def test_messages_full_response_emits_without_app_name_lookup() -> None:
@@ -1065,6 +1066,114 @@ def test_retired_notification_receivers_cannot_authorize_a_new_session(monkeypat
     assert len(writes) == writes_before
     receivers["/device/ds"]("org.bluez.GattCharacteristic1", {"Value": response}, [])
     assert client.connected
+
+
+@pytest.fixture
+def relinked(monkeypatch):
+    """A subscribed client whose LE link drops; BlueZ keeps the registration."""
+    receivers: list[tuple[str, _Match, object]] = []
+    state = SimpleNamespace(notifying=True, timers=[], events=[])
+
+    class Characteristic:
+        def Get(self, _iface, _name, **_kwargs):
+            return state.notifying
+
+        def StartNotify(self, **_kwargs):
+            pass
+
+        def WriteValue(self, _value, _options, **kwargs):
+            kwargs["reply_handler"]()
+
+    bus = _CharacteristicBus({f"/device/{name}": Characteristic() for name in ("ns", "ds", "cp")})
+
+    def add_receiver(callback, **kwargs):
+        match = _Match()
+        receivers.append((kwargs["path"], match, callback))
+        return match
+
+    def deliver(value: bytes) -> None:
+        for path, match, callback in list(receivers):
+            if path == "/device/ns" and not match.removed:
+                callback("org.bluez.GattCharacteristic1", {"Value": value}, [])
+
+    monkeypatch.setattr(bus, "add_signal_receiver", add_receiver)
+    monkeypatch.setattr(client_module, "get_system_bus", lambda: bus)
+    monkeypatch.setattr(client_module.dbus, "Interface", lambda value, _iface: value)
+    client = AncsClient(
+        "/device", state.events.append,
+        schedule=lambda delay, callback: state.timers.append((delay, callback)) or 7,
+        cancel=lambda _timer: None,
+        on_missed_message=lambda _attrs: None, recover_missed_messages=lambda: True,
+    )
+    client._started = client._bearer_connected = client._bearer_ready = True
+    client._ns_path, client._ds_path, client._cp_path = "/device/ns", "/device/ds", "/device/cp"
+    client._try_subscribe()
+    client.observe_bearer_state(False)
+    state.client, state.deliver = client, deliver
+    state.seen = []
+    parse = Notification.parse
+    monkeypatch.setattr(Notification, "parse", staticmethod(
+        lambda value: (state.seen.append(value), parse(value))[1]))
+    state.live = lambda: [p for p, match, _ in receivers if not match.removed]
+    return state
+
+
+REPLAYED = _notification(42, flags=EventFlag.PreExisting)
+
+
+def test_replay_before_the_new_subscription_is_kept(relinked) -> None:
+    client = relinked.client
+    client.observe_bearer_state(True)
+    # BlueZ has rewritten the CCC; the settle timer has not fired yet.
+    relinked.deliver(REPLAYED)
+    relinked.deliver(_notification(43))
+    assert relinked.seen == []
+    client._finish_bearer_settle()
+
+    assert relinked.seen == [REPLAYED, _notification(43)]
+    assert list(client._replayed) == [42]
+    assert client._active_request.authorization_probe  # access is checked first
+    assert relinked.live() == ["/device/ns", "/device/ds"]
+    relinked.deliver(_notification(44))
+    assert relinked.seen[2:] == [_notification(44)]
+
+
+def test_early_events_of_another_link_are_dropped(relinked) -> None:
+    client = relinked.client
+    relinked.deliver(_notification(1))  # over BR/EDR while LE is down
+    client.observe_bearer_state(True)
+    relinked.deliver(_notification(2))
+    client.observe_bearer_state(False)
+    client.observe_bearer_state(True)
+    relinked.deliver(_notification(3))
+    client.observe_bearer_state(None)
+    client.observe_bearer_state(True)
+    relinked.deliver(_notification(4))
+    client._finish_bearer_settle()
+    assert relinked.seen == [_notification(4)]
+
+
+def test_early_events_are_dropped_when_the_subscription_is_written_again(relinked) -> None:
+    relinked.client.observe_bearer_state(True)
+    relinked.deliver(REPLAYED)
+    relinked.notifying = False
+    relinked.client._finish_bearer_settle()
+    assert relinked.client.subscribed
+    assert relinked.seen == []
+
+
+@pytest.mark.parametrize("end", [
+    lambda client: client.stop(),
+    lambda client: client.observe_bluez_owner(":1.1", ""),
+    lambda client: client._on_iface_removed("/device/ns", ["org.bluez.GattCharacteristic1"]),
+    lambda client: client.observe_bearer_state(None, legacy_connected=True),
+])
+def test_early_event_watch_ends_with_its_characteristic(relinked, end) -> None:
+    relinked.client.observe_bearer_state(True)
+    relinked.deliver(REPLAYED)
+    assert relinked.live() == ["/device/ns"]
+    end(relinked.client)
+    assert relinked.live() == []
 
 
 def test_le_reconnect_does_not_stop_notify_while_att_may_be_down(
@@ -2089,6 +2198,7 @@ def _complete_labelled_response(
         + _attribute(1, "Alice")
         + _attribute(2, "")
         + _attribute(3, "Incoming call")
+        + _attribute(5, "20261222T093000")
     )
     for attribute_id, value in labels:
         response += _attribute(attribute_id, value)
@@ -2188,8 +2298,8 @@ def test_disabled_actions_request_no_labels_even_for_flagged_apps(monkeypatch) -
     _complete_app_probe(client, 42, "com.apple.mobilephone")
 
     request = client._request_queue.popleft()
-    assert request.assembler.attribute_ids == (0, 1, 2, 3)
-    assert request.packet == client_module.build_get_notification_attributes(42)
+    assert request.assembler.attribute_ids == (0, 1, 2, 3, 5)
+    assert request.packet == client_module.build_get_notification_attributes(42, date=True)
     del client._pump_requests
 
     results = []
@@ -2226,7 +2336,7 @@ def test_enabled_actions_request_only_announced_labels(monkeypatch) -> None:
     _complete_app_probe(client, 42, "com.example.Calendar")
 
     request = client._request_queue.popleft()
-    assert request.assembler.attribute_ids == (0, 1, 2, 3, 7)
+    assert request.assembler.attribute_ids == (0, 1, 2, 3, 5, 7)
     assert request.packet.endswith(bytes([7]))
 
 
@@ -2236,7 +2346,7 @@ def test_enabled_actions_never_request_labels_for_messages(monkeypatch) -> None:
     client._request_attrs(Notification.parse(_notification(42, flags=_BOTH_ACTIONS)))
     _complete_app_probe(client, 42, MESSAGES_APP_ID)
 
-    assert client._request_queue.popleft().assembler.attribute_ids == (0, 1, 2, 3)
+    assert client._request_queue.popleft().assembler.attribute_ids == (0, 1, 2, 3, 5)
 
 
 def test_labels_reach_the_event_and_positive_click_writes_action(monkeypatch) -> None:
@@ -2768,7 +2878,7 @@ def test_reused_uid_after_a_silent_transport_refresh_is_delivered(monkeypatch) -
         client._on_ds_changed(
             iface, {"Value": head + _attribute(0, MESSAGES_APP_ID)}, [],
         )
-        content = _attribute(1, "Alice") + _attribute(2, "") + _attribute(3, "ok")
+        content = _attribute(1, "Alice") + _attribute(2, "") + _attribute(3, "ok") + _attribute(5, "")
         client._on_ds_changed(
             iface, {"Value": head + _attribute(0, MESSAGES_APP_ID) + content}, [],
         )
@@ -3097,7 +3207,7 @@ def test_retired_notifications_cannot_be_emitted_by_late_replies(stage, retire):
     else:
         response = bytes([CommandID.GetNotificationAttributes]) + struct.pack("<I", 42) + _attribute(0, app_id)
         if stage == "content":
-            response += _attribute(1, "Alice") + _attribute(2, "") + _attribute(3, "old content")
+            response += _attribute(1, "Alice") + _attribute(2, "") + _attribute(3, "old content") + _attribute(5, "")
         client._on_ds_changed(iface, {"Value": response}, [])
     assert not emitted
     assert not client._pending_app_lookups
@@ -3147,3 +3257,56 @@ def test_discovery_trace_records_each_target_characteristic_once() -> None:
                 f"{device}/service1/char{index}", {"org.bluez.GattCharacteristic1": {"UUID": uuid}},
             )
     assert events == ["ancs_notification_source", "ancs_data_source", "ancs_control_point"]
+
+
+def _replaying_client(wanted=True):
+    emitted, missed, timers = [], [], []
+    client = AncsClient(
+        "/device", emitted.append,
+        on_missed_message=missed.append, recover_missed_messages=lambda: wanted,
+    )
+    client._schedule = lambda _delay, callback: timers.append(callback) or 1
+    client._cancel = lambda _source: None
+    client._on_ns_changed(
+        "org.bluez.GattCharacteristic1",
+        {"Value": _notification(42, flags=EventFlag.PreExisting)}, [],
+    )
+    # Nothing is asked until the replay is quiet; a session end in between
+    # must not lose it.
+    assert len(client._request_queue) == 0
+    client._end_session()
+    if timers:
+        timers[-1]()
+    return client, emitted, missed
+
+
+def test_replayed_message_is_recovered_without_a_live_event() -> None:
+    client, emitted, missed = _replaying_client()
+    _complete_app_probe(client, 42, "com.apple.MobileSMS")
+    request = client._request_queue.popleft()
+    assert request.assembler.attribute_ids == (0, 1, 2, 3, 5)
+    client._active_request = request
+    response = (
+        bytes([CommandID.GetNotificationAttributes]) + struct.pack("<I", 42)
+        + _attribute(0, "com.apple.MobileSMS") + _attribute(1, "Alice")
+        + _attribute(2, "") + _attribute(3, "hello")
+        + _attribute(5, "20261102T211000")
+    )
+    client._on_ds_changed("org.bluez.GattCharacteristic1", {"Value": response}, [])
+
+    assert [(a.title, a.message, a.date) for a in missed] == [
+        ("Alice", "hello", "20261102T211000")
+    ]
+    assert emitted == []
+
+
+def test_replayed_notification_of_another_app_is_not_read() -> None:
+    client, _emitted, missed = _replaying_client()
+    _complete_app_probe(client, 42, "com.example.Private")
+    assert len(client._request_queue) == 0
+    assert missed == []
+
+
+def test_replay_is_not_probed_without_message_history() -> None:
+    client, _emitted, _missed = _replaying_client(wanted=False)
+    assert len(client._request_queue) == 0

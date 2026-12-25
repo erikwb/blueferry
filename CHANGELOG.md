@@ -304,6 +304,30 @@
 
 ### Fixed
 
+- Debian and Ubuntu packages: the Qt client depends on the Qt Quick Dialogs
+  module it needs to start.
+- A text that arrives while the iPhone is disconnected is now added to
+  history after reconnecting, without a popup, as long as its notification
+  is still on the iPhone. Group messages are not recovered this way.
+- iPhone notifications that arrive in the first two seconds after Bluetooth
+  reconnects are no longer lost. Missed texts could go unrecovered this way.
+- iPhone notifications turn on by themselves when BlueFerry was paired while
+  this computer's Bluetooth didn't support them, or BlueFerry didn't notice
+  that it did, and now it does. They stayed off until you paired again. If you
+  chose to pair without notifications, they stay off.
+- An iPhone notification no longer pops up again when Bluetooth drops and
+  reconnects within a few minutes.
+- When pairing fails, setup says what happened and what to do instead of
+  showing a Bluetooth error code. It also notices within seconds, not a minute,
+  when the iPhone refuses to pair early on.
+- Explicit pairing no longer fails with "did not settle" when the iPhone closes
+  its idle connection right after pairing. Setup connects again, or carries on
+  if this computer has no Bluetooth audio service to keep the connection open
+  ([#270](https://github.com/erikwb/blueferry/issues/270)).
+- Unpairing no longer hangs and fails when BlueZ misses that one of the two
+  Bluetooth links has already closed.
+- An inbox catch-up no longer closes a message popup as if the message had
+  been read on the iPhone.
 - Opening a conversation in Quickshell, Qt or GTK shows the newest message
   straight away instead of jumping to it. Marking it read no longer sends
   the inbox list back to the top (Quickshell, Qt), and the GTK and terminal

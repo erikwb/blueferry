@@ -103,12 +103,15 @@ class NotificationAttributes:
     message: str
     positive_action_label: str = ""
     negative_action_label: str = ""
+    date: str = ""
 
     @classmethod
     def parse(
         cls,
         body: bytes,
         action_label_ids: tuple[int, ...] = (),
+        *,
+        date: bool = False,
     ) -> NotificationAttributes:
         """Parse the four content fields plus any requested action labels.
 
@@ -125,6 +128,11 @@ class NotificationAttributes:
         title, msg = parse_attr_string(msg)
         subtitle, msg = parse_attr_string(msg)
         message, msg = parse_attr_string(msg)
+        when = ""
+        if date:
+            if not msg or msg[0] != NotificationAttributeID.Date:
+                raise ValueError("unexpected notification attributes")
+            when, msg = parse_attr_string(msg)
         labels: dict[int, str] = {}
         for expected in action_label_ids:
             if expected not in ACTION_LABEL_ATTRIBUTE_IDS or expected in labels:
@@ -138,6 +146,7 @@ class NotificationAttributes:
         return cls(
             id=uid, app_id=app_id, title=title, subtitle=subtitle,
             message=message,
+            date=when,
             positive_action_label=labels.get(
                 NotificationAttributeID.PositiveActionLabel, ""
             ),
@@ -285,6 +294,7 @@ def build_get_notification_attributes(
     subtitle_max: int = ANCS_SUBTITLE_MAX_BYTES,
     message_max: int = ANCS_MESSAGE_MAX_BYTES,
     action_label_ids: tuple[int, ...] = (),
+    date: bool = False,
 ) -> bytes:
     """Construct a Control Point write asking for an incoming notification's
     full attributes. Title, Subtitle and Message need a u16-le maximum size;
@@ -303,6 +313,8 @@ def build_get_notification_attributes(
     out += struct.pack("<H", subtitle_max)
     out.append(NotificationAttributeID.Message)
     out += struct.pack("<H", message_max)
+    if date:
+        out.append(NotificationAttributeID.Date)                  # no maxlen
     seen: set[int] = set()
     for attribute_id in action_label_ids:
         if attribute_id not in ACTION_LABEL_ATTRIBUTE_IDS or attribute_id in seen:

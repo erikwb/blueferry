@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pathlib
+import re
 import subprocess  # nosec B404
 
 import tomllib
@@ -153,6 +154,29 @@ def test_native_backends_install_systemd_privilege_dependencies() -> None:
     assert "pkexec" not in control
     assert "pkexec" not in arch
     assert "pkexec" not in spec
+
+
+def test_deb_qt_client_depends_on_every_imported_qml_module() -> None:
+    # Debian ships one package per QML module; a missing one only shows when
+    # the installed client fails to load.
+    packages = {
+        "QtQuick": "qml6-module-qtquick",
+        "QtQuick.Controls": "qml6-module-qtquick-controls",
+        "QtQuick.Dialogs": "qml6-module-qtquick-dialogs",
+        "QtQuick.Layouts": "qml6-module-qtquick-layouts",
+        "org.kde.kirigami": "qml6-module-org-kde-kirigami",
+    }
+    imports = {
+        module
+        for path in (ROOT / "src/blueferry/qt/qml").rglob("*.qml")
+        for module in re.findall(r"^\s*import\s+([A-Za-z][\w.]*)", path.read_text(), re.MULTILINE)
+    }
+    control = (ROOT / "packaging/deb/control").read_text()
+    depends = control.split("Package: blueferry-qt\n", 1)[1].split("Description:", 1)[0]
+
+    assert imports <= set(packages), "add the Debian package of each new QML import"
+    for module in imports:
+        assert f" {packages[module]},\n" in depends
 
 
 def test_deb_disables_user_manager_capability_changes() -> None:
