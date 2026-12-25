@@ -145,11 +145,17 @@ _LE_REPROBE_DELAYS_SECONDS = (1.0, 2.0)
 _sleep = time.sleep
 
 
+def _saved_target_mac(values: dict[str, str] | None = None) -> str:
+    loaded = config.read_local_env(LOCAL_ENV_PATH) if values is None else values
+    mac = loaded.get("BLUEFERRY_MAC", "").strip().upper()
+    return mac if config.is_valid_mac(mac) and mac != "AA:BB:CC:DD:EE:FF" else ""
+
+
 def configuration_status(*, check_bond: bool = True) -> dict:
     """Return first-run state without activating the user daemon."""
     values = config.read_local_env(LOCAL_ENV_PATH)
-    mac = values.get("BLUEFERRY_MAC", "").upper()
-    saved = bool(config.is_valid_mac(mac) and mac != "AA:BB:CC:DD:EE:FF")
+    mac = _saved_target_mac(values)
+    saved = bool(mac)
     configured_adapter = values.get("BLUEFERRY_ADAPTER", "")
     adapter = configured_adapter if config.is_valid_adapter(configured_adapter) else config.ADAPTER
     # History can be displayed from the saved target while Bluetooth is slow
@@ -449,7 +455,9 @@ def discover_devices(
         while True:
             discovered = list_devices()
             if any(
-                device.likely_iphone and _on_adapter(device, selected)
+                device.likely_iphone
+                and not device.paired
+                and _on_adapter(device, selected)
                 for device in discovered
             ):
                 break
@@ -1910,7 +1918,7 @@ def _remove_device(device: PairedDevice, teardown: dict[str, object]) -> None:
         "org.bluez.Adapter1",
     )
     for number, timeout in enumerate(REMOVE_DEVICE_TIMEOUTS_SECONDS, 1):
-        log.info("sending Adapter1.RemoveDevice for %s", device.device_path)
+        log.warning("sending Adapter1.RemoveDevice for %s", device.device_path)
         teardown["remove_attempts"] = number
         try:
             adapter.RemoveDevice(dbus.ObjectPath(device.device_path), timeout=timeout)
@@ -1930,6 +1938,17 @@ def forget_device(mac: str, *, adapter: str | None = None) -> None:
     normalized = mac.strip().upper()
     if not config.is_valid_mac(normalized):
         raise PairingError("invalid Bluetooth device address")
+    saved_mac = _saved_target_mac()
+    if saved_mac != normalized:
+        log.warning(
+            "refusing to unpair %s because it is not this account's saved BlueFerry target",
+            normalized,
+        )
+        raise PairingError(
+            f"{normalized} is not configured in this account's BlueFerry "
+            "settings; remove it in the system Bluetooth settings if you "
+            "want to unpair it from this computer."
+        )
     device = _find_device(normalized, adapter=adapter)
     adapter_name = (
         device.adapter_path.rsplit("/", 1)[-1]

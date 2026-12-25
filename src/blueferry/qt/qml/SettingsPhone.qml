@@ -21,6 +21,10 @@ ColumnLayout {
     property var device: selectedDevice >= 0 && selectedDevice < iphonePage.bridge.devices.length
         ? iphonePage.bridge.devices[selectedDevice]
         : null
+    readonly property bool selectedDeviceSaved: iphonePage.device !== null
+        && iphonePage.bridge.targetSaved
+        && String(iphonePage.device.mac || "").toUpperCase()
+            === iphonePage.bridge.configuredMac.toUpperCase()
     property bool hasMultipleAdapters: (iphonePage.bridge.compatibility.adapters || []).length > 1
 
     function syncAdapterCombo() {
@@ -272,11 +276,14 @@ ColumnLayout {
                     }
                 }
                 Controls.Button {
-                    visible: iphonePage.device?.paired === true
+                    objectName: "forgetSelectedPhoneButton"
+                    visible: iphonePage.device?.paired === true && iphonePage.selectedDeviceSaved
                     text: qsTr("Forget")
                     icon.name: "edit-delete-remove"
                     enabled: iphonePage.device !== null
-                        && iphonePage.device.paired && !iphonePage.bridge.busy
+                        && iphonePage.device.paired
+                        && iphonePage.selectedDeviceSaved
+                        && !iphonePage.bridge.busy
                     onClicked: {
                         iphonePage.forgetRequested(iphonePage.device.mac)
                     }

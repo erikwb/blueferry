@@ -170,8 +170,23 @@ Item {
         id: forgetDialog
         objectName: "forgetDialog"
         property string mac: ""
-        title: qsTr("Unpair This iPhone?")
-        subtitle: qsTr("Also forget this computer in the iPhone Bluetooth settings before pairing again.")
+        readonly property string deviceName: {
+            const target = forgetDialog.mac.toUpperCase()
+            if (target === "") return ""
+            const devices = root.bridge.devices || []
+            for (let index = 0; index < devices.length; ++index) {
+                const item = devices[index]
+                if (String(item.mac || "").toUpperCase() === target && item.name)
+                    return String(item.name)
+            }
+            if (target === String(root.bridge.configuredMac || "").toUpperCase())
+                return root.bridge.phoneName || ""
+            return ""
+        }
+        title: forgetDialog.deviceName !== ""
+            ? qsTr("Unpair %1?").arg(forgetDialog.deviceName)
+            : qsTr("Unpair This iPhone?")
+        subtitle: qsTr("This removes the Bluetooth pairing from this computer. Also forget this computer in the iPhone Bluetooth settings before pairing again.")
         dialogType: Kirigami.PromptDialog.Warning
         standardButtons: Kirigami.Dialog.Cancel
         customFooterActions: [Kirigami.Action {
